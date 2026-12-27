@@ -58,6 +58,9 @@ jobs:
       - name: Eintrag im Startmenü prüfen (Linux)
         run: sh tests/startmenu.sh
 
+      - name: Update im Spiel prüfen (Linux)
+        run: timeout 300 sh tests/update.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: hijacked-ship
@@ -77,6 +80,9 @@ jobs:
       - name: Eintrag im Startmenü prüfen (Windows)
         shell: powershell
         run: ./tests/startmenu.ps1
+      - name: Update im Spiel prüfen (Windows)
+        shell: bash
+        run: PAKET="$PWD/paket" timeout 300 sh tests/update.sh
 
   veroeffentlichen:
     # Legt für jede neue Versionsnummer in project.godot ein eigenes Release an. Vorhandene bleiben unberührt.

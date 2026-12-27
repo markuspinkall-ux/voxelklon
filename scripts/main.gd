@@ -4,6 +4,7 @@ extends Node
 var game: Game
 var hud: Hud
 var menu: Menu
+var updater: Updater
 
 func _ready() -> void:
 	Net.joined.connect(_begin)
@@ -26,6 +27,11 @@ func _ready() -> void:
 		Cfg.save()
 		Startmenu.update(true)
 		get_tree().quit()
+		return
+	updater = Updater.new()
+	add_child(updater)
+	if Net.args.has("update-jetzt"):
+		updater.run_now()
 		return
 	if DisplayServer.get_name() != "headless":
 		Startmenu.update()
