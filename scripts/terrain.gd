@@ -1,48 +1,22 @@
 class_name Terrain
 extends StaticBody3D
-## Zufälliges Gelände mit Fluss, Seen und Schlucht. Der Server erzeugt es,
-## die Clients bekommen die fertigen Höhen, damit alle dieselbe Karte sehen.
+## Zufällige Insel im Meer. Der Server erzeugt sie, die Clients bekommen die fertigen Höhen,
+## damit alle dieselbe Insel sehen.
 
 const HALF := 100
 const STEP := 2.0
 const N := 101
-const WATER := -1.9
+const WATER := 0.0
+const LIMIT := 92.0   # weiter hinaus kommt niemand
 const LOOKS := [
-	[Color(0.24, 0.32, 0.13), Color(0.40, 0.42, 0.20), Color(0.42, 0.34, 0.24)],
-	[Color(0.35, 0.30, 0.13), Color(0.48, 0.38, 0.18), Color(0.40, 0.31, 0.22)],
-	[Color(0.20, 0.29, 0.17), Color(0.33, 0.38, 0.24), Color(0.36, 0.32, 0.27)],
+	[Color(0.22, 0.34, 0.12), Color(0.36, 0.43, 0.17)],
+	[Color(0.26, 0.35, 0.13), Color(0.43, 0.44, 0.2)],
 ]
+const SAND := Color(0.7, 0.61, 0.46)
 var heights := PackedFloat32Array()
-var sites: Array = []   # [Art, Ort, Drehung]
 var look := 0
-var water_mat: StandardMaterial3D
-
-## Abstand zu einer geschwungenen Linie quer über die Karte
-class Course:
-	var dir: Vector2
-	var offset: float
-	var amp: float
-	var f1: float
-	var p1: float
-	var p2: float
-
-	func _init(rng: RandomNumberGenerator, angle: float, off: float, a: float) -> void:
-		dir = Vector2.from_angle(angle)
-		offset = off
-		amp = a
-		f1 = rng.randf_range(0.035, 0.055)
-		p1 = rng.randf() * TAU
-		p2 = rng.randf() * TAU
-
-	func along(p: Vector2) -> float:
-		return p.dot(dir)
-
-	func dist(p: Vector2) -> float:
-		var u := along(p)
-		var v := p.dot(dir.orthogonal())
-		var c := offset + sin(u * f1 + p1) * amp * 0.7 + sin(u * f1 * 2.3 + p2) * amp * 0.3
-		var slope := amp * 0.7 * f1 * cos(u * f1 + p1)
-		return absf(v - c) / sqrt(1.0 + slope * slope)
+var sea: Node3D
+var sea_mat: ShaderMaterial
 
 func generate(map_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -50,74 +24,47 @@ func generate(map_seed: int) -> void:
 	look = rng.randi() % LOOKS.size()
 	var noise := FastNoiseLite.new()
 	noise.seed = map_seed
-	noise.frequency = rng.randf_range(0.011, 0.017)
+	noise.frequency = rng.randf_range(0.014, 0.019)
 	noise.fractal_octaves = 3
-	var tall := rng.randf_range(9.0, 14.0)
-	var angle := rng.randf() * TAU
-	var river := Course.new(rng, angle, rng.randf_range(36, 48), 8.0)
-	var width := rng.randf_range(3.5, 6.0)
-	var gorge := Course.new(rng, angle + rng.randf_range(-0.5, 0.5), -rng.randf_range(48, 58), 6.0)
-	var gap := rng.randf_range(-25, 25)
-	var wall := rng.randf_range(8.0, 12.0)
+	var coast := FastNoiseLite.new()
+	coast.seed = map_seed + 1
+	coast.frequency = 0.9
+	var radius := rng.randf_range(58.0, 63.0)
+	var tall := rng.randf_range(9.0, 13.0)
 	heights.resize(N * N)
 	for z in N:
 		for x in N:
 			var p := Vector2(x * STEP - HALF, z * STEP - HALF)
-			var h := maxf(noise.get_noise_2d(p.x, p.y) * tall + 1.5, -3.1)
-			h *= smoothstep(17.0, 34.0, p.length())
-			# Schlucht: ebener Grund, steile Wände, Durchlass in der Mitte und an den Enden
-			var u := gorge.along(p)
-			var on := (1.0 - smoothstep(48.0, 62.0, absf(u))) * smoothstep(5.0, 13.0, absf(u - gap))
-			var gd := gorge.dist(p)
-			h = lerpf(h, 0.4, on * (1.0 - smoothstep(4.0, 8.0, gd)))
-			h += wall * on * smoothstep(5.0, 8.5, gd) * (1.0 - smoothstep(12.0, 34.0, gd)) * smoothstep(20.0, 30.0, p.length())
-			# Rand der Karte
-			h += pow(smoothstep(84.0, 104.0, maxf(absf(p.x), absf(p.y))), 2.0) * 18.0
-			# Fluss
-			h = lerpf(-3.0, h, smoothstep(width, width + 11.0, river.dist(p)))
+			var a := p.angle()
+			# Abstand zum Ufer: innen positiv, im Wasser negativ
+			var d := radius + coast.get_noise_2d(cos(a), sin(a)) * 26.0 - p.length()
+			var h := d * 0.085 if d > 0.0 else maxf(d * 0.13, -7.0)
+			h = minf(h, 1.5) + smoothstep(13.0, 40.0, d) * (3.0 + noise.get_noise_2d(p.x, p.y) * tall)
+			if d > 4.0:
+				h = maxf(h, 0.35)
 			heights[z * N + x] = h
-	# Hütten und kleine Ruinen auf ebenem Grund
-	sites = []
-	var kinds := ["hut", "ruin_s", "hut", "hut", "ruin_s", "hut", "hut"]
-	for tries in 3000:
-		if sites.size() >= kinds.size():
-			break
-		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(38, 82)
-		if absf(p.x) > 80 or absf(p.y) > 80 or river.dist(p) < width + 12.0 or height(p.x, p.y) < WATER + 1.0:
-			continue
-		if gorge.dist(p) > 5.0 and gorge.dist(p) < 18.0:
-			continue
-		var free := true
-		for s in sites:
-			if Vector2(s[1].x, s[1].z).distance_to(p) < 26.0:
-				free = false
-		if not free:
-			continue
-		var level := height(p.x, p.y)
-		for z in N:
-			for x in N:
-				var q := Vector2(x * STEP - HALF, z * STEP - HALF)
-				var d := q.distance_to(p)
-				if d < 11.0:
-					heights[z * N + x] = lerpf(level, heights[z * N + x], smoothstep(5.0, 11.0, d))
-		sites.append([kinds[sites.size()], Vector3(p.x, level, p.y), rng.randf() * TAU])
 	unpack(pack())
+
+## Radius der Wasserlinie in dieser Richtung
+func shore(angle: float) -> float:
+	var d := Vector2.from_angle(angle)
+	var r := 96.0
+	while r > 5.0 and height(d.x * r, d.y * r) < WATER:
+		r -= 0.25
+	return r
 
 func pack() -> Dictionary:
 	var b := PackedByteArray()
 	b.resize(N * N * 2)
 	for i in N * N:
 		b.encode_s16(i * 2, roundi(heights[i] * 100))
-	return {"h": b, "sites": sites, "look": look}
+	return {"h": b, "look": look}
 
 func unpack(d: Dictionary) -> void:
 	heights.resize(N * N)
 	for i in N * N:
 		heights[i] = d.h.decode_s16(i * 2) / 100.0
-	sites = d.sites
 	look = d.look
-	for s in sites:
-		s[1].y = height(s[1].x, s[1].z)
 
 func height(x: float, z: float) -> float:
 	var fx := clampf((x + HALF) / STEP, 0, N - 1.001)
@@ -151,11 +98,9 @@ func build(visual: bool) -> void:
 			var t := tint.get_noise_2d(p.x, p.z) * 0.5 + 0.5
 			var col: Color = LOOKS[look][0].lerp(LOOKS[look][1], t)
 			var steep := absf(height(p.x + 1, p.z) - height(p.x - 1, p.z)) + absf(height(p.x, p.z + 1) - height(p.x, p.z - 1))
-			col = col.lerp(Color(0.40, 0.37, 0.33), smoothstep(1.3, 2.4, steep))
-			col = col.lerp(Color(0.46, 0.40, 0.28), 1.0 - smoothstep(WATER, WATER + 1.0, p.y))
-			var r := Vector2(p.x, p.z).length()
-			# Ausgetretener Boden an der Basis
-			col = col.lerp(LOOKS[look][2], (1.0 - smoothstep(9.0, 19.0, r + t * 8.0)) * 0.85)
+			col = col.lerp(Color(0.42, 0.39, 0.34), smoothstep(1.7, 2.6, steep))
+			col = col.lerp(SAND, 1.0 - smoothstep(1.35, 2.1, p.y + t * 0.5 - 0.25))
+			col = col.lerp(SAND * Color(0.68, 0.7, 0.72), 1.0 - smoothstep(-0.05, 0.22, p.y))   # nasser Sand
 			st.set_color((col * 1.35).srgb_to_linear())
 			st.set_uv(Vector2(p.x, p.z) * 0.25)
 			st.add_vertex(p)
@@ -170,14 +115,6 @@ func build(visual: bool) -> void:
 	var shape := CollisionShape3D.new()
 	shape.shape = mesh.create_trimesh_shape()
 	add_child(shape)
-	# Unsichtbare Grenze
-	for e in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
-		var w := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(2, 80, 200) if e.x != 0 else Vector3(200, 80, 2)
-		w.shape = bs
-		w.position = e * 95.0
-		add_child(w)
 	if not visual:
 		return
 	var mi := MeshInstance3D.new()
@@ -200,33 +137,88 @@ func build(visual: bool) -> void:
 	mat.albedo_texture = nt
 	mi.material_override = mat
 	add_child(mi)
-	var water := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(200, 200)
-	var wm := StandardMaterial3D.new()
-	wm.albedo_color = Color(0.09, 0.2, 0.24, 0.8)
-	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wm.roughness = 0.08
-	wm.metallic = 0.3
+	_sea()
+	_cover()
+	_reef()
+
+const SEA := """
+shader_type spatial;
+render_mode cull_disabled, specular_schlick_ggx;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+uniform sampler2D ripple : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform float light = 1.0;
+varying vec3 w;
+void vertex() {
+	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float near = 1.0 - smoothstep(150.0, 400.0, length(w.xz));
+	VERTEX.y += (sin(w.x * 0.11 + TIME * 0.9) + sin(w.z * 0.14 + w.x * 0.05 + TIME * 0.7)) * 0.07 * near;
+}
+void fragment() {
+	if (!FRONT_FACING) {   // von unten: heller, bewegter Wasserspiegel
+		vec2 q = w.xz * 0.12;
+		float g = texture(ripple, q + TIME * 0.015).x * 0.5 + texture(ripple, q * 1.7 - TIME * 0.02).y * 0.5;
+		ALBEDO = vec3(0.0);
+		EMISSION = mix(vec3(0.05, 0.32, 0.42), vec3(0.45, 0.85, 0.9), smoothstep(0.45, 0.62, g)) * light;
+		ALPHA = 0.8;
+	} else {
+	float raw = texture(depth_tex, SCREEN_UV).x;
+	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, NDC_DEPTH, 1.0);
+	float deep = max(-v.z / v.w + VERTEX.z, 0.0);
+	vec2 uv = w.xz * 0.09;
+	vec3 n = texture(ripple, uv + vec2(TIME * 0.012, TIME * 0.02)).xyz * 0.5 + texture(ripple, uv * 1.9 - vec2(TIME * 0.02, 0.0)).xyz * 0.5;
+	NORMAL_MAP = n;
+	NORMAL_MAP_DEPTH = 0.45;
+	float k = 1.0 - exp(-deep * 0.33);
+	ALBEDO = mix(vec3(0.10, 0.52, 0.50), vec3(0.01, 0.13, 0.24), clamp(k, 0.0, 1.0));
+	float foam = (1.0 - smoothstep(0.0, 0.5 + 0.25 * sin(TIME * 0.8 + w.x * 0.3 + w.z * 0.2), deep)) * smoothstep(0.35, 0.6, n.x * 0.6 + n.y * 0.5);
+	ALBEDO = mix(ALBEDO, vec3(0.92), foam * 0.75);
+	ALPHA = clamp(0.28 + k * 0.72 + foam, 0.0, 1.0);
+	ROUGHNESS = 0.12;
+	SPECULAR = 0.5;
+	}
+}
+"""
+
+func _sea() -> void:
+	sea = Node3D.new()
+	var code := SEA
+	# Der Tiefenpuffer ist je nach Zeichenweg anders skaliert
+	code = code.replace("NDC_DEPTH", "raw * 2.0 - 1.0" if RenderingServer.get_current_rendering_method() == "gl_compatibility" else "raw")
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = code
 	var wn := NoiseTexture2D.new()
 	wn.seamless = true
 	wn.as_normal_map = true
-	wn.bump_strength = 3.0
-	wn.noise = FastNoiseLite.new()
-	wm.normal_enabled = true
-	wm.normal_texture = wn
-	wm.normal_scale = 0.35
-	wm.uv1_scale = Vector3(30, 30, 1)
-	pm.material = wm
-	water.mesh = pm
-	water.position.y = WATER
-	water_mat = wm
-	add_child(water)
-	_grass()
-
-func _process(dt: float) -> void:
-	if water_mat:
-		water_mat.uv1_offset += Vector3(0.05, 0.12, 0) * dt
+	wn.bump_strength = 4.0
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.02
+	wn.noise = fn
+	mat.set_shader_parameter("ripple", wn)
+	sea_mat = mat
+	for e in [[240.0, 120, 0.0], [5000.0, 1, -0.12]]:   # nah mit Wellen, dahinter glatt bis zum Horizont
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(e[0], e[0])
+		pm.subdivide_width = e[1]
+		pm.subdivide_depth = e[1]
+		pm.material = mat
+		mi.mesh = pm
+		mi.position.y = WATER + e[2]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sea.add_child(mi)
+	# Dunkler Grund unter dem offenen Meer
+	var floor_ := MeshInstance3D.new()
+	var fp := PlaneMesh.new()
+	fp.size = Vector2(5000, 5000)
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.02, 0.12, 0.18)
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fp.material = fm
+	floor_.mesh = fp
+	floor_.position.y = -7.3
+	sea.add_child(floor_)
+	add_child(sea)
 
 const GRASS := """
 shader_type spatial;
@@ -235,63 +227,88 @@ uniform sampler2D tex : source_color, filter_linear_mipmap;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float bend = max(VERTEX.y, 0.0);
-	VERTEX.xz += vec2(sin(TIME * 1.6 + w.x * 0.7 + w.z * 0.4), cos(TIME * 1.3 + w.z * 0.6)) * bend * bend * 0.22;
+	VERTEX.xz += vec2(sin(TIME * 1.6 + w.x * 0.7 + w.z * 0.4), cos(TIME * 1.3 + w.z * 0.6)) * bend * bend * 0.12;
+	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment() {
 	vec4 c = texture(tex, UV);
 	ALBEDO = c.rgb * COLOR.rgb;
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.35;
+	ALPHA_SCISSOR_THRESHOLD = 0.3;
 	ROUGHNESS = 1.0;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }   // Rückseiten so hell wie der Boden
 }
 """
 
-## Grasbüschel in Kacheln: nah volle Halme, dahinter eine einfache Fassung, ab rund 60 m keine.
-func _grass() -> void:
+## Kurzer Bewuchs in Kacheln, nur zur Zierde. Das hohe Gras zum Ernten sind eigene Dinge.
+func _cover() -> void:
 	var src := Catalog.scene("grass")
-	var near: MeshInstance3D = src.find_child("near", true, false)
-	var far: MeshInstance3D = src.find_child("far", true, false)
+	var mesh: Mesh = src.find_children("*", "MeshInstance3D", true, false)[0].mesh
 	var mat := ShaderMaterial.new()
 	mat.shader = Shader.new()
 	mat.shader.code = GRASS
-	mat.set_shader_parameter("tex", near.mesh.surface_get_material(0).albedo_texture)
+	mat.set_shader_parameter("tex", mesh.surface_get_material(0).albedo_texture)
+	src.free()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var border: float = [0.0, 20.0, 30.0][Cfg.quality]
-	for tz in range(-8, 8):
-		for tx in range(-8, 8):
+	for tz in range(-7, 7):
+		for tx in range(-7, 7):
 			var xf := []
-			for i in [60, 150, 180][Cfg.quality]:
+			for i in [10, 34, 60][Cfg.quality]:
 				var x := (tx + rng.randf()) * 12.0
 				var z := (tz + rng.randf()) * 12.0
-				if Vector2(x, z).length() < 15.0 + rng.randf() * 6.0:
-					continue
 				var y := height(x, z)
-				if y < WATER + 0.3 or absf(height(x + 1, z) - y) > 0.8 or absf(height(x, z + 1) - y) > 0.8:
+				if y < 1.75 or absf(height(x + 1, z) - y) > 0.8 or absf(height(x, z + 1) - y) > 0.8:
 					continue
-				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.6, 1.25)), at(x, z)))
+				var s := rng.randf_range(0.24, 0.42)
+				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.8, s * 1.5)), Vector3(x, y - 0.03, z)))
 			if xf.is_empty():
 				continue
-			var tints := []
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = mesh
+			mm.instance_count = xf.size()
 			for i in xf.size():
-				tints.append(Color.WHITE.lerp(LOOKS[look][0].lerp(LOOKS[look][1], rng.randf()) * 2.0, 0.75).darkened(0.12).srgb_to_linear())
-			for lod in [[near.mesh, 0.0, border], [far.mesh, border, 62.0]]:
-				if lod[2] <= lod[1]:
-					continue
-				var mm := MultiMesh.new()
-				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.use_colors = true
-				mm.mesh = lod[0]
-				mm.instance_count = xf.size()
-				for i in xf.size():
-					mm.set_instance_transform(i, xf[i])
-					mm.set_instance_color(i, tints[i])
-				var mi := MultiMeshInstance3D.new()
-				mi.multimesh = mm
-				mi.material_override = mat
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mi.visibility_range_begin = lod[1]
-				mi.visibility_range_end = lod[2]
-				add_child(mi)
-	src.free()
+				mm.set_instance_transform(i, xf[i])
+				mm.set_instance_color(i, (LOOKS[look][0].lerp(LOOKS[look][1], rng.randf()) * 2.1).srgb_to_linear())
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = [30.0, 45.0, 60.0][Cfg.quality]
+			add_child(mi)
+
+## Korallenriffe am Meeresgrund, nur zur Zierde: Gruppen aus verschiedenen Arten, auf jedem Rechner gleich
+const CORALS := ["coral", "coral", "coral_piece", "coral_piece", "coral_tubes", "coral_brain", "urchin",
+	"corals#c0", "corals#c1", "corals#c2", "corals#c3", "corals#c4", "corals#c5", "corals#c6", "corals#c7"]
+
+func _reef() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(heights)
+	var spots := {}
+	for group in [36, 60, 80][Cfg.quality]:
+		var a := rng.randf() * TAU
+		var r := shore(a) + rng.randf_range(10.0, 32.0)
+		var kinds := [CORALS[rng.randi() % CORALS.size()], CORALS[rng.randi() % CORALS.size()], CORALS[rng.randi() % CORALS.size()]]
+		for i in rng.randi_range(6, 13):
+			var p := Vector2.from_angle(a) * r + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.3, 3.2)
+			var y := height(p.x, p.y)
+			if absf(p.x) > 98.0 or absf(p.y) > 98.0 or y > -1.4:
+				continue
+			var s := rng.randf_range(0.6, 1.5)
+			var k: String = kinds[rng.randi() % 3]
+			if not spots.has(k):
+				spots[k] = []
+			spots[k].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * minf(s, (-0.4 - y) / 1.6)), Vector3(p.x, y - 0.12, p.y)))
+	for k in spots:
+		var src := Catalog.scene(k)
+		for mi in src.find_children("*", "MeshInstance3D", true, false):
+			for t in spots[k]:
+				var c := MeshInstance3D.new()
+				c.mesh = mi.mesh
+				c.transform = t
+				c.visibility_range_end = [22.0, 32.0, 45.0][Cfg.quality]
+				c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(c)
+		src.free()

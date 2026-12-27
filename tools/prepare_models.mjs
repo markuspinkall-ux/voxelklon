@@ -2,9 +2,9 @@
 // passender Massstab, Ursprung am Boden). Die Originale liegen nicht im Repository.
 //   npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer sharp
 //   node prepare_models.mjs <Ordner mit Originalen> <Zielordner> [Modell,Modell]
-import { NodeIO, Document } from '@gltf-transform/core';
+import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { textureCompress, simplify, weld, prune, dedup, metalRough, unpartition, mergeDocuments } from '@gltf-transform/functions';
+import { textureCompress, simplify, weld, prune, dedup, metalRough } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
@@ -35,22 +35,33 @@ async function writeStatic(d, name, parts) {
   for (const part of parts) {
     const mesh = d.createMesh(part.name), done = [];
     for (const { prim, matrix, keep } of part.prims) {
-      const P = prim.getAttribute('POSITION'), N = prim.getAttribute('NORMAL'), T = prim.getAttribute('TEXCOORD_0'), I = prim.getIndices().getArray();
-      const map = new Map(), pos = [], nor = [], uv = [], idx = [];
+      const P = prim.getAttribute('POSITION'), N = prim.getAttribute('NORMAL'), T = prim.getAttribute('TEXCOORD_0'), I = prim.getIndices().getArray(), C = prim.getAttribute('COLOR_0');
+      const map = new Map(), pos = [], nor = [], uv = [], col = [], idx = [];
       for (let i = 0; i < I.length; i += 3) {
         const w = [0, 1, 2].map(k => apply(matrix, P.getElement(I[i + k], [])));
         if (keep && !keep(w)) continue;
         for (let k = 0; k < 3; k++) {
           const v = I[i + k];
-          if (!map.has(v)) { map.set(v, pos.length / 3); pos.push(...w[k]); if (N) nor.push(...rotN(matrix, N.getElement(v, []))); if (T) uv.push(...T.getElement(v, [])); }
+          if (!map.has(v)) { map.set(v, pos.length / 3); pos.push(...w[k]); if (N) nor.push(...rotN(matrix, N.getElement(v, []))); if (T) uv.push(...T.getElement(v, [])); if (C) col.push(...C.getElement(v, []).slice(0, 3)); }
           idx.push(map.get(v));
         }
       }
-      if (idx.length) done.push({ pos, nor, uv, idx, mat: prim.getMaterial() });
+      if (idx.length) done.push({ pos, nor, uv, col, idx, mat: prim.getMaterial() });
+    }
+    if (part.merge) { // Teile mit gleichem Material zusammenlegen
+      const by = new Map();
+      for (const q of done) {
+        const o = by.get(q.mat); if (!o) { by.set(q.mat, q); continue; }
+        const base = o.pos.length / 3;
+        for (const k of ['pos', 'nor', 'uv', 'col']) for (const v of q[k]) o[k].push(v);
+        for (const i of q.idx) o.idx.push(i + base);
+      }
+      done.splice(0, done.length, ...by.values());
     }
     const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
     for (const q of done) for (let i = 0; i < q.pos.length; i++) { mn[i % 3] = Math.min(mn[i % 3], q.pos[i]); mx[i % 3] = Math.max(mx[i % 3], q.pos[i]); }
     // Ursprung: Stamm bei Bäumen, sonst Mitte. Unterkante auf 0.
+    if (part.floor !== undefined) mn[1] = part.floor;
     const c = part.origin ? part.origin(done) : [(mn[0] + mx[0]) / 2, 0, (mn[2] + mx[2]) / 2];
     const s = part.scale ? part.scale(mn, mx) : 1;
     for (const q of done) {
@@ -59,12 +70,14 @@ async function writeStatic(d, name, parts) {
       p.setAttribute('POSITION', d.createAccessor().setType('VEC3').setArray(new Float32Array(f)).setBuffer(buf));
       if (q.nor.length) p.setAttribute('NORMAL', d.createAccessor().setType('VEC3').setArray(new Float32Array(q.nor)).setBuffer(buf));
       if (q.uv.length) p.setAttribute('TEXCOORD_0', d.createAccessor().setType('VEC2').setArray(new Float32Array(q.uv)).setBuffer(buf));
+      if (q.col.length) p.setAttribute('COLOR_0', d.createAccessor().setType('VEC3').setArray(new Float32Array(q.col)).setBuffer(buf));
       mesh.addPrimitive(p);
     }
     old.addChild(d.createNode(part.name).setMesh(mesh));
     console.log('  ', part.name, mx.map((v, i) => +((v - mn[i]) * s).toFixed(2)));
   }
-  for (const a of d.getRoot().listAnimations()) a.dispose();
+  for (const a of d.getRoot().listAnimations()) { for (const x of [...a.listSamplers(), ...a.listChannels()]) x.dispose(); a.dispose(); }
+  for (const s of d.getRoot().listSkins()) s.dispose();
   for (const n of oldNodes) n.dispose();
   for (const n of d.getRoot().listNodes()) if (!parts.some(p => p.name === n.getName())) n.dispose();
   await d.transform(prune(), dedup());
@@ -72,341 +85,371 @@ async function writeStatic(d, name, parts) {
 const meshNodes = d => d.getRoot().listNodes().filter(n => n.getMesh());
 const prims = (n, extra = {}) => n.getMesh().listPrimitives().map(prim => ({ prim, matrix: n.getWorldMatrix(), ...extra }));
 
-// Gebäude als Basis: nur die Mauern behalten, vereinfachen, eigenes Kollisionsnetz dazu.
-// turn dreht das Original gerade, center wird zum Ursprung, floor zur Bodenhöhe (alles im gedrehten Original).
-// drop(x, y, z, flach) sagt, welche Dreiecke wegfallen: Boden, Umgebung, Bewuchs.
-// Fundamente bleiben und verschwinden im Gelände.
-async function writeBuilding(file, name, { scale, turn = 0, center, floor, drop, goal, texture }) {
-  const c = Math.cos(turn), s = Math.sin(turn), R = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1], out = {};
-  for (const part of ['view', 'col']) {
-    const d = await io.read(`${src}/${file}.glb`);
-    let gone = 0, low;
-    const keep = w => {
-      const a = w[1].map((v, i) => v - w[0][i]), b = w[2].map((v, i) => v - w[0][i]);
-      const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-      const m = [0, 1, 2].map(k => (w[0][k] + w[1][k] + w[2][k]) / 3);
-      const f = drop(m[0], Math.max(w[0][1], w[1][1], w[2][1]), m[2], Math.abs(n[1]) / (Math.hypot(...n) || 1));
-      gone += f; return !f;
-    };
-    await writeStatic(d, name, [{ name: part === 'view' ? name : 'col-colonly', origin: () => [center[0], 0, center[1]], scale: a => { low = a[1]; return scale; },
-      prims: meshNodes(d).flatMap(n => prims(n, { keep })).map(p => ({ ...p, matrix: mul(R, p.matrix) })) }]);
-    for (const m of d.getRoot().listMaterials()) m.setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(0.95).setOcclusionTexture(null).setDoubleSided(true);
-    if (part === 'col') for (const m of d.getRoot().listMeshes()) for (const p of m.listPrimitives()) { p.setAttribute('NORMAL', null); p.setAttribute('TEXCOORD_0', null); p.setMaterial(null); }
-    await d.transform(prune(), weld());
-    if (part === 'col') await d.transform(joinPrims());
-    const n = tris(d);
-    await d.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, (part === 'view' ? goal : 7000) / n), error: part === 'view' ? 0.02 : 0.01 }));
-    if (part === 'view') { freshNormals(d); await d.transform(prune(), weld()); await cropTextures(d); await d.transform(tex(texture)); }
-    for (const node of d.getRoot().listNodes()) if (node.getMesh()) node.setTranslation([0, (low - floor) * scale - 0.04, 0]);
-    console.log('  ', part, 'entfernt:', gone, 'Dreiecke, vorher', n, 'übrig', tris(d));
-    out[part] = d;
-  }
-  const d = out.view;
-  mergeDocuments(d, out.col);
-  const [a, b] = d.getRoot().listScenes();
-  for (const n of b.listChildren()) a.addChild(n);
-  b.dispose();
-  await d.transform(prune(), unpartition());
-  await save(d, name);
-}
-// Normalen neu berechnen. Die eines Scans widersprechen sich, im Sonnenlicht wirken solche Dreiecke wie dunkle Splitter.
-// Jede Ecke mittelt die Nachbarflächen, zur eigenen Fläche hin ausgerichtet und nur bis 60 Grad Abweichung.
-function freshNormals(d) {
-  const all = d.getRoot().listMeshes().flatMap(m => m.listPrimitives()), at = new Map(), faces = [], buf = d.getRoot().listBuffers()[0];
-  const key = p => p.map(x => Math.round(x * 500)).join();
-  for (const p of all) {
-    const P = p.getAttribute('POSITION'), a = p.getIndices().getArray();
-    for (let i = 0; i < a.length; i += 3) {
-      const v = [0, 1, 2].map(k => P.getElement(a[i + k], [])), e = v[1].map((x, k) => x - v[0][k]), f = v[2].map((x, k) => x - v[0][k]);
-      const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], area = Math.hypot(...n) || 1e-12;
-      const face = { p, i, n: n.map(x => x / area), area, v };
-      faces.push(face);
-      for (const q of v) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(face); }
-    }
-  }
-  for (const p of all) {
-    const U = p.getAttribute('TEXCOORD_0'), a = p.getIndices().getArray(), pos = [], nor = [], uv = [], idx = [];
-    for (const f of faces.filter(f => f.p === p)) for (let k = 0; k < 3; k++) {
-      const n = [0, 0, 0];
-      for (const g of at.get(key(f.v[k]))) { const c = g.n[0] * f.n[0] + g.n[1] * f.n[1] + g.n[2] * f.n[2]; if (Math.abs(c) > 0.5) for (let r = 0; r < 3; r++) n[r] += g.n[r] * g.area * Math.sign(c); }
-      const l = Math.hypot(...n) || 1;
-      idx.push(pos.length / 3); pos.push(...f.v[k]); nor.push(...n.map(x => Math.round(x / l * 100) / 100)); uv.push(...U.getElement(a[f.i + k], []));
-    }
-    const A = (t, v) => d.createAccessor().setType(t).setArray(v).setBuffer(buf);
-    p.setIndices(A('SCALAR', new Uint32Array(idx))).setAttribute('POSITION', A('VEC3', new Float32Array(pos))).setAttribute('NORMAL', A('VEC3', new Float32Array(nor))).setAttribute('TEXCOORD_0', A('VEC2', new Float32Array(uv)));
-  }
-}
-// Texturen auf den Teil zuschneiden, den die übrig gebliebenen Dreiecke benutzen.
-async function cropTextures(d) {
-  for (const m of d.getRoot().listMaterials()) {
-    const uv = d.getRoot().listMeshes().flatMap(q => q.listPrimitives()).filter(p => p.getMaterial() === m).map(p => p.getAttribute('TEXCOORD_0'));
-    const lo = [1, 1], hi = [0, 0];
-    for (const A of uv) for (let i = 0; i < A.getCount(); i++) A.getElement(i, []).forEach((v, k) => { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); });
-    if (lo[0] < 0 || lo[1] < 0 || hi[0] > 1 || hi[1] > 1 || !uv.length) continue;
-    for (let k = 0; k < 2; k++) { lo[k] = Math.max(0, lo[k] - 0.002); hi[k] = Math.min(1, hi[k] + 0.002); }
-    console.log('   Textur', m.getName(), 'genutzt', lo.map(v => v.toFixed(2)), hi.map(v => v.toFixed(2)));
-    for (const t of new Set([m.getBaseColorTexture(), m.getNormalTexture()].filter(Boolean))) {
-      const img = sharp(t.getImage(), { limitInputPixels: false }), { width: w, height: h } = await img.metadata();
-      const box = { left: Math.floor(lo[0] * w), top: Math.floor(lo[1] * h), width: Math.floor((hi[0] - lo[0]) * w), height: Math.floor((hi[1] - lo[1]) * h) };
-      t.setImage(new Uint8Array(await img.extract(box).jpeg({ quality: 95 }).toBuffer())).setMimeType('image/jpeg');
-    }
-    for (const A of new Set(uv)) for (let i = 0; i < A.getCount(); i++) A.setElement(i, A.getElement(i, []).map((v, k) => (v - lo[k]) / (hi[k] - lo[k])));
-  }
-}
-const joinPrims = () => d => { // ohne Attribute sind alle Teile gleich, also ein einziges Netz daraus machen
-  const buf = d.getRoot().listBuffers()[0], mesh = d.getRoot().listMeshes()[0], pos = [], idx = [], map = new Map();
-  for (const p of mesh.listPrimitives()) {
-    const P = p.getAttribute('POSITION');
-    for (const i of p.getIndices().getArray()) { const v = P.getElement(i, []), k = v.map(x => x.toFixed(4)).join(); if (!map.has(k)) { map.set(k, pos.length / 3); pos.push(...v); } idx.push(map.get(k)); }
-    p.dispose();
-  }
-  mesh.addPrimitive(d.createPrimitive().setIndices(d.createAccessor().setType('SCALAR').setArray(new Uint32Array(idx)).setBuffer(buf)).setAttribute('POSITION', d.createAccessor().setType('VEC3').setArray(new Float32Array(pos)).setBuffer(buf)));
-};
-if (want('ruin_church')) { // Kirchenruine St. Anna. Tür nach +X, Türmitte bei z = 0.5
-  const F = -0.3045;
-  await writeBuilding('church', 'ruin_church', {
-    scale: 17, center: [0, -0.5 / 17], floor: F, goal: 32000, texture: 2048,
-    drop: (x, y, z) => y < -0.37 || (y < F + 0.012 && x > -0.45 && x < 0.36 && Math.abs(z) < 0.32),
-  });
-}
-if (want('ruin_kiltenanlea')) { // Kirche von Kiltenanlea: 3D-Scan, daraus nur die vier Mauern. Tür nach +Z, Türmitte bei x = 0.5
-  const T = Math.atan2(-0.20578, 0.9786), c = Math.cos(T), s = Math.sin(T);   // Mauerecke wird zum Nullpunkt
-  const ox = -10.65 * c + -2.15 * s, oz = 10.65 * s + -2.15 * c;
-  await writeBuilding('kilt', 'ruin_kiltenanlea', {
-    scale: 1.25, turn: T, center: [ox + 10.73 - 0.4, oz + 4.2], floor: 0.15, goal: 45000, texture: 2048,
-    drop: (x, y, z, flat) => {
-      const u = x - ox, w = z - oz;
-      if (u < -0.35 || u > 22 || w < -0.45 || w > 8.75) return true;                  // Umgebung
-      if (flat > 0.6 && y < 0.4) return true;                                         // Grasboden an den Mauern
-      if (Math.hypot(u - 3.7, w - 3.75) < 0.85) return true;                          // Busch im Innenraum
-      const tomb = u < 3.9 && w < 3.4 && y < 1.5, ivy = u > 8 && w < 2.7 && y > 0.7;  // Grabsockel und Efeu gehören zur Mauer
-      if (u > 1.6 && u < 19.95 && w > 1.55 && w < 6.85 && !tomb && !ivy) return true; // Innenraum
-      return u > 9.9 && u < 11.55 && y < 0.35 && w > 6.8;                             // Türschwelle
-    },
-  });
-}
-if (want('stone')) { // Stein
-  const d = await io.read(`${src}/stone.glb`);
-  await writeStatic(d, 'stone', [{ name: 'stone', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 1 / (b[0] - a[0]) }]);
-  await d.transform(tex(512), weld(), simp(0.3, 0.02));
-  await save(d, 'stone');
-}
-if (want('rock')) { // Steinhaufen
-  const d = await io.read(`${src}/pile.glb`);
-  await writeStatic(d, 'pile', [{ name: 'rock', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 2.6 / Math.max(b[0] - a[0], b[2] - a[2]) }]);
-  await d.transform(weld(), simp(0.03, 0.03), tex(1024));
-  await save(d, 'rock');
-}
-if (want('found_walls')) { // Wandteile
-  const d = await io.read(`${src}/walls.glb`);
-  const list = [['woodwall1', 'wall_a'], ['woodwall2', 'wall_b'], ['woodwall3', 'wall_c'], ['woodwall4', 'wall_d']];
-  await writeStatic(d, 'found_walls', list.map(([a, b]) => ({ name: b, prims: prims(meshNodes(d).find(n => n.getName().startsWith(a))), scale: () => 0.0042 })));
-  await d.transform(tex(1024));
-  await save(d, 'found_walls');
-}
-if (want('trees')) { // Drei Bäume, ohne Windanimation
-  const d = await io.read(`${src}/tree.glb`);
-  await d.transform(metalRough());
-  strip(d);
-  for (const m of d.getRoot().listMaterials()) {
-    m.setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(1).setOcclusionTexture(null);
-    if (m.getAlphaMode() !== 'OPAQUE') m.setAlphaMode('MASK').setAlphaCutoff(0.4);
-    m.setDoubleSided(true);
-  }
-  const all = meshNodes(d).flatMap(n => prims(n));
-  const cx = w => (w[0][0] + w[1][0] + w[2][0]) / 3;
-  // Stämme finden: unterste Punkte der Rinde
-  const bark = all.filter(p => p.prim.getMaterial().getName() === 'Bark');
-  const low = [];
-  for (const { prim, matrix } of bark) { const P = prim.getAttribute('POSITION'); for (let i = 0; i < P.getCount(); i++) { const w = apply(matrix, P.getElement(i, [])); if (w[1] < 4) low.push(w); } }
-  low.sort((a, b) => a[0] - b[0]);
-  const groups = [[low[0]]];
-  for (const p of low.slice(1)) { const g = groups.at(-1); if (p[0] - g.at(-1)[0] > 20) groups.push([p]); else g.push(p); }
-  const trunk = groups.map(g => [0, 1, 2].map(k => g.reduce((s, p) => s + p[k], 0) / g.length));
-  console.log('   Stämme', trunk.map(t => t.map(v => +v.toFixed(1))));
-  const nearest = x => trunk.reduce((b, t, i) => Math.abs(t[0] - x) < Math.abs(trunk[b][0] - x) ? i : b, 0);
-  await writeStatic(d, 'trees', trunk.map((t, i) => ({ name: 'tree_' + 'abc'[i], origin: () => t, scale: (a, b) => [7.5, 6.5, 5.5][i] / (b[1] - a[1]), prims: all.map(p => ({ ...p, keep: w => nearest(cx(w)) === i })) })));
-  await d.transform(tex(512, 'png'));
-  await save(d, 'trees');
-}
-if (want('monster')) { // Monster
-  const d = await io.read(`${src}/monster.glb`);
-  d.getRoot().listAnimations()[0].setName('run');
-  await d.transform(weld(), simp(0.16, 0.02), tex(1024), prune());
-  await save(d, 'monster');
-}
-if (want('boxer')) { // Boxer: Pose festhalten und das Skelett auf die benutzten Knochen kürzen
-  const d = await io.read(`${src}/boxer.glb`);
-  const root = d.getRoot(), anim = root.listAnimations()[0], t = 0;
-  for (const c of anim.listChannels()) {
-    const s = c.getSampler(), T = s.getInput().getArray(); let i = 0; while (i < T.length - 1 && T[i + 1] <= t) i++;
-    const v = s.getOutput().getElement(i, []), n = c.getTargetNode();
-    ({ translation: () => n.setTranslation(v), rotation: () => n.setRotation(v), scale: () => n.setScale(v) })[c.getTargetPath()]?.();
-  }
-  anim.dispose();
-  const skin = root.listSkins()[0], joints = skin.listJoints(), ibm = skin.getInverseBindMatrices();
-  const skinned = meshNodes(d).filter(n => n.getSkin()), loose = meshNodes(d).filter(n => !n.getSkin());
-  const used = new Set();
-  for (const n of skinned) for (const p of n.getMesh().listPrimitives()) {
-    const J = p.getAttribute('JOINTS_0'), W = p.getAttribute('WEIGHTS_0');
-    for (let i = 0; i < J.getCount(); i++) { const j = J.getElement(i, []), w = W.getElement(i, []); w.forEach((x, k) => x > 0 && used.add(j[k])); }
-  }
-  const short = n => n.getName().replace(/_\d+$/, '');
-  const old = [...used].sort((a, b) => a - b), world = new Map(old.map(i => [i, joints[i].getWorldMatrix()])), byName = new Map(old.map(i => [short(joints[i]), i]));
-  const at = n => world.get(byName.get(n)).slice(12, 15);
-  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-  for (const n of skinned) for (const p of n.getMesh().listPrimitives()) {
-    const P = p.getAttribute('POSITION'), J = p.getAttribute('JOINTS_0'), W = p.getAttribute('WEIGHTS_0');
-    for (let i = 0; i < P.getCount(); i++) { const j = J.getElement(i, []), w = W.getElement(i, []), v = P.getElement(i, []), o = [0, 0, 0];
-      w.forEach((x, k) => { if (x > 0) { const q = apply(world.get(j[k]), apply(ibm.getElement(j[k], []), v)); q.forEach((y, r) => o[r] += x * y); } });
-      o.forEach((y, r) => { lo[r] = Math.min(lo[r], y); hi[r] = Math.max(hi[r], y); }); }
-  }
-  // Blickrichtung aus Schultern und Hüfte, danach schaut die Figur nach +Z
-  const side = [0, 2].map(k => at('DEF-upper_arm.L')[k] - at('DEF-upper_arm.R')[k] + at('DEF-thigh.L')[k] - at('DEF-thigh.R')[k]);
-  const yaw = Math.atan2(side[1], side[0]), s = 1.8 / (hi[1] - lo[1]), hip = at('DEF-spine');
-  const C = mul([Math.cos(yaw) * s, 0, -Math.sin(yaw) * s, 0, 0, s, 0, 0, Math.sin(yaw) * s, 0, Math.cos(yaw) * s, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -hip[0], -lo[1], -hip[2], 1]);
-  console.log('   Höhe', hi[1] - lo[1], 'Drehung', yaw * 180 / Math.PI, 'Knochen', old.length);
-  const scene = root.listScenes()[0], top = d.createNode('boxer').setMatrix(C), fresh = new Map();
-  const parentOf = (i) => {
-    const n = short(joints[i]);
-    const fixed = [[/^DEF-(thigh|pelvis)\.[LR]$/, 'DEF-spine'], [/^DEF-(shoulder|breast)\.[LR]$/, 'DEF-spine.003'], [/^DEF-upper_arm\.L$/, 'DEF-shoulder.L'], [/^DEF-upper_arm\.R$/, 'DEF-shoulder.R'], [/^DEF-(palm|thumb|f_).*\.L/, 'DEF-hand.L'], [/^DEF-(palm|thumb|f_).*\.R/, 'DEF-hand.R']];
-    let p = joints[i].getParentNode();
-    while (p) { const k = joints.indexOf(p); if (used.has(k)) return k; p = p.getParentNode(); }
-    for (const [r, to] of fixed) if (r.test(n) && byName.has(to)) return byName.get(to);
-    return n === 'DEF-spine' ? -1 : byName.get('DEF-spine.003');
-  };
-  for (const i of old) fresh.set(i, d.createNode(short(joints[i])));
-  for (const i of old) {
-    const p = parentOf(i);
-    (p < 0 ? top : fresh.get(p)).addChild(fresh.get(i));
-    fresh.get(i).setMatrix(p < 0 ? world.get(i) : mul(inv(world.get(p)), world.get(i)));
-  }
-  const buf = root.listBuffers()[0], sk = d.createSkin('boxer');
-  for (const i of old) sk.addJoint(fresh.get(i));
-  sk.setInverseBindMatrices(d.createAccessor().setType('MAT4').setArray(new Float32Array(old.flatMap(i => ibm.getElement(i, [])))).setBuffer(buf));
-  const re = new Map(old.map((i, k) => [i, k]));
-  for (const n of skinned) for (const p of n.getMesh().listPrimitives()) {
-    const J = p.getAttribute('JOINTS_0'), A = new Uint8Array(J.getCount() * 4);
-    for (let i = 0; i < J.getCount(); i++) J.getElement(i, []).forEach((x, k) => { A[i * 4 + k] = re.get(x) ?? 0; });
-    p.setAttribute('JOINTS_0', d.createAccessor().setType('VEC4').setArray(A).setBuffer(buf));
-    for (const a of ['TANGENT', 'TEXCOORD_1', 'TEXCOORD_2', 'TEXCOORD_3']) p.setAttribute(a, null);
-  }
-  const headI = byName.get('DEF-spine.006');
-  const bits = loose.map(n => [n.getMesh(), mul(inv(world.get(headI)), n.getWorldMatrix())]);
-  const meshes = skinned.map(n => n.getMesh());
-  for (const n of scene.listChildren()) scene.removeChild(n);
-  const keep = new Set([top, ...fresh.values()]);
-  for (const n of root.listNodes()) if (!keep.has(n)) n.dispose();
-  scene.addChild(top);
-  meshes.forEach((m, i) => scene.addChild(d.createNode('Body' + i).setMesh(m).setSkin(sk)));
-  bits.forEach(([m, M], i) => fresh.get(headI).addChild(d.createNode('Eyes' + i).setMesh(m).setMatrix(M)));
-  for (const m of root.listMaterials()) { m.setExtension('KHR_materials_specular', null); m.setRoughnessFactor(Math.max(m.getRoughnessFactor(), 0.75)).setMetallicFactor(0).setMetallicRoughnessTexture(null); }
-  skin.dispose();
-  await d.transform(prune(), weld(), simp(0.4, 0.01), tex(1024), dedup());
-  await save(d, 'boxer');
-}
-
-// Drehung um die Hochachse, um die Querachse und um die Längsachse
 const rotY = a => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; };
 const rotX = a => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; };
 const rotZ = a => { const c = Math.cos(a), s = Math.sin(a); return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; };
+const scl = (x, y, z) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
 const turned = (d, m) => meshNodes(d).flatMap(n => prims(n)).map(p => ({ ...p, matrix: mul(m, p.matrix) }));
-const middle = (done, k, at = 0.5) => { let a = 1e9, b = -1e9; for (const q of done) for (let i = k; i < q.pos.length; i += 3) { a = Math.min(a, q.pos[i]); b = Math.max(b, q.pos[i]); } return a + (b - a) * at; };
+const reduce = async (d, goal, error = 0.02) => { await d.transform(weld()); if (tris(d) > goal) await d.transform(simp(goal / tris(d), error)); };
+const plain = (d, rough = 0.95) => { strip(d); for (const m of d.getRoot().listMaterials()) { m.setMetallicRoughnessTexture(null).setOcclusionTexture(null).setMetallicFactor(0).setRoughnessFactor(rough); for (const e of m.listExtensions()) m.setExtension(e.extensionName, null); } };
+// Farben eines Bildes ändern: f bekommt [r, g, b] von 0 bis 1
+const recolor = async (t, n, f) => {
+  const { data } = await sharp(t.getImage()).resize(n, n).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 3) f([data[i] / 255, data[i + 1] / 255, data[i + 2] / 255]).forEach((v, k) => { data[i + k] = Math.max(0, Math.min(255, v * 255)); });
+  t.setImage(new Uint8Array(await sharp(data, { raw: { width: n, height: n, channels: 3 } }).jpeg({ quality: 88 }).toBuffer())).setMimeType('image/jpeg');
+};
+// Durchsichtige Bildteile bekommen die mittlere Farbe der sichtbaren, sonst wirken Blätter aus der Ferne weiss
+const bleed = async d => {
+  for (const t of d.getRoot().listTextures()) {
+    const { data, info } = await sharp(t.getImage()).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), c = [0, 0, 0]; let n = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200) { for (let k = 0; k < 3; k++) c[k] += data[i + k]; n++; }
+    for (let i = 0; i < data.length; i += 4) { const a = Math.min(1, data[i + 3] / 200); for (let k = 0; k < 3; k++) data[i + k] = data[i + k] * a + c[k] / n * (1 - a); }
+    t.setImage(new Uint8Array(await sharp(data, { raw: info }).png().toBuffer())).setMimeType('image/png');
+  }
+};
+// Punkte im selben Rasterfeld verschmelzen und die Textur in Eckpunktfarben umrechnen. Ohne Nähte lässt sich viel stärker vereinfachen.
+const fuse = async (d, cell) => {
+  const mesh = d.getRoot().listMeshes()[0], p = mesh.listPrimitives()[0], P = p.getAttribute('POSITION').getArray(), I = p.getIndices().getArray(), n = P.length / 3;
+  const T = p.getAttribute('TEXCOORD_0')?.getArray(), C = p.getAttribute('COLOR_0')?.getArray(), t = p.getMaterial().getBaseColorTexture(), lin = v => Math.pow(v / 255, 2.2);
+  const img = T && await sharp(t.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const X = p.getMaterial().getBaseColorTextureInfo()?.getExtension('KHR_texture_transform'), sx = X ? X.getScale() : [1, 1], ox = X ? X.getOffset() : [0, 0];
+  const map = new Map(), id = new Uint32Array(n), pos = [], col = [], cnt = [];
+  for (let i = 0; i < n; i++) {
+    const v = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], key = v.map(x => Math.round(x / cell)).join();
+    let k = map.get(key); if (k === undefined) { k = cnt.length; map.set(key, k); cnt.push(0); pos.push(0, 0, 0); col.push(0, 0, 0); }
+    let c = C ? [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]] : null;
+    if (T) { const { width: w, height: h } = img.info, x = Math.min(w - 1, Math.max(0, Math.floor((T[i * 2] * sx[0] + ox[0]) * w))), y = Math.min(h - 1, Math.max(0, Math.floor((T[i * 2 + 1] * sx[1] + ox[1]) * h))), o = (y * w + x) * 3; c = [0, 1, 2].map(q => lin(img.data[o + q])); }
+    for (let q = 0; q < 3; q++) { pos[k * 3 + q] += v[q]; col[k * 3 + q] += c[q]; }
+    cnt[k]++; id[i] = k;
+  }
+  for (let k = 0; k < cnt.length; k++) for (let q = 0; q < 3; q++) { pos[k * 3 + q] /= cnt[k]; col[k * 3 + q] /= cnt[k]; }
+  const idx = []; for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [id[I[i]], id[I[i + 1]], id[I[i + 2]]]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
+  const buf = d.getRoot().listBuffers()[0], A = (y, a) => d.createAccessor().setType(y).setArray(a).setBuffer(buf);
+  p.setIndices(A('SCALAR', new Uint32Array(idx))).setAttribute('POSITION', A('VEC3', new Float32Array(pos))).setAttribute('COLOR_0', A('VEC3', new Float32Array(col))).setAttribute('NORMAL', null).setAttribute('TEXCOORD_0', null);
+  p.getMaterial().setBaseColorTexture(null);
+};
+const smooth = d => { // weiche Normalen
+  const p = d.getRoot().listMeshes()[0].listPrimitives()[0], P = p.getAttribute('POSITION').getArray(), I = p.getIndices().getArray(), N = new Float32Array(P.length);
+  for (let i = 0; i < I.length; i += 3) {
+    const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], u = [0, 1, 2].map(k => P[b + k] - P[a + k]), v = [0, 1, 2].map(k => P[c + k] - P[a + k]);
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    for (const o of [a, b, c]) for (let k = 0; k < 3; k++) N[o + k] += n[k];
+  }
+  for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; for (let k = 0; k < 3; k++) N[i + k] /= l; }
+  p.setAttribute('NORMAL', d.createAccessor().setType('VEC3').setArray(N).setBuffer(d.getRoot().listBuffers()[0]));
+};
+const height = h => (a, b) => h / (b[1] - a[1]);
+const longest = l => (a, b) => l / Math.max(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 
-// Waffen: Lauf nach -Z, Ursprung in Griffnähe. turn dreht das Original in diese Richtung.
-for (const [file, turn, length, goal] of [['cyborg', 0, 0.95, 6000], ['scifi', Math.PI, 1.0, 9000], ['industrial', Math.PI / 2, 0.34, 7000]]) {
-  if (!want(file)) continue;
-  const d = await io.read(`${src}/${file}.glb`);
-  let h = 0;
-  await writeStatic(d, file, [{ name: file, prims: turned(d, rotY(turn)), origin: q => [middle(q, 0), 0, middle(q, 2, 0.6)], scale: (a, b) => { const s = length / (b[2] - a[2]); h = (b[1] - a[1]) * s; return s; } }]);
-  for (const m of d.getRoot().listMaterials()) m.setExtension('KHR_materials_specular', null);
-  await d.transform(weld());
-  if (tris(d) > goal) await d.transform(simp(goal / tris(d), 0.01));
-  await d.transform(tex(1024), prune());
-  meshNodes(d)[0].setTranslation([0, -h * 0.55, 0]);
-  await save(d, file);
+if (want('bamboo')) { // Bambus: 1,8 Mio. Dreiecke, Wurzelballen fällt weg. "near" und "far" für die Entfernung
+  for (const [name, cell, goal, error] of [['bamboo', 0.004, 9000, 0.03], ['bamboo_far', 0.012, 2600, 0.06]]) {
+    const d = await io.read(`${src}/bambu_kuning.glb`);
+    await writeStatic(d, name, [{ name, merge: true, prims: meshNodes(d).flatMap(n => prims(n)).map(p => ({ ...p, keep: w => w.every(v => v[1] > -0.53) })), scale: height(4.2) }]);
+    plain(d);
+    for (const m of d.getRoot().listMaterials()) m.setDoubleSided(true);
+    await fuse(d, cell);
+    await reduce(d, goal, error);
+    smooth(d);
+    await d.transform(prune());
+    await save(d, name);
+  }
 }
-if (want('missile_turret')) { // Raketenturm: Sockel fest, "Head" dreht sich. Rohre nach -Z
-  const d = await io.read(`${src}/mturret.glb`), [a, b] = meshNodes(d), low = [], S = 0.95;
-  const part = (n, name) => ({ name, prims: prims(n).map(p => ({ ...p, matrix: mul(rotY(Math.PI), p.matrix) })), origin: () => [0, 0, 0], scale: m => { low.push(m[1]); return S; } });
-  await writeStatic(d, 'missile_turret', [part(a, 'Head'), part(b, 'Base')]);
-  meshNodes(d).find(n => n.getName() === 'Head').setTranslation([0, (low[0] - low[1]) * S, 0]);
-  await d.transform(weld(), tex(1024), prune());
-  await save(d, 'missile_turret');
+if (want('palm')) {
+  const d = await io.read(`${src}/palmeira_palha_lp.glb`);
+  await writeStatic(d, 'palm', [{ name: 'palm', prims: meshNodes(d).flatMap(n => prims(n)), scale: height(7.5), origin: q => { let x = 0, z = 0, c = 0; const lo = Math.min(...q.map(e => e.pos.reduce((m, v, i) => i % 3 === 1 ? Math.min(m, v) : m, 1e9))); for (const e of q) for (let i = 0; i < e.pos.length; i += 3) if (e.pos[i + 1] < lo + 25) { x += e.pos[i]; z += e.pos[i + 2]; c++; } return [x / c, 0, z / c]; } }]);
+  plain(d);
+  for (const m of d.getRoot().listMaterials()) m.setAlphaMode('MASK').setAlphaCutoff(0.35).setDoubleSided(true);
+  await d.transform(tex(1024, 'png'), prune());
+  await bleed(d);
+  await save(d, 'palm');
 }
-if (want('grass')) { // Grasbüschel: "near" mit ganzen Halmen, "far" mit nur zwei Dreiecken je Halm
+if (want('grass')) {
   const d = await io.read(`${src}/grass.glb`);
   await d.transform(metalRough());
-  const root = d.getRoot(), p = root.listMeshes()[0].listPrimitives()[0], M = meshNodes(d)[0].getWorldMatrix(), I = p.getIndices().getArray(), P = p.getAttribute('POSITION'), T = p.getAttribute('TEXCOORD_0');
-  // Jeder Halm sind 18 Eckpunkte in vier Reihen, links und rechts
-  const blades = [];
-  for (let i = 0; i < I.length; i += 18) {
-    const rows = [0, 0.35, 0.63, 1].map(v => [0.32, 0.7].map(u => { for (let k = i; k < i + 18; k++) { const t = T.getElement(I[k], []); if (Math.abs(t[0] - u) < 0.03 && Math.abs(t[1] - v) < 0.03) return apply(M, P.getElement(I[k], [])); } }));
-    if (rows.flat().every(Boolean)) blades.push(rows);
-  }
-  const buf = root.listBuffers()[0], mat = p.getMaterial(), scene = root.listScenes()[0], S = 0.034;
-  mat.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setMetallicFactor(0).setRoughnessFactor(1).setAlphaMode('MASK').setAlphaCutoff(0.4).setDoubleSided(true);
-  for (const e of mat.listExtensions()) e.dispose();
-  const old = scene.listChildren();
-  const step = n => blades.filter((_, i) => i % Math.floor(blades.length / n) === 0);
-  for (const [name, n, rowsUsed, wide] of [['near', 80, [0, 1, 2, 3], 1.5], ['far', 32, [0, 3], 2.6]]) {
-    const pos = [], uv = [], nor = [], idx = [];
-    for (const b of step(n)) {
-      const foot = b[0][0].map((v, k) => (v + b[0][1][k]) / 2), o = pos.length / 3;
-      for (const r of rowsUsed) {
-        const [l, q] = b[r], c = l.map((v, k) => (v + q[k]) / 2);
-        // Der Halm füllt nur die Mitte des Bildes, der leere Rand fällt weg
-        for (const [u, e] of [[0.425, l], [0.575, q]]) {
-          const f = (0.15 / 0.38) * wide, w = c.map((v, k) => v + (e[k] - v) * f);
-          pos.push((w[0] - foot[0] * 0.45) * S, (w[1] - foot[1]) * S - 0.02, (w[2] - foot[2] * 0.45) * S);
-          uv.push(u, [0, 0.35, 0.63, 1][r] * 0.9 + 0.05); nor.push(0, 1, 0);
-        }
-      }
-      for (let r = 0; r < rowsUsed.length - 1; r++) { const k = o + r * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-    }
-    const A = (t, a) => d.createAccessor().setType(t).setArray(a).setBuffer(buf);
-    const q = d.createPrimitive().setMaterial(mat).setIndices(A('SCALAR', new Uint16Array(idx))).setAttribute('POSITION', A('VEC3', new Float32Array(pos))).setAttribute('NORMAL', A('VEC3', new Float32Array(nor))).setAttribute('TEXCOORD_0', A('VEC2', new Float32Array(uv)));
-    scene.addChild(d.createNode(name).setMesh(d.createMesh(name).addPrimitive(q)));
-    console.log('  ', name, idx.length / 3, 'Dreiecke');
-  }
-  for (const n of old) { n.listChildren().forEach(c => c.dispose()); n.dispose(); }
-  for (const n of root.listNodes()) if (!['near', 'far'].includes(n.getName())) n.dispose();
-  await d.transform(prune());
+  await writeStatic(d, 'grass', [{ name: 'grass', prims: meshNodes(d).flatMap(n => prims(n)).filter(p => p.prim.getIndices().getCount() > 9), scale: height(1.05) }]);
+  plain(d, 1);
+  for (const m of d.getRoot().listMaterials()) m.setAlphaMode('MASK').setAlphaCutoff(0.35).setDoubleSided(true);
+  await d.transform(tex(512, 'png'), prune());
+  await bleed(d);
   await save(d, 'grass');
 }
-if (want('wrecks')) { // Autowracks: ohne die Bodenscheibe, verrostet, ein Rad fehlt und der Wagen hängt dort durch
-  const d = await io.read(`${src}/cars.glb`), all = meshNodes(d), at = n => n.getWorldMatrix().slice(12, 15);
-  const near = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
-  const cars = [['Sedan', 'car_a'], ['Hatchback', 'car_b'], ['minivan', 'car_c'], ['Pickup', 'car_d'], ['Offroad', 'car_e'], ['Wagon', 'car_f']];
-  const bodies = all.filter(n => /body_Body_0/i.test(n.getName()));
-  await writeStatic(d, 'wrecks', cars.map(([file, name], i) => {
-    const body = bodies.find(n => n.getName().startsWith(file)), c = at(body);
-    const mine = all.filter(n => !n.getName().startsWith('Cylinder') && bodies.reduce((b, x) => near(at(n), at(x)) < near(at(n), at(b)) ? x : b) === body);
-    const wheels = mine.filter(n => n.getName().startsWith('Wheel')), gone = wheels[i % 4], g = at(gone).map((v, k) => v - c[k]);
-    const R = rotY(-Math.atan2(c[0], c[2])), side = R[0] * g[0] + R[8] * g[2], front = R[2] * g[0] + R[10] * g[2];   // Schnauze zeigt nach -Z
-    const tilt = mul(rotX(Math.sign(front) * 0.035), rotZ(-Math.sign(side) * 0.05));
-    const M = mul(tilt, mul(R, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -c[0], -c[1], -c[2], 1]));
-    return { name, prims: mine.filter(n => n !== gone).flatMap(n => prims(n)).map(p => ({ ...p, matrix: mul(M, p.matrix) })) };
-  }));
-  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const noise = n => { const g = Array.from({ length: n * n }, rnd); return (x, y) => { x *= n; y *= n; const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, q = (i, j) => g[(j % n) * n + (i % n)], s = t => t * t * (3 - 2 * t); return (q(a, b) * (1 - s(u)) + q(a + 1, b) * s(u)) * (1 - s(v)) + (q(a, b + 1) * (1 - s(u)) + q(a + 1, b + 1) * s(u)) * s(v); }; };
-  for (const m of d.getRoot().listMaterials()) {
-    const glass = /glass/i.test(m.getName()), t = m.getBaseColorTexture();
-    m.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null).setEmissiveFactor([0, 0, 0]).setMetallicFactor(0).setRoughnessFactor(glass ? 0.45 : 0.95).setAlphaMode('OPAQUE');
-    if (glass) { m.setBaseColorTexture(null).setBaseColorFactor([0.035, 0.04, 0.04, 1]); continue; }
-    if (!t) { console.log('   ohne Textur', m.getName(), m.getBaseColorFactor()); continue; }
-    const N = /body/i.test(m.getName()) ? 1024 : 256, { data } = await sharp(t.getImage()).resize(N, N).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const f = [noise(7), noise(19), noise(61), noise(160)];
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const u = x / N, v = y / N, k = (y * N + x) * 3, w = f[0](u, v) * 0.4 + f[1](u, v) * 0.3 + f[2](u, v) * 0.2 + f[3](u, v) * 0.1;
-      const rust = Math.min(1, Math.max(0, (w - 0.45) * 9)), grain = 0.7 + 0.6 * f[3](v, u), grey = (data[k] + data[k + 1] + data[k + 2]) / 3;
-      for (let c = 0; c < 3; c++) {
-        const paint = (data[k + c] * 0.5 + grey * 0.5) * 0.6 + [96, 84, 68][c] * 0.14;
-        data[k + c] = Math.min(255, paint * (1 - rust) + [98, 52, 27][c] * grain * (0.55 + 0.45 * Math.min(1, grey / 90)) * rust);
-      }
-    }
-    t.setImage(new Uint8Array(await sharp(data, { raw: { width: N, height: N, channels: 3 } }).jpeg({ quality: 84 }).toBuffer())).setMimeType('image/jpeg');
+if (want('stone_pile')) {
+  const d = await io.read(`${src}/stone_pile01.glb`);
+  await writeStatic(d, 'stone_pile', [{ name: 'stone_pile', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 2.3 / Math.max(b[0] - a[0], b[2] - a[2]) }]);
+  plain(d);
+  await reduce(d, 3500);
+  await d.transform(tex(1024), prune());
+  await save(d, 'stone_pile');
+}
+if (want('pickaxe')) { // Stiel senkrecht, Spitze nach -Z, Ursprung am Griff
+  const d = await io.read(`${src}/pickaxe_-_stone_ageprimal.glb`);
+  await writeStatic(d, 'pickaxe', [{ name: 'pickaxe', prims: turned(d, rotX(0.72)), scale: height(0.85) }]);
+  plain(d, 0.9);
+  await reduce(d, 3000);
+  await d.transform(tex(1024), prune());
+  await save(d, 'pickaxe');
+}
+if (want('crab')) { // Farben stecken in den Eckpunkten
+  const d = await io.read(`${src}/blue_crab.glb`);
+  await writeStatic(d, 'crab', [{ name: 'crab', merge: true, prims: turned(d, rotY(0)), scale: (a, b) => 0.62 / (b[0] - a[0]) }]);
+  plain(d, 0.55);
+  await fuse(d, 0.0008);
+  await reduce(d, 7000, 0.01);
+  smooth(d);
+  await d.transform(prune());
+  await save(d, 'crab');
+}
+if (want('coconut')) {
+  const d = await io.read(`${src}/coconut.glb`);
+  await writeStatic(d, 'coconut', [{ name: 'coconut', prims: meshNodes(d).flatMap(n => prims(n)), scale: height(0.24) }]);
+  plain(d, 0.8);
+  await reduce(d, 700);
+  await d.transform(tex(256), prune());
+  await save(d, 'coconut');
+}
+if (want('campfire')) {
+  const d = await io.read(`${src}/camp_fire.glb`);
+  await writeStatic(d, 'campfire', [{ name: 'campfire', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 1.35 / (b[0] - a[0]) }]);
+  plain(d);
+  await reduce(d, 3500);
+  await d.transform(tex(1024), prune());
+  await save(d, 'campfire');
+}
+// Figuren: Sockel weg (Sandscheibe mit Steinen, Steuerrad), Blick nach -Z
+for (const [file, name, drop, turn, h] of [['pirate', 'pirate', /^Material\.001$/, Math.PI, 2.35], ['chinese_pirate', 'pirate_b', /^(rock1|lambert1)$/, -Math.PI / 2, 2.3]]) {
+  if (!want(name)) continue;
+  const d = await io.read(`${src}/${file}.glb`);
+  await writeStatic(d, name, [{ name, prims: turned(d, rotY(turn)).filter(p => !drop.test(p.prim.getMaterial().getName())), scale: height(h) }]);
+  plain(d, 0.8);
+  await reduce(d, 9000, 0.01);
+  await d.transform(prune(), tex(1024));
+  await save(d, name);
+}
+if (want('ship')) { // Einmaster aus dem grossen Schiff: nur Grossmast, keine Kanonen, kürzerer Rumpf, helles Holz und Segel
+  const d = await io.read(`${src}/pirate_ship.glb`);
+  const span = n => { const a = [9, 9, 9], b = [-9, -9, -9]; for (const { prim, matrix } of prims(n)) { const P = prim.getAttribute('POSITION'); for (let i = 0; i < P.getCount(); i++) apply(matrix, P.getElement(i, [])).forEach((v, k) => { a[k] = Math.min(a[k], v); b[k] = Math.max(b[k], v); }); } return [a, b]; };
+  const S = scl(4.4, 3.7, 3.1), parts = { keel: [], hull: [], deck: [], mast: [], sail: [] };
+  for (const n of meshNodes(d)) {
+    const list = prims(n), mat = list[0].prim.getMaterial().getName(), name = n.getName(), [a, b] = span(n);
+    if (mat === 'Cannon') continue;
+    let to;
+    if (mat === 'Material.002') to = a[2] > -0.55 && b[2] < 0 ? 'sail' : null;
+    else if (mat === 'Upperr1') to = a[2] > -1.0 && b[2] < -0.02 ? 'mast' : null;
+    else if (/^(UnderBoat|FrontPole|Cube\.077)/.test(name)) to = 'keel';
+    else if (/^Plane\.001/.test(name)) to = 'hull';
+    else to = mat === 'Main' && a[1] > 0.12 && b[2] > -1.8 ? null : 'deck';
+    if (to) parts[to].push(...list.map(p => ({ ...p, matrix: mul(S, p.matrix) })));
   }
-  await d.transform(prune(), dedup());
-  await save(d, 'wrecks');
+  const low = -0.93 * 3.7;
+  await writeStatic(d, 'ship', Object.entries(parts).map(([name, prims]) => ({ name, merge: true, prims, origin: () => [0, 0, -0.35 * 3.1], floor: low })));
+  plain(d, 0.9);
+  for (const m of d.getRoot().listMaterials()) {
+    const t = m.getBaseColorTexture(); if (!t) continue;
+    const cloth = m.getName() === 'Material.002';
+    m.setDoubleSided(true);
+    await recolor(t, 1024, ([r, g, b]) => { const l = (r + g + b) / 3; if (cloth) { const v = 0.62 + Math.min(0.3, l * 1.6); return [v, v * 0.93, v * 0.78]; } const v = 0.16 + Math.pow(l, 0.75) * 0.85; return [v * 1.12 + (r - l) * 0.6, v * 0.82 + (g - l) * 0.6, v * 0.55 + (b - l) * 0.6]; });
+  }
+  await d.transform(weld(), prune(), dedup());
+  await save(d, 'ship');
+}
+if (want('pistol')) { // Lauf nach -Z, Ursprung am Griff
+  const d = await io.read(`${src}/pirate_gun_optimized_for_games.glb`);
+  await writeStatic(d, 'pistol', [{ name: 'pistol', prims: turned(d, rotY(Math.PI / 2)), scale: (a, b) => 0.42 / (b[2] - a[2]) }]);
+  strip(d);
+  await reduce(d, 5000);
+  await d.transform(tex(512), prune());
+  await save(d, 'pistol');
+}
+if (want('pitcher')) {
+  const d = await io.read(`${src}/old_pirate_pitcher.glb`);
+  await writeStatic(d, 'pitcher', [{ name: 'pitcher', merge: true, prims: meshNodes(d).flatMap(n => prims(n)), scale: height(0.32) }]);
+  plain(d, 0.45);
+  await reduce(d, 5000, 0.02);
+  for (const m of d.getRoot().listMaterials()) if (m.getBaseColorTexture()) await recolor(m.getBaseColorTexture(), 512, c => c.map(v => Math.pow(v, 0.7)));
+  await d.transform(prune());
+  await save(d, 'pitcher');
+}
+if (want('gold')) { // Goldhaufen, unten offen: Ursprung etwas tiefer, damit er im Sand sitzt
+  const d = await io.read(`${src}/pirate_gold_pile.glb`);
+  await writeStatic(d, 'gold', [{ name: 'gold', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 0.9 / (b[0] - a[0]) }]);
+  plain(d, 0.5);
+  await d.transform(tex(512), prune());
+  await save(d, 'gold');
+}
+if (want('coins')) {
+  const d = await io.read(`${src}/pirate_gold_coins_-_hand-painted.glb`);
+  await writeStatic(d, 'coins', meshNodes(d).slice(0, 1).map(n => ({ name: 'coin', prims: prims(n), scale: longest(0.16) })));
+  plain(d, 0.5);
+  await d.transform(tex(256), prune());
+  await save(d, 'coins');
+}
+if (want('skull')) {
+  const d = await io.read(`${src}/pirate_skull.glb`);
+  await writeStatic(d, 'skull', [{ name: 'skull', prims: meshNodes(d).flatMap(n => prims(n)), scale: height(0.42) }]);
+  plain(d);
+  await reduce(d, 2500, 0.02);
+  await d.transform(tex(512), prune());
+  await save(d, 'skull');
+}
+if (want('flotsam')) { // Einzelteile aus der Sammlung „Pirate Ship Assets“, nach ihrer Lage auf dem Tisch getrennt
+  const d = await io.read(`${src}/pirate_ship_assets.glb`), all = meshNodes(d).flatMap(n => prims(n));
+  const cut = (name, f, scale) => ({ name, merge: true, scale, prims: all.map(p => ({ ...p, keep: w => w.every(v => f(v[0], v[2])) })) });
+  await writeStatic(d, 'flotsam', [
+    cut('chest', (x, z) => x < -0.38 && z > -3.9 && z < -3.2, longest(0.85)),
+    cut('crate', (x, z) => x < -0.33 && z > -1.41 && z < -0.54, longest(1.0)),
+    cut('barrel', (x, z) => x > -1.05 && x < -0.2 && z > 1.4 && z < 2.35, height(0.95)),
+    cut('rope', (x, z) => x > 0 && z > 1.2 && z < 2.6 && !(x > 0.9 && z > 2.45), longest(0.34)),
+    cut('anchor', (x, z) => x > 0.2 && z > 2.45 && (z > 3.9 || x > 0.4) && !(x < 0.7 && z < 2.62), longest(2.2)),
+  ]);
+  plain(d, 0.85);
+  await d.transform(weld(), tex(512), prune(), dedup());
+  await save(d, 'flotsam');
+}
+if (want('house')) { // Bauteile aus der „Rustic Shelter House“: Das Original ist ein einziges Netz ohne Teile.
+  // Deshalb werden gute Flächen (Wand, Boden, Dach, Tür, Fenster, Pfosten) herausgeschnitten, auf ein Raster von 3 m gebracht und zu Bauteilen gefügt.
+  const d = await io.read(`${src}/shelter.glb`), root = d.getRoot(), node = meshNodes(d)[0], prim = prims(node)[0].prim, M = node.getWorldMatrix(), mat = prim.getMaterial();
+  const P = prim.getAttribute('POSITION'), N = prim.getAttribute('NORMAL'), T = prim.getAttribute('TEXCOORD_0'), I = prim.getIndices().getArray();
+  const V = Array.from({ length: P.getCount() }, (_, i) => ({ p: apply(M, P.getElement(i, [])), n: rotN(M, N.getElement(i, [])), t: T.getElement(i, []) }));
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // Fläche ausschneiden. f: [rechts, oben, aussen], lo/hi in diesen Achsen. Ergebnis hat die Grösse w x h, Vorderseite bei z = 0
+  const patch = (f, lo, hi, w, h, { depth = 1, goal = 700, all = false } = {}) => {
+    const loc = v => ({ p: f.map(a => dot(a, v.p)), n: f.map(a => dot(a, v.n)), t: v.t }), out = { p: [], n: [], t: [], i: [] };
+    const mix = (a, b, k) => ({ p: a.p.map((x, i) => x + (b.p[i] - x) * k), n: a.n.map((x, i) => x + (b.n[i] - x) * k), t: a.t.map((x, i) => x + (b.t[i] - x) * k) });
+    for (let i = 0; i < I.length; i += 3) {
+      let q = [0, 1, 2].map(k => loc(V[I[i + k]]));
+      const u = [0, 1, 2].map(k => q[1].p[k] - q[0].p[k]), v = [0, 1, 2].map(k => q[2].p[k] - q[0].p[k]), nz = u[0] * v[1] - u[1] * v[0];
+      if (!all && nz <= 0) continue;
+      for (let k = 0; k < 3; k++) for (const [s, c] of [[1, lo[k]], [-1, -hi[k]]]) {
+        const r = []; q.forEach((a, j) => { const b = q[(j + 1) % q.length], x = s * a.p[k] - c, y = s * b.p[k] - c; if (x >= 0) r.push(a); if ((x >= 0) !== (y >= 0)) r.push(mix(a, b, x / (x - y))); }); q = r; if (!q.length) break;
+      }
+      const o = out.p.length / 3; q.forEach(a => { out.p.push(...a.p); out.n.push(...a.n); out.t.push(...a.t); });
+      for (let k = 1; k < q.length - 1; k++) out.i.push(o, o + k, o + k + 1);
+    }
+    const zs = out.p.filter((_, i) => i % 3 === 2).sort((a, b) => a - b), top = zs[Math.floor(zs.length * 0.97)], sx = w / (hi[0] - lo[0]), sy = h / (hi[1] - lo[1]), sz = depth * Math.min(sx, sy);
+    for (let i = 0; i < out.p.length; i += 3) { out.p[i] = (out.p[i] - (lo[0] + hi[0]) / 2) * sx; out.p[i + 1] = (out.p[i + 1] - lo[1]) * sy; out.p[i + 2] = all ? (out.p[i + 2] - (lo[2] + hi[2]) / 2) * sz : Math.max(-0.09, Math.min(0.03, (out.p[i + 2] - top) * sz)); }
+    // vereinfachen, Ränder bleiben stehen
+    const seen = new Map(), same = Array.from({ length: out.p.length / 3 }, (_, i) => { const k = [...out.p.slice(i * 3, i * 3 + 3), ...out.t.slice(i * 2, i * 2 + 2)].map(v => Math.round(v * 5000)).join(); if (!seen.has(k)) seen.set(k, i); return seen.get(k); });
+    out.i = out.i.map(i => same[i]);
+    const [ix] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(out.i), new Float32Array(out.p), 3, new Float32Array(out.t), 2, [1.5, 1.5], null, Math.min(goal * 3, out.i.length), 0.03, []);
+    out.i = [...ix]; console.log('   Fläche', out.i.length / 3, 'Tiefe', zs[0]?.toFixed(3), top?.toFixed(3));
+    return out;
+  };
+  const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1], neg = a => a.map(v => -v), sl = 41.2 * Math.PI / 180;
+  const back = [neg(X), Y, neg(Z)], front = [X, Y, Z], up = [X, neg(Z), Y], slope = [neg(Z), [-Math.cos(sl), Math.sin(sl), 0], [Math.sin(sl), Math.cos(sl), 0]];
+  const wall = (x0, x1, w, h, goal) => patch(back, [x0, 0.42, 0.2], [x1, 0.42 + 0.22 * Math.min(1, h / 2.6), 0.5], w, h, { goal });
+  const post = patch(front, [0.29, 0.215, -0.06], [0.39, 0.35, 0.01], 0.26, 2.6, { all: true, goal: 160 });
+  const at = (x, y, z, r = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) => mul([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1], r);
+  const both = (q, x, y, t = 0.07) => [[q, at(x, y, t)], [q, at(x, y, -t, rotY(Math.PI))]];
+  const lie = rotZ(Math.PI / 2);   // Pfosten hinlegen
+  const beam = (x, y, z, len, thick = 1) => [post, mul(at(x + len / 2, y, z), mul(lie, scl(thick, len / 2.6, thick)))];
+  const pole = (x, y, z, len, thick = 1) => [post, mul(at(x, y, z), scl(thick, len / 2.6, thick))];
+  const full = wall(-0.3, 0, 3, 2.6, 700), small = wall(-0.3, -0.215, 0.85, 2.6, 260), strip2 = wall(-0.3, -0.17, 1.3, 0.5, 160), low = wall(-0.3, -0.17, 1.3, 0.95, 260);
+  const door = patch(front, [0.142, 0.42, 0.1], [0.232, 0.605, 0.335], 1.24, 2.06, { goal: 500 }), window = patch(front, [0.008, 0.507, 0.1], [0.084, 0.605, 0.34], 1.3, 1.15, { goal: 600 });
+  const floor = patch(up, [-0.1, -0.1, -0.005], [0.26, 0.26, 0.06], 3, 3, { goal: 600, depth: 0.6 }), roof = patch(slope, [-0.24, 0.16, 0.64], [0.1, 0.5, 0.8], 3.1, 4.0, { goal: 1200 });
+  const board = patch(up, [-0.1, -0.1, -0.005], [0.26, 0.0, 0.06], 1.35, 0.36, { goal: 40, depth: 0.6 });
+  const frame = [pole(-1.5, 0, 0, 2.6), pole(1.5, 0, 0, 2.6), beam(0, 2.55, 0, 3, 0.8)];
+  const sides = [...both(small, -1.075, 0), ...both(small, 1.075, 0), ...frame, pole(-0.68, 0, 0, 2.6, 0.7), pole(0.68, 0, 0, 2.6, 0.7)];
+  const tilt = Math.atan2(2.1, 3), flat = rotX(-Math.PI / 2);
+  const steps = Array.from({ length: 9 }, (_, i) => [board, mul(at(0, (i + 1) * 0.29, 1.53 - i * 0.32), flat)]);
+  const parts = {
+    h_floor: [[floor, mul(at(0, 0.1, 1.5), flat)], [floor, mul(at(0, -0.06, -1.5), rotX(Math.PI / 2))], beam(0, 0, 1.45, 3, 0.75), beam(0, 0, -1.45, 3, 0.75), [post, mul(rotY(Math.PI / 2), beam(0, 0, 1.45, 3, 0.75)[1])], [post, mul(rotY(Math.PI / 2), beam(0, 0, -1.45, 3, 0.75)[1])]],
+    h_stilts: [-1.4, 1.4].flatMap(x => [-1.4, 1.4].map(z => pole(x, -2.4, z, 2.4))),
+    h_wall: [...both(full, 0, 0), ...frame],
+    h_doorway: [...sides, ...both(strip2, 0, 2.1)],
+    Door: [[door, at(0.62, 0, 0.035)], [door, at(0.62, 0, -0.035, rotY(Math.PI))]],
+    h_window: [...sides, ...both(low, 0, 0), ...both(window, 0, 0.95, 0.05), ...both(strip2, 0, 2.1), beam(0, 0.95, 0, 1.4, 0.6), beam(0, 2.1, 0, 1.4, 0.6)],
+    // Unterkante vorn (+Z), steigt nach hinten auf 2,1 m
+    h_roof: (() => { const R = mul(at(0, -0.17, 1.74), rotX(-(Math.PI / 2 - tilt))); return [[roof, mul(R, at(0, 0, 0.09))], [roof, mul(R, mul(at(0, 0, 0), rotY(Math.PI)))], ...[-1.4, 1.4].map(x => [post, mul(R, mul(at(x, 0, 0.02), scl(0.6, 3.95 / 2.6, 0.6)))])]; })(),
+    h_stairs: [...steps, ...[-0.68, 0.68].map(x => [post, mul(at(x, 0, 1.5), mul(rotX(-(Math.PI / 2 - Math.atan2(2.6, 2.95))), scl(0.6, 3.9 / 2.6, 0.6)))])],
+  };
+  // Giebel: Wandfläche schräg beschnitten, hohe Seite bei -X
+  const gable = (() => { const g = { p: [], n: [], t: [], i: [] }, q = wall(-0.3, 0, 3, 2.1, 900);
+    const line = v => 2.1 * (0.5 - v.p[0] / 3) - v.p[1], get = i => ({ p: q.p.slice(i * 3, i * 3 + 3), n: q.n.slice(i * 3, i * 3 + 3), t: q.t.slice(i * 2, i * 2 + 2) });
+    for (let i = 0; i < q.i.length; i += 3) { const s = [0, 1, 2].map(k => get(q.i[i + k])), r = []; s.forEach((a, j) => { const b = s[(j + 1) % 3], x = line(a), y = line(b); if (x >= 0) r.push(a); if ((x >= 0) !== (y >= 0)) { const k = x / (x - y); r.push({ p: a.p.map((v, m) => v + (b.p[m] - v) * k), n: a.n, t: a.t.map((v, m) => v + (b.t[m] - v) * k) }); } });
+      const o = g.p.length / 3; r.forEach(a => { g.p.push(...a.p); g.n.push(...a.n); g.t.push(...a.t); }); for (let k = 1; k < r.length - 1; k++) g.i.push(o, o + k, o + k + 1); }
+    return g; })();
+  // Rückseite: gespiegelt statt gedreht, damit die Schräge passt
+  parts.h_gable = [[gable, at(0, 0, 0.07)], [gable, mul(at(0, 0, -0.07), scl(1, 1, -1))], pole(-1.45, 0, 0, 2.1, 0.7), [post, mul(at(1.5, 0, 0), mul(rotZ(Math.PI / 2 - tilt), scl(0.6, 3.66 / 2.6, 0.6)))]];
+  const scene = root.listScenes()[0], buf = root.listBuffers()[0], old = scene.listChildren();
+  for (const [name, list] of Object.entries(parts)) {
+    const p = [], n = [], t = [], idx = [];
+    for (const [q, m] of list) {
+      const o = p.length / 3, det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]), used = new Map();
+      for (let i = 0; i < q.i.length; i += 3) for (const k of det < 0 ? [0, 2, 1] : [0, 1, 2]) { const v = q.i[i + k]; if (!used.has(v)) { used.set(v, o + used.size); p.push(...apply(m, q.p.slice(v * 3, v * 3 + 3))); n.push(...rotN(m, q.n.slice(v * 3, v * 3 + 3))); t.push(q.t[v * 2], q.t[v * 2 + 1]); } idx.push(used.get(v)); }
+    }
+    const A = (y, a) => d.createAccessor().setType(y).setArray(a).setBuffer(buf);
+    scene.addChild(d.createNode(name).setMesh(d.createMesh(name).addPrimitive(d.createPrimitive().setMaterial(mat).setIndices(A('SCALAR', new Uint32Array(idx))).setAttribute('POSITION', A('VEC3', new Float32Array(p))).setAttribute('NORMAL', A('VEC3', new Float32Array(n))).setAttribute('TEXCOORD_0', A('VEC2', new Float32Array(t))))));
+    console.log('  ', name, idx.length / 3, 'Dreiecke');
+  }
+  const kill = n => { n.listChildren().forEach(kill); n.dispose(); }; old.forEach(kill);
+  plain(d, 0.95);
+  mat.setDoubleSided(true);
+  if (mat.getBaseColorTexture()) await recolor(mat.getBaseColorTexture(), 2048, c => c.map(v => Math.pow(v, 0.95)));
+  await d.transform(weld(), prune(), dedup());
+  await save(d, 'house');
+}
+if (want('desk')) { // nur der Tisch mit Kerze und Büchern, ohne Stuhl, Kettenhemd, Karte und Dolch
+  const d = await io.read(`${src}/medieval_study_setup.glb`);
+  await writeStatic(d, 'desk', [{ name: 'desk', prims: meshNodes(d).filter(n => /^Study_Setup2_(Table|Ignis|Book4|Aqua|Candle1)/.test(n.getName())).flatMap(n => prims(n)), scale: (a, b) => 1.7 / Math.max(b[0] - a[0], b[2] - a[2]) }]);
+  plain(d, 0.9);
+  await reduce(d, 6000, 0.01);
+  await d.transform(tex(512), prune());
+  await save(d, 'desk');
+}
+// Tiere im Wasser: Skelette fallen weg, das Schwimmen macht ein Shader. Kopf nach -Z, Ursprung in der Mitte
+for (const [file, name, turn, len, goal] of [['great_white_shark', 'shark', rotY(Math.PI), 4.2, 3700], ['fish', 'fish', rotY(Math.PI / 2), 0.55, 1200], ['tuna_fish', 'tuna', rotY(Math.PI), 1.3, 3000]]) {
+  if (!want(name)) continue;
+  const d = await io.read(`${src}/${file}.glb`);
+  // Netze mit Skelett liegen in ihrer Ruhehaltung vor, dafür zählt die Lage des Knotens nicht
+  const list = meshNodes(d).flatMap(n => prims(n).map(p => ({ ...p, matrix: mul(turn, n.getSkin() ? scl(1, 1, 1) : n.getWorldMatrix()) })));
+  await writeStatic(d, name, [{ name, merge: true, prims: list.filter(p => name !== 'tuna' || p.prim.getIndices().getCount() > 3000), scale: longest(len) }]);
+  plain(d, 0.5);
+  await reduce(d, goal, 0.02);
+  for (const m of d.getRoot().listMaterials()) m.setDoubleSided(true);
+  await d.transform(tex(name === 'shark' ? 1024 : 512, name === 'shark' ? 'jpeg' : 'png'), prune());
+  await save(d, name);
+}
+if (want('skull_big')) { // feinere Fassung für den Startbildschirm
+  const d = await io.read(`${src}/pirate_skull.glb`);
+  await writeStatic(d, 'skull_big', [{ name: 'skull', prims: meshNodes(d).flatMap(n => prims(n)), scale: height(2) }]);
+  for (const m of d.getRoot().listMaterials()) m.setMetallicFactor(0);
+  await reduce(d, 14000, 0.01);
+  await d.transform(tex(1024), prune());
+  await save(d, 'skull_big');
+}
+// Korallen: jede steht einzeln mit dem Ursprung am Boden
+if (want('coral')) {
+  const d = await io.read(`${src}/coral.glb`);
+  await writeStatic(d, 'coral', [{ name: 'coral', merge: true, prims: meshNodes(d).flatMap(n => prims(n)), scale: height(1.3) }]);
+  plain(d); await d.transform(tex(512), prune()); await save(d, 'coral');
+}
+if (want('coral_piece')) {
+  const d = await io.read(`${src}/coral_piece.glb`);
+  await writeStatic(d, 'coral_piece', [{ name: 'coral_piece', merge: true, prims: meshNodes(d).flatMap(n => prims(n)), scale: height(1.6) }]);
+  plain(d); await reduce(d, 5000);
+  await d.transform(tex(512, 'png'), prune()); await save(d, 'coral_piece');
+}
+if (want('corals')) {
+  const d = await io.read(`${src}/corals.glb`);
+  await writeStatic(d, 'corals', meshNodes(d).map((n, i) => ({ name: 'c' + i, prims: prims(n), scale: longest([1.2, 0.8, 0.9, 1.1, 0.9, 1.4, 0.9, 1.1][i] ?? 1) })));
+  plain(d); await reduce(d, 9000);
+  await d.transform(tex(512), prune()); await save(d, 'corals');
+}
+if (want('coral_tubes')) { // aus „Coral Verzuring Gezond“ nur die gelben Röhren, der Rest steckt schon in „Corals“
+  const d = await io.read(`${src}/coral_verzuring_gezond.glb`);
+  await writeStatic(d, 'coral_tubes', [{ name: 'coral_tubes', merge: true, prims: meshNodes(d).filter(n => /^Coral3_/.test(n.getName())).flatMap(n => prims(n)), scale: height(1.2) }]);
+  plain(d); await reduce(d, 2000);
+  await d.transform(tex(512), prune()); await save(d, 'coral_tubes');
+}
+if (want('coral_brain')) { // Scan mit 368.000 Dreiecken, die weisse Platte fällt weg
+  const d = await io.read(`${src}/brain_coral.glb`);
+  await writeStatic(d, 'coral_brain', [{ name: 'coral_brain', merge: true, prims: meshNodes(d).flatMap(n => prims(n)).filter(p => p.prim.getMaterial().getBaseColorTexture()), scale: longest(1.1) }]);
+  plain(d);
+  await fuse(d, 0.012); await reduce(d, 5000, 0.03); smooth(d);
+  await d.transform(prune()); await save(d, 'coral_brain');
+}
+if (want('urchin')) {
+  const d = await io.read(`${src}/spined_sea_coral.glb`);
+  await writeStatic(d, 'urchin', [{ name: 'urchin', prims: meshNodes(d).flatMap(n => prims(n)), scale: longest(0.5) }]);
+  plain(d, 0.6); await d.transform(tex(256), prune()); await save(d, 'urchin');
 }

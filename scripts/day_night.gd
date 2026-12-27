@@ -1,14 +1,52 @@
 class_name DayNight
 extends Node3D
-## Während der Vorbereitung wandert die Sonne zum Horizont, angegriffen wird nachts.
+## Tag und Nacht. n läuft von 0 (heller Tag) über Abendrot bis 1 (Mondnacht).
 
 var sun := DirectionalLight3D.new()
 var we := WorldEnvironment.new()
-var sky := ProceduralSkyMaterial.new()
-var lamps: Array = []
+var sky := ShaderMaterial.new()
 var night := 0.0
+var diving := false
+
+## Das Himmelsfoto umspannt die halbe Runde und wird für die andere Hälfte gespiegelt, so gibt es keine Naht.
+## Abends sieht man es, wie es ist. Am Tag geben seine Wolken weisse Wolken vor blauem Himmel.
+const SKY := """
+shader_type sky;
+uniform sampler2D photo : source_color, filter_linear, repeat_disable;
+uniform vec3 top : source_color;
+uniform vec3 horizon : source_color;
+uniform float dusk = 0.0;
+uniform float dark = 0.0;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+void sky() {
+	float h = max(EYEDIR.y, 0.0);
+	vec3 c = mix(horizon, top, pow(h, 0.55));
+	float turn = atan(EYEDIR.x, -EYEDIR.z) / PI + TIME * 0.0004;
+	float u = abs(fract(turn * 0.5 + 0.25) * 2.0 - 1.0);
+	float up = asin(clamp(h, 0.0, 1.0)) / 1.35;
+	vec3 p = textureLod(photo, vec2(u, 0.95 - up * 0.95), 0.0).rgb;
+	float edge = 1.0 - smoothstep(0.7, 1.0, up);
+	float cloud = smoothstep(-0.2, 0.22, p.r - p.b) * edge * smoothstep(0.02, 0.2, up);
+	c = mix(c, vec3(1.0, 0.98, 0.96) * mix(1.0, 0.1, dark), cloud * 0.9 * (1.0 - dusk));
+	c = mix(c, mix(top, p, edge), dusk);
+	if (LIGHT0_ENABLED) {
+		float d = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
+		float disc = smoothstep(0.99955, 0.9997, d) * (1.0 - cloud * 0.6) + pow(d, 400.0) * 0.35 * (1.0 - dark) + pow(d, 24.0) * 0.12;
+		c += LIGHT0_COLOR * disc * mix(1.0, 0.8, dark);
+	}
+	if (dark > 0.0 && !AT_CUBEMAP_PASS) {
+		vec3 g = EYEDIR * 160.0, cell = floor(g);
+		float s = step(0.9965, hash(cell)) * smoothstep(0.5, 0.1, length(fract(g) - 0.5));
+		c += s * dark * dark * smoothstep(0.02, 0.25, h) * (1.0 - cloud);
+	}
+	COLOR = c;
+}
+"""
 
 func _ready() -> void:
+	sky.shader = Shader.new()
+	sky.shader.code = SKY
+	sky.set_shader_parameter("photo", load("res://ui/himmel.jpg"))
 	sun.shadow_enabled = Cfg.quality > 0
 	sun.directional_shadow_max_distance = 60.0 if Cfg.quality < 2 else 90.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -21,7 +59,8 @@ func _ready() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.fog_enabled = true
-	e.fog_density = 0.0016
+	e.fog_density = 0.0011
+	e.fog_sky_affect = 0.0
 	e.ssao_enabled = Cfg.quality > 1
 	e.glow_enabled = Cfg.quality > 0
 	e.glow_intensity = 0.5
@@ -29,33 +68,40 @@ func _ready() -> void:
 	add_child(we)
 	_apply(0.0)
 
-func update(g: Game, dt: float) -> void:
-	var want := 0.0
-	match g.phase:
-		Game.LOBBY: want = 0.15
-		Game.BUILD: want = pow(1.0 - g.time_left / g.phase_len, 1.6)
-		Game.WAVE, Game.PAUSE, Game.LOST: want = 1.0
-		Game.WON: want = 0.2
-	var old := night
-	night = move_toward(night, want, dt * 0.15)
-	if absf(night - old) > 0.00001:
-		_apply(night)
+func update(g: Game) -> void:
+	var t := g.daytime()
+	var n := smoothstep(0.55, 0.72, t) if t < 0.85 else 1.0 - smoothstep(0.9, 1.0, t)
+	var cam := get_viewport().get_camera_3d()
+	var under := cam != null and cam.global_position.y < Terrain.WATER - 0.05
+	if absf(night - n) > 0.0005 or under != diving:
+		night = n
+		_apply(n)
+		diving = under
+		_dive()
 
 func _apply(n: float) -> void:
 	# 0 = Vormittag, 0.75 = Abendrot, 1 = Mondnacht
 	var dusk := smoothstep(0.35, 0.78, n) * (1.0 - smoothstep(0.82, 1.0, n))
 	var dark := smoothstep(0.72, 1.0, n)
 	sun.rotation_degrees = Vector3(lerpf(-52, -7, minf(n / 0.85, 1.0)) if dark < 0.5 else -48.0, -35 + n * 40, 0)
-	sun.light_color = Color(1, 0.95, 0.86).lerp(Color(1, 0.55, 0.28), dusk).lerp(Color(0.55, 0.68, 1.0), dark)
-	sun.light_energy = lerpf(1.25, 0.9, dusk) * absf(1.0 - dark * 2.0) * lerpf(1.0, 0.38, dark)
+	sun.light_color = Color(1, 0.95, 0.86).lerp(Color(1, 0.7, 0.52), dusk).lerp(Color(0.55, 0.68, 1.0), dark)
+	sun.light_energy = lerpf(1.0, 0.85, dusk) * absf(1.0 - dark * 2.0) * lerpf(1.0, 0.38, dark)
 	var e := we.environment
 	e.ambient_light_color = Color(0.62, 0.7, 0.82).lerp(Color(0.62, 0.48, 0.5), dusk).lerp(Color(0.34, 0.42, 0.6), dark)
-	e.ambient_light_energy = lerpf(0.6, 0.62, dark)
-	sky.sky_top_color = Color(0.16, 0.36, 0.68).lerp(Color(0.25, 0.25, 0.45), dusk).lerp(Color(0.015, 0.025, 0.07), dark)
-	sky.sky_horizon_color = Color(0.6, 0.72, 0.82).lerp(Color(0.95, 0.52, 0.3), dusk).lerp(Color(0.06, 0.09, 0.16), dark)
-	sky.ground_horizon_color = sky.sky_horizon_color
-	sky.ground_bottom_color = sky.sky_horizon_color * 0.5
-	sky.sun_angle_max = 8.0
-	e.fog_light_color = sky.sky_horizon_color
-	for l in lamps:
-		l.light_energy = 2.2 * smoothstep(0.4, 0.8, n)
+	e.ambient_light_energy = lerpf(0.85, 0.85, dark)
+	var top := Color(0.08, 0.34, 0.76).lerp(Color(0.33, 0.5, 0.72), dusk).lerp(Color(0.012, 0.02, 0.06), dark)
+	var horizon := Color(0.5, 0.74, 0.92).lerp(Color(0.62, 0.52, 0.68), dusk).lerp(Color(0.05, 0.08, 0.15), dark)
+	for e_ in [["top", top], ["horizon", horizon], ["dusk", dusk], ["dark", dark]]:
+		sky.set_shader_parameter(e_[0], e_[1])
+	e.fog_light_color = horizon
+
+## Unter Wasser: blauer Dunst, gedämpfter Ton
+func _dive() -> void:
+	var e := we.environment
+	var day := lerpf(1.0, 0.16, smoothstep(0.5, 1.0, night))
+	e.fog_density = 0.055 if diving else 0.0011
+	e.fog_sky_affect = 1.0 if diving else 0.0
+	if diving:
+		e.fog_light_color = Color(0.03, 0.3, 0.42) * day
+		e.ambient_light_color = Color(0.35, 0.75, 0.85)
+	Sfx.muffle(diving)

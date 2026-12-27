@@ -1,161 +1,302 @@
 extends Node
-## Testhilfe: spielt eine Kamerafahrt ab und speichert Bilder.
-## godot --path . -- --solo --bot=res://tests/bilder.gd --out=/tmp/bilder --view=overview
+## Testhilfe: stellt Szenen nach und speichert Bilder.
+## xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bilder.gd --out=/tmp/bilder --view=strand,haus
 var g: Game
+var p: Player
+var cam: Camera3D
 
 func _ready() -> void:
 	await get_tree().create_timer(0.3).timeout
 	g = get_node("/root/Main").game
+	p = g.players[1]
 	var out: String = Net.args.get("out", "/tmp/bilder")
 	DirAccess.make_dir_recursive_absolute(out)
-	var p: Player = g.players[1]
-	p.frozen = true
-	# Zeichnen nur kurz vor jedem Bild, das spart hier ohne Grafikkarte viel Zeit. Braucht --fixed-fps 60
+	# Zeichnen nur kurz vor jedem Bild, das spart ohne Grafikkarte viel Zeit. Braucht --fixed-fps 60
 	# und muss weg, falls das Spiel einmal GPU-Partikel bekommt.
 	RenderingServer.render_loop_enabled = false
-	for v in Net.args.get("view", "aussen,innen,luft,bau,kampf").split(","):
-		await call("v_" + v, p)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	for v in Net.args.get("view", "strand").split(","):
+		await call("v_" + v)
+		await frames(40)
 		RenderingServer.render_loop_enabled = true
 		for i in 6:
 			await get_tree().process_frame
-		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, v])
+		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [out, v], 0.9)
 		RenderingServer.render_loop_enabled = false
 		print("Bild ", v)
 	get_tree().quit()
 
-func stand(p: Player, at: Vector3, to: Vector3) -> void:
-	p.position = at
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+func hud(on: bool) -> void:
+	get_node("/root/Main").hud.visible = on
+
+func stand(at: Vector3, to: Vector3) -> void:
+	p.position = at + Vector3.UP * 0.1
 	p.velocity = Vector3.ZERO
-	var d := to - (at + Vector3.UP * Player.EYE)
+	var d := to - (p.position + Vector3.UP * Player.EYE)
 	p.rotation.y = atan2(-d.x, -d.z)
 	p.pitch = atan2(d.y, Vector2(d.x, d.z).length())
 
-func door_dir() -> Vector3:
-	var d: Vector2 = Catalog.BASES[g.base][0]
-	return Vector3(d.x, 0, d.y).normalized().rotated(Vector3.UP, g.base_yaw)
+## Freie Kamera ohne Hand und Anzeige
+func free_cam(at: Vector3, to: Vector3) -> void:
+	hud(false)
+	if cam == null:
+		cam = Camera3D.new()
+		cam.fov = 70
+		cam.far = 1600
+		g.add_child(cam)
+	cam.look_at_from_position(at, to)
+	cam.make_current()
 
-func v_aussen(p: Player) -> void:
-	var at := door_dir().rotated(Vector3.UP, 0.5) * 22
-	stand(p, g.terrain.at(at.x, at.z) + Vector3.UP * 0.1, Vector3(0, 2.5, 0))
-
-func v_innen(p: Player) -> void:
-	var at := -door_dir() * 3.0
-	stand(p, at + Vector3.UP * 0.1, door_dir() * 8 + Vector3.UP * 1.2)
-
-func v_luft(p: Player) -> void:
-	g.env.we.environment.fog_enabled = false
-	p.set_physics_process(false)
-	p.hand.visible = false
-	stand(p, Vector3(10, 95, 88), Vector3(0, 0, 4))
+func own_cam() -> void:
+	hud(true)
 	p.cam.make_current()
 
-## Hintergrund des Startmenüs, ohne Anzeige
-func v_titel(p: Player) -> void:
-	get_node("/root/Main").hud.visible = false
-	p.hand.visible = false
-	g._set_phase(Game.BUILD, 100)
-	g.set_process(false)
-	g.env.night = 0.74
-	g.env._apply(0.74)
-	var d := door_dir()
-	var s := d.cross(Vector3.UP)
-	var at := d * 25 + s * 9
-	stand(p, g.terrain.at(at.x, at.z) + Vector3.UP * 0.4, s * 9 + Vector3.UP * 4)
-	g.fx.ufos([g.terrain.at((d * -45).x + 12, (d * -45).z)])
+func give(d: Dictionary) -> void:
+	for k in d:
+		g.stats[1].inv.add(k, d[k])
+	g._send_inv(1)
 
-func v_bau(p: Player) -> void:
-	p.set_physics_process(true)
-	p.hand.visible = true
-	g.env.we.environment.fog_enabled = true
-	for k in g.stash:
-		g._give(k, 50)
-	var d := door_dir()
-	var s := d.cross(Vector3.UP)
-	var yaw := atan2(d.x, d.z)
-	var row := 0
-	for t in ["stone_wall", "slit_wall", "gate", "wood_wall", "wall_b"]:
-		var at := d * 17 + s * (row * 3.3 - 7.0)
-		g._spawn(t, g.terrain.at(at.x, at.z), yaw)
-		row += 1
-	var q := d * 21 + s * -5
-	g._spawn("turret", g.terrain.at(q.x, q.z), yaw)
-	q = d * 21 + s * 3
-	g._spawn("spikes", g.terrain.at(q.x, q.z), yaw)
-	q = d * 14.5
-	g._spawn("ramp", g.terrain.at(q.x, q.z), yaw + PI)
-	var at := d * 28 + s * -2
-	stand(p, g.terrain.at(at.x, at.z) + Vector3.UP * 0.1, d * 17 + Vector3.UP * 1.2)
+func hold(item: String) -> void:
+	if g.bag.count(item) == 0:
+		give({item: 1})
+	for i in Inv.SIZE:
+		if g.bag.item_at(i) == item:
+			if i >= Inv.BAR:
+				g.srv_inv("left", i)
+				g.srv_inv("left", 8)
+				g.srv_inv("left", i)
+				i = 8
+			p.select(i)
+			return
+
+func shore(turn: float, inland: float) -> Vector3:
+	var a := Vector2(g.camp.x, g.camp.z).angle() + turn
+	var d := Vector2.from_angle(a) * (g.terrain.shore(a) - inland)
+	return g.terrain.at(d.x, d.y)
+
+func clear(at: Vector3, r: float) -> void:
+	for t in g.things.values():
+		if t.def.kind in ["node", "pickup", "deco", "chest"] and t.position.distance_to(at) < r:
+			g.cl_gone(t.id, false)
+
+func v_strand() -> void:
+	own_cam()
+	hold("pistol")
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+
+func v_luft() -> void:
+	free_cam(Vector3(20, 95, 110), Vector3(0, 0, 8))
+
+func v_insel() -> void:
+	own_cam()
+	hold("pick")
+	stand(shore(0.0, 22.0), Vector3(0, 5, 0))
+
+func v_speer() -> void:
+	own_cam()
+	hold("spear")
+	var at := shore(0.05, 3.0)
+	stand(at, at + (shore(0.12, 3.0) - at).normalized() * 3.0)
+	var c: Crab = g.crabs.values()[0]
+	c.position = g.terrain.at((at + p.basis.z * -2.6).x, (at + p.basis.z * -2.6).z)
+	c.wait = 99.0
+	c.rotation.y = 1.0
+
+func _hand(i: String) -> void:
+	own_cam()
+	stand(g.camp, shore(-0.4, 9.0) + Vector3.UP * 1.0)
+	hold(i)
+func v_h_pistol() -> void: _hand("pistol")
+func v_h_blueprint() -> void: _hand("blueprint")
+func v_h_spear() -> void: _hand("spear")
+func v_h_pick() -> void: _hand("pick")
+func v_h_wood() -> void: _hand("wood")
+func v_h_bamboo() -> void: _hand("bamboo")
+func v_h_crab() -> void: _hand("crab_cooked")
+func v_h_pitcher() -> void: _hand("pitcher")
+func v_h_fish() -> void: _hand("fish_raw")
+func v_h_grass() -> void: _hand("grass")
+
+func v_inventar() -> void:
+	own_cam()
+	give({"wood": 22, "grass": 7, "stone": 5, "bamboo": 3, "rope": 4, "flint": 2, "coconut": 3, "crab_raw": 2, "leaf": 6})
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	var r := 0
+	while Catalog.RECIPES[r].out != "pick":
+		r += 1
+	g.srv_inv("fill", r)
+	get_node("/root/Main").hud.open_bag(true)
+
+func v_feuer() -> void:
+	get_node("/root/Main").hud.open_bag(false)
+	own_cam()
+	g.clock = Catalog.DAY * 0.8
+	var at := g.terrain.at(shore(0.0, 14.0).x, shore(0.0, 14.0).z)
+	clear(at, 4.0)
+	g._spawn("fire", at, 0.0, 0, 1.0, [["crab_raw", 6.0], ["crab_raw", 0.0], ["fish_raw", 4.0]], 1)
+	hold("crab_raw")
+	var q := shore(0.0, 11.8)
+	stand(q, at)
+
+func house(at: Vector3) -> void:
+	clear(at, 8.0)
+	var y := at.y
+	for x in 2:
+		for z in 2:
+			y = maxf(y, g.terrain.height(at.x + x * 3.0, at.z + z * 3.0) + 0.25)
+	var o := Vector3(at.x, y, at.z)
+	var add := func(t: String, off: Vector3, yaw: float) -> void:
+		g._spawn(t, o + off, yaw, 0, 1.0, null, 1)
+	for x in 2:
+		for z in 2:
+			add.call("h_floor", Vector3(x * 3, 0, z * 3), 0.0)
+	for i in 2:
+		add.call("h_window" if i == 0 else "h_doorway", Vector3(i * 3, 0.1, 4.5), 0.0)
+		add.call("h_wall", Vector3(i * 3, 0.1, -1.5), PI)
+		add.call("h_wall", Vector3(4.5, 0.1, i * 3), PI / 2)
+		add.call("h_window" if i == 0 else "h_wall", Vector3(-1.5, 0.1, i * 3), -PI / 2)
+		add.call("h_roof", Vector3(i * 3, 2.8, 3), 0.0)
+		add.call("h_roof", Vector3(i * 3, 2.8, 0), PI)
+
+func v_haus() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.5, 26.0)
+	house(at)
+	free_cam(at + Vector3(9, 4.0, 13), at + Vector3(1.5, 1.8, 1.5))
+
+func v_bauen() -> void:
+	own_cam()
+	var at := shore(-0.5, 24.0)
+	clear(at, 7.0)
+	give({"wood": 60})
+	var y := g.terrain.height(at.x, at.z) + 0.4
+	g._spawn("h_floor", Vector3(at.x, y, at.z), 0.0, 0, 1.0, null, 1)
+	stand(at + Vector3(1.2, 0.0, 5.2), Vector3(at.x, y + 0.6, at.z - 1.0))
 	p.set_building(true)
+	p.piece = 2
 
-## Mitspieler von vorn, mit Waffe
-func v_mitspieler(p: Player) -> void:
-	var d := door_dir()
-	g.stats[7] = {"hp": 100.0, "alive": true, "respawn": 0.0, "last_hit": 0, "hurt_t": 0.0}
-	g.roster[7] = {"name": "Anna", "kills": 3, "ready": true}
-	var o := Player.new()
-	o.game = g
-	o.peer = 7
-	o.position = g.terrain.at((d * 17).x, (d * 17).z)
-	g.players[7] = o
-	g.add_child(o)
-	o.set_label("Anna")
-	o.weapon_index = 2
-	o.net_yaw = atan2(-d.x, -d.z) + 0.5
-	var at := d * 20.5
-	stand(p, g.terrain.at(at.x, at.z) + Vector3.UP * 0.1, o.position + Vector3.UP * 1.1)
-	for i in 30:
-		o.net_pos = o.position + d.cross(Vector3.UP) * 0.3
-		await get_tree().physics_frame
+func ship_at(stage: int) -> Thing:
+	if g.ship():
+		g.cl_gone(g.ship().id, false)
+	var s := g.ship_spot(shore(0.9, 2.0))
+	clear(s.pos, 9.0)
+	g._spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": stage, "have": {}}, 1)
+	return g.ship()
 
-func v_kampf(p: Player) -> void:
-	p.set_building(false)
-	p.hand.visible = true
-	for t in ["p_rifle", "p_ammo"]:
-		p.on_got(t)
-	var d := door_dir()
-	var s := d.cross(Vector3.UP)
-	g.wave = 3
-	g._start_wave()
-	g.queue = []
-	g.env.night = 1.0
-	g.env._apply(1.0)
-	stand(p, g.terrain.at((d * 13).x, (d * 13).z) + Vector3.UP * 0.1, d * 30 + Vector3.UP * 1.0)
-	p.lamp.visible = true
-	var k := 0
-	for t in ["runner", "brute", "shooter", "runner", "runner"]:
-		var at := d * (22 + (k * 7) % 5) + s * (k * 2.2 - 4.5)
-		g._spawn_alien(t, g.terrain.at(at.x, at.z) + Vector3.UP * 0.2)
-		k += 1
-	await get_tree().create_timer(0.5).timeout
+func _stage(n: int) -> void:
+	g.clock = Catalog.DAY * 0.2
+	var s := ship_at(n)
+	free_cam(s.to_global(Vector3(11, 5.0, -9)), s.to_global(Vector3(0, 3.5, 0)))
+func v_schiff0() -> void: _stage(0)
+func v_schiff2() -> void: _stage(2)
+func v_schiff4() -> void: _stage(4)
+func v_schiff5() -> void: _stage(5)
 
-## Alle Autowracks, der Raketenturm und die gefundenen Waffen vor der Basis
-func v_funde(p: Player) -> void:
-	p.hand.visible = true
-	var d := door_dir()
-	var s := d.cross(Vector3.UP)
-	var k := 0
-	for t in ["car_a", "car_b", "car_c", "car_d", "car_e", "car_f"]:
-		var at := d * (24 + k % 2 * 5) + s * (k * 3.4 - 9.0)
-		g._spawn(t, g.terrain.at(at.x, at.z), k * 0.9)
-		k += 1
-	k = 0
-	for t in ["p_industrial", "p_cyborg", "p_scifi", "p_missile_turret"]:
-		var at := d * 34.5 + s * (k * 1.1 - 2.5)
-		g._spawn(t, g.terrain.at(at.x, at.z), 1.0)
-		k += 1
-	var q := d * 31 + s * 4
-	g._spawn("missile_turret", g.terrain.at(q.x, q.z), atan2(-d.x, -d.z))
-	p.on_got("p_scifi")
-	var at := d * 38
-	stand(p, g.terrain.at(at.x, at.z) + Vector3.UP * 0.1, d * 26 + Vector3.UP * 0.6)
+func v_ablegen() -> void:
+	g.clock = Catalog.DAY * 0.62
+	var s := ship_at(5)
+	own_cam()
+	stand(shore(0.9, 1.0), s.position)
+	await frames(20)
+	g.result = {"day": 2, "gold": 31}
+	g.cl_phase(Game.SAIL)
+	p.pitch = 0.05
+	p.rotation.y = s.rotation.y + PI + 0.3
+	await frames(420)
 
-## Jede neue Waffe in der Hand
-func v_waffe5(p: Player) -> void: _held(p, "p_industrial")
-func v_waffe6(p: Player) -> void: _held(p, "p_cyborg")
-func v_waffe7(p: Player) -> void: _held(p, "p_scifi")
-func _held(p: Player, t: String) -> void:
-	p.set_building(false)
-	p.hand.visible = true
-	p.on_got(t)
-	var d := door_dir()
-	stand(p, g.terrain.at((d * 22).x, (d * 22).z) + Vector3.UP * 0.1, d * 60 + Vector3.UP)
+func v_tisch() -> void:
+	own_cam()
+	var at := shore(0.2, 13.0)
+	clear(at, 4.0)
+	g._spawn("desk", at, 0.4, 0, 1.0, true, 1)
+	hold("blueprint")
+	stand(at + Vector3(1.9, 0, 0.6), at + Vector3.UP * 0.9)
+
+func _fish(k: String) -> Fish:
+	return g.fishes.values().filter(func(f): return f.kind == k)[0]
+
+func v_fischen() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.15
+	hold("spear")
+	var at := shore(0.0, -6.0)
+	stand(Vector3(at.x, -1.0, at.z), shore(0.0, -9.5) + Vector3.UP * 0.6)
+	p.frozen = true
+	for e in [["fish", 2.6, 0.3], ["fish", 3.3, -0.8], ["tuna", 4.5, 0.9]]:
+		var f := _fish(e[0])
+		g.fishes.erase(f.id)
+		f.position = f._depth(p.position + p.basis * Vector3(e[2], 0, -e[1]))
+		f.rotation.y = p.rotation.y + 1.3
+
+func v_hai() -> void:
+	own_cam()
+	hold("spear")
+	var at := shore(0.3, -13.0)
+	stand(Vector3(at.x, -1.25, at.z), Vector3(at.x, 0, at.z) * 1.12 + Vector3.UP * 0.2)
+	var f := _fish("shark")
+	f.prey = 1
+	f.position = f._depth(p.position + p.basis * Vector3(0.8, 0, -5.5))
+	g.fishes.erase(f.id)
+	f.rotation.y = p.rotation.y + PI - 0.5
+
+func v_abend() -> void:
+	own_cam()
+	hold("spear")
+	g.clock = Catalog.DAY * 0.665
+	stand(shore(0.0, 5.0), shore(0.1, -40.0) + Vector3.UP * 14.0)
+
+func v_nacht() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.8
+	stand(shore(0.0, 5.0), shore(0.1, -40.0) + Vector3.UP * 14.0)
+
+## Hintergrund des Startmenüs, ohne Anzeige
+func v_titel() -> void:
+	g.clock = Catalog.DAY * 0.66
+	var s := ship_at(5)
+	s.position += s.basis.z * 9.0
+	s.position.y = Terrain.WATER - 1.25
+	free_cam(shore(0.62, 5.0) + Vector3.UP * 2.6, shore(0.95, -4.0) + Vector3.UP * 3.0)
+
+## Mitspieler von vorn
+func v_mitspieler() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.2
+	hold("pistol")
+	stand(shore(0.0, 6.0), shore(0.25, 8.0) + Vector3.UP * 1.0)
+	for e in [[7, "Anna", 0, -0.9], [8, "Ben", 1, 0.9]]:
+		g.stats[e[0]] = {"pid": "x%d" % e[0], "alive": true, "hp": 100.0, "hunger": 80.0, "thirst": 80.0, "respawn": 0.0, "hit_t": 0.0, "gold": 0, "loaded": true, "inv": Inv.new(), "crew": 1}
+		var r := g.roster.duplicate()
+		r[e[0]] = {"name": e[1], "skin": e[2]}
+		g.cl_roster(r)
+		var o: Player = g.players[e[0]]
+		var q := p.position + p.basis * Vector3(e[3], 0, -4.2)
+		o.position = g.terrain.at(q.x, q.z)
+		o.net_yaw = p.rotation.y + PI + 0.3
+		o.net_pos = o.position
+
+func v_tauchen() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.15
+	hold("spear")
+	var best := Vector3.ZERO
+	for m in g.terrain.get_children():
+		if m is MeshInstance3D and m.visibility_range_end > 0 and m.position.y < -3.0:
+			var n := 0
+			for o in g.terrain.get_children():
+				n += int(o is MeshInstance3D and o.visibility_range_end > 0 and o.position.distance_to(m.position) < 7.0)
+			if n > best.y or best == Vector3.ZERO:
+				best = Vector3(m.position.x, n, m.position.z)
+	var at := g.terrain.at(best.x, best.z)
+	var land := (Vector3.ZERO - at).normalized()
+	p.set_physics_process(false)
+	stand(at + land * 5.5 + Vector3.UP * 0.7, at + Vector3.UP * 0.6)
+	for e in [["fish", 3.0, 0.5], ["fish", 4.2, -1.2], ["tuna", 5.5, 1.8], ["shark", 9.0, -3.0]]:
+		var f := _fish(e[0])
+		g.fishes.erase(f.id)
+		f.position = p.cam.global_position + p.basis * Vector3(e[2], 0.3, -e[1])
+		f.rotation.y = p.rotation.y + 1.3

@@ -3,7 +3,8 @@ extends Node
 
 var player_name := "Spieler"
 var sensitivity := 1.0
-var volume := 0.8
+var volume := 0.8        # Geräusche und Meer
+var music := 0.6         # Musik im Menü
 var fullscreen := false
 var fov := 78.0
 var server := ""       # leer: Server aus ui/server.txt
@@ -11,16 +12,28 @@ var server_password := ""
 var quality := 1  # 0 niedrig, 1 mittel, 2 hoch
 var menu_entry := true  # Eintrag im Startmenü
 var menu_exe := ""      # Windows: worauf der Eintrag zeigt
+var pid := ""           # zufällige Kennung, daran erkennt der Server seine Spieler wieder
 const PATH := "user://settings.cfg"
-const KEYS := ["player_name", "sensitivity", "volume", "fullscreen", "fov", "server", "server_password", "quality", "menu_entry", "menu_exe"]
+const OLD := "../Destroy All/settings.cfg"   # Einstellungen des Vorgängers übernehmen
+const KEYS := ["player_name", "sensitivity", "volume", "music", "fullscreen", "fov", "server", "server_password", "quality", "menu_entry", "menu_exe", "pid"]
 
 func _ready() -> void:
 	var f := ConfigFile.new()
-	if f.load(PATH) == OK:
+	var old := OS.get_user_data_dir().path_join(OLD).simplify_path()
+	var fresh := f.load(PATH) != OK
+	if not fresh or f.load(old) == OK:
 		for k in KEYS:
 			var v = f.get_value("s", k, get(k))
 			if typeof(v) == typeof(get(k)):
 				set(k, v)
+	if fresh:
+		menu_exe = ""
+	if pid == "":
+		pid = Crypto.new().generate_random_bytes(12).hex_encode()
+		save()
+	for b in ["Musik", "Ton"]:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, b)
 	apply()
 
 func save() -> void:
@@ -30,7 +43,8 @@ func save() -> void:
 	f.save(PATH)
 
 func apply() -> void:
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	for e in [["Musik", music], ["Ton", volume]]:
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(e[0]), linear_to_db(maxf(e[1], 0.0001)))
 	if DisplayServer.get_name() == "headless":
 		return
 	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED

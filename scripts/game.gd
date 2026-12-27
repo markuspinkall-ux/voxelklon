@@ -1,13 +1,16 @@
 class_name Game
 extends Node3D
-## Spielablauf. Der Server entscheidet über Welt, Gegner, Leben und Lager,
-## die Clients zeigen an und melden Bewegung, Treffer und Wünsche.
+## Spielablauf. Der Server entscheidet über Insel, Inventare, Krabben und Schiff,
+## die Clients zeigen an und melden Bewegung und Wünsche.
 
-enum { LOBBY, BUILD, WAVE, PAUSE, WON, LOST }
-const PHASE_NAME := ["Warteraum", "Vorbereitung", "Angriff", "Atempause", "Gewonnen", "Verloren"]
+enum { PLAY, SAIL, WON }
+const PHASE_NAME := ["Gestrandet", "Legt ab", "Entkommen"]
+const SAVE_FORMAT := 1
+const SAIL_TIME := 17.0
 
 signal message(text: String, color: Color)
-signal stash_changed
+signal got(item: String, n: int)
+signal inv_changed
 signal phase_changed
 signal ended(reason: String)
 
@@ -15,50 +18,45 @@ var is_server := true
 var visual := true
 var me := 1
 var terrain: Terrain
-var world := Node3D.new()
-var base := "ruin_church"
-var base_yaw := 0.0
 var env: DayNight
+var fx: Fx
+## Bündnis, dem diese Insel gehört. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
+## Bisher gibt es eine Insel und ein Bündnis. Weitere Inseln sind später je ein eigenes Game mit eigenem Stand.
+const CREW_MAX := 6
+var owner_crew := 1
 var things := {}
-var aliens := {}
+var crabs := {}
+var fishes := {}
 var players := {}   # Peer-Nummer → Player
-var roster := {}    # Peer-Nummer → {name, kills, ready}
-var stash := {}
-var phase := LOBBY
-var time_left := 0.0
-var phase_len := 1.0
-var wave := 0
-var waves := 5
-var core_hp := Catalog.CORE_HP
-var landing: Array = []
-var bolts: Array = []
+var roster := {}    # Peer-Nummer → {name, skin}
+var phase := PLAY
+var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
+var phase_t := 0.0
 var ready_to_play := false
+var dead_crabs := {}
+
+# Eigenes Inventar, wie es der Server meldet
+var bag := Inv.new()
+var loaded := false
 
 # Nur auf dem Server
-var nav := AStarGrid2D.new()
+var stats := {}     # Peer-Nummer → {pid, inv, hp, hunger, thirst, alive, respawn, loaded, gold, hit_t, open}
+var known := {}     # Kennung → Stand abwesender Spieler
+var regrow: Array = []   # [Zeit, Art, Ort, Drehung]
 var next_id := 1
-var next_alien := 1
-var queue: Array = []
-var spawn_t := 0.0
-var stats := {}     # Peer-Nummer → {hp, alive, respawn, last_hit, hurt_t}
+var next_crab := 1
 var sync_t := 0.0
-var turret_t := 0.0
-var missiles: Array = []
 var second_t := 0.0
-var dead_ids := {}
+var save_t := 60.0
 var rng := RandomNumberGenerator.new()
-var fx: Fx
-var structure_cells := {}
-var reachable := {}
-var base_faces := PackedVector3Array()
 var quiet := false
-var paths_left := 2
+var camp := Vector3.ZERO
+var save_path := ""
 
 func _ready() -> void:
 	is_server = multiplayer.is_server()
 	visual = not Net.dedicated
 	me = multiplayer.get_unique_id()
-	add_child(world)
 	fx = Fx.new()
 	fx.visual = visual
 	add_child(fx)
@@ -67,436 +65,274 @@ func _ready() -> void:
 		add_child(env)
 	if is_server:
 		rng.randomize()
-		waves = int(Net.settings.waves)
+		if not Net.args.has("frisch"):   # Tests lassen Spielstände in Ruhe
+			save_path = "user://insel_server.dat" if Net.online else "user://insel_allein.dat"
 		multiplayer.peer_disconnected.connect(_peer_left)
 		multiplayer.peer_connected.connect(_peer_connected)
-		_new_match()
+		if not _load():
+			_new_island()
 		if Net.dedicated:
 			ready_to_play = true
-			print("Server bereit: UDP-Port %d, Version %s, Vorbereitung %d s, %d Wellen" % [Net.port, Net.version, Net.settings.prep, waves])
+			print("Server bereit: UDP-Port %d, Version %s, Tag %d" % [Net.port, Net.version, day()])
 		else:
-			_add_player(1, Cfg.player_name)
+			_add_player(1, Cfg.player_name, Cfg.pid)
 			ready_to_play = true
 	else:
-		srv_hello.rpc_id(1, Cfg.player_name, Net.version, Net.password)
+		srv_hello.rpc_id(1, Cfg.player_name, Net.version, Net.password, Cfg.pid)
 
-# --- Welt ---------------------------------------------------------------------
+func _exit_tree() -> void:
+	if is_server:
+		save()
 
-## Alles Feste: [Art, Ort, Drehung]
-func props() -> Array:
-	var out := [["generator", Vector3.ZERO, 0.0], [base, Vector3.ZERO, base_yaw],
-		["well", terrain.at(15, 7), 0.4], ["tractor", terrain.at(-14, -9), 0.8]]
-	out.append_array(terrain.sites)
-	return out
+func day() -> int:
+	return int(clock / Catalog.DAY) + 1
 
-## Gelände und feste Gebäude aufbauen, auf Server und Client gleich.
+## Tageszeit von 0 bis 1, Morgen bei 0
+func daytime() -> float:
+	return fmod(clock, Catalog.DAY) / Catalog.DAY
+
+# --- Insel ----------------------------------------------------------------------
+
 func _build_world(map: Dictionary) -> void:
-	for n in world.get_children():
-		world.remove_child(n)
-		n.queue_free()
+	if terrain:
+		remove_child(terrain)
+		terrain.queue_free()
 	terrain = Terrain.new()
 	terrain.unpack(map)
-	base = map.base
-	base_yaw = map.yaw
-	world.add_child(terrain)
+	add_child(terrain)
 	terrain.build(visual)
-	for p in props():
-		var body := StaticBody3D.new()
-		body.collision_layer = Catalog.L_PROP
-		body.collision_mask = 0
-		body.position = p[1]
-		body.rotation.y = p[2]
-		if p[0] in Catalog.BASES:
-			_mesh_building(p[0], body)
-			world.add_child(body)
-			continue
-		for c in Catalog.prop_boxes(p[0]):
-			var cs := CollisionShape3D.new()
-			var b := BoxShape3D.new()
-			b.size = c[1]
-			cs.shape = b
-			cs.position = c[0]
-			body.add_child(cs)
-		if visual:
-			var m := Catalog.scene(p[0])
-			if p[0].begins_with("ruin"):
-				Thing.stone_look(m)
-			body.add_child(m)
-		world.add_child(body)
-	if visual:
-		var l := OmniLight3D.new()
-		l.position = Vector3(0, 2.9, 0)
-		l.light_color = Color(1, 0.75, 0.42)
-		l.omni_range = 15
-		env.lamps = [l]
-		world.add_child(l)
 
-func _mesh_building(kind: String, body: StaticBody3D) -> void:
-	var m := Catalog.scene(kind)
-	base_faces = PackedVector3Array()
-	for sb in m.find_children("*", "StaticBody3D", true, false):
-		var xf := Transform3D.IDENTITY
-		var n: Node = sb
-		while n != m:
-			xf = n.transform * xf
-			n = n.get_parent()
-		for c in sb.get_children():
-			if c is CollisionShape3D:
-				var cs := CollisionShape3D.new()
-				cs.shape = c.shape
-				cs.transform = xf * c.transform
-				body.add_child(cs)
-				for v in c.shape.get_faces():
-					base_faces.append(body.transform * cs.transform * v)
-		sb.queue_free()
-		sb.get_parent().remove_child(sb)
-	if visual:
-		body.add_child(m)
-	else:
-		m.free()
-
-## Zellen sperren, in denen Mauern auf Körperhöhe stehen.
-func _nav_faces() -> void:
-	for i in range(0, base_faces.size() - 2, 3):
-		var a := base_faces[i]
-		var b := base_faces[i + 1]
-		var c := base_faces[i + 2]
-		if minf(a.y, minf(b.y, c.y)) > 1.7 or maxf(a.y, maxf(b.y, c.y)) < 0.35:
-			continue
-		var n := maxi(1, ceili(maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a))) / 0.35))
-		for j in n + 1:
-			for k in n + 1 - j:
-				var p := a + (b - a) * (float(j) / n) + (c - a) * (float(k) / n)
-				if p.y > 0.35 and p.y < 1.7:
-					nav.set_point_solid(cell_of(p))
-
-## Würfelt Karten, bis genug davon zu Fuss erreichbar ist.
-func _new_map() -> void:
-	var t := Terrain.new()
-	for tries in 12:
-		t.generate(int(Net.args.get("seed", rng.randi())))
-		var map := t.pack()
-		map["base"] = Catalog.BASES.keys()[rng.randi() % Catalog.BASES.size()]
-		map["yaw"] = (rng.randi() % 4) * PI / 2   # Türen liegen so genau auf dem Wegeraster
-		if Net.args.has("base"):
-			map["base"] = Net.args["base"]
-		_build_world(map)
-		_setup_nav()
-		_find_reachable()
-		var ok := reachable.size() > nav.region.get_area() * 0.6 and terrain.sites.size() >= 6
-		for s in terrain.sites:
-			ok = ok and _is_reachable(s[1], 5)
-		if ok:
-			break
-	t.free()
-
-## Zufälliger freier Platz in der Ruine
-func base_spot() -> Vector3:
-	for tries in 60:
-		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.0, 5.5)
-		var at := terrain.at(p.x, p.y)
-		if not _is_reachable(at) or not _is_reachable(at * 0.6) or not sees(Vector3(0, 2.0, 0), at + Vector3.UP * 0.5):
-			continue
-		var free := true
-		for t in things.values():
-			if t.position.distance_to(at) < 0.9:
-				free = false
-		if free:
-			return at
-	return Vector3(0, 0, 2.0)
-
-func _find_reachable() -> void:
-	reachable = {}
-	var list: Array[Vector2i] = []
-	for id in 6:
-		var c := cell_of(spawn_spot(id))
-		if not nav.is_point_solid(c):
-			list = [c]
-			reachable[c] = true
-			break
-	var i := 0
-	while i < list.size():
-		var c := list[i]
-		i += 1
-		for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-			var q: Vector2i = c + d
-			if not reachable.has(q) and nav.region.has_point(q) and not nav.is_point_solid(q):
-				reachable[q] = true
-				list.append(q)
-
-func _is_reachable(p: Vector3, near := 0) -> bool:
-	var c := cell_of(p)
-	for x in range(-near, near + 1):
-		for y in range(-near, near + 1):
-			if reachable.has(c + Vector2i(x, y)):
-				return true
-	return false
-
-func nearest_reachable(p: Vector3) -> Vector3:
-	var c := cell_of(p)
-	for r in range(1, 12):
-		for x in range(-r, r + 1):
-			for y in range(-r, r + 1):
-				if maxi(absi(x), absi(y)) == r and reachable.has(c + Vector2i(x, y)):
-					return Vector3(c.x + x + 0.5, p.y, c.y + y + 0.5)
-	return p
-
-func world_state() -> Array:
-	var list := []
-	for t in things.values():
-		list.append([t.id, t.type, t.position, t.rotation.y, t.hp, t.parent_id, t.open])
-	var map := terrain.pack()
-	map["base"] = base
-	map["yaw"] = base_yaw
-	return [map, list, stash, core_hp, [phase, time_left, phase_len, wave, waves, landing]]
-
-func _new_match() -> void:
+func _clear() -> void:
 	for id in things.keys():
 		_free_thing(id)
-	for id in aliens.keys():
-		aliens[id].queue_free()
-	aliens.clear()
-	bolts.clear()
-	for m in missiles:
-		if m.node:
-			m.node.queue_free()
-	missiles.clear()
-	queue.clear()
-	landing = []
-	stash = {}
-	for k in Catalog.RES:
-		stash[k] = 0
-	stash["stone"] = 6
-	stash["wood"] = 6
-	core_hp = Catalog.CORE_HP
-	wave = 0
+	for id in crabs.keys():
+		crabs[id].queue_free()
+	crabs.clear()
+	for id in fishes.keys():
+		fishes[id].queue_free()
+	fishes.clear()
+	dead_crabs.clear()
+
+func _new_island() -> void:
+	_clear()
+	regrow = []
+	known = {}
+	clock = 120.0
+	var t := Terrain.new()
+	t.generate(int(Net.args.get("seed", rng.randi())))
+	_build_world(t.pack())
+	t.free()
 	quiet = true
-	_new_map()
-	_generate()
+	_populate()
 	quiet = false
-	_set_phase(LOBBY, 0)
 
-func _setup_nav() -> void:
-	structure_cells.clear()
-	nav = AStarGrid2D.new()
-	nav.region = Rect2i(-94, -94, 188, 188)
-	nav.cell_size = Vector2.ONE
-	nav.offset = Vector2(0.5, 0.5)
-	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	nav.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	nav.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	nav.update()
-	for x in range(-94, 94):
-		for z in range(-94, 94):
-			var a := terrain.height(x, z)
-			var b := terrain.height(x + 1, z)
-			var c := terrain.height(x, z + 1)
-			var steep := Vector2(b - a, c - a).length()
-			if steep > 0.95:
-				nav.set_point_solid(Vector2i(x, z))
-			elif a < Terrain.WATER - 0.3:
-				nav.set_point_weight_scale(Vector2i(x, z), 2.5)
-	for p in props():
-		var xf := Transform3D(Basis(Vector3.UP, p[2]), p[1])
-		if p[0] in Catalog.BASES:
-			_nav_faces()
-			var door: Array = Catalog.BASES[base]
-			for i in 41:
-				var q: Vector2 = door[0].lerp(door[1], i / 40.0)
-				nav.set_point_solid(cell_of(xf * Vector3(q.x, 0, q.y)), false)
-			continue
-		for c in Catalog.prop_boxes(p[0]):
-			if c[0].y - c[1].y / 2 < 1.5:
-				for cell in _box_cells(xf, c[0], c[1], 0.35):
-					nav.set_point_solid(cell)
-
-func _box_cells(xf: Transform3D, center: Vector3, size: Vector3, grow := 0.0) -> Array:
-	var out := {}
-	var hx := size.x / 2 + grow
-	var hz := size.z / 2 + grow
-	var nx := maxi(1, ceili(hx * 2 / 0.4))
-	var nz := maxi(1, ceili(hz * 2 / 0.4))
-	for i in nx + 1:
-		for j in nz + 1:
-			var w := xf * (center + Vector3(lerpf(-hx, hx, float(i) / nx), 0, lerpf(-hz, hz, float(j) / nz)))
-			var c := cell_of(w)
-			if nav.region.has_point(c):
-				out[c] = true
-	return out.keys()
-
-func cell_of(p: Vector3) -> Vector2i:
-	return Vector2i(floori(p.x), floori(p.z))
-
-func _clear_of_props(p: Vector2, margin: float) -> bool:
-	for h in terrain.sites:
-		if p.distance_to(Vector2(h[1].x, h[1].z)) < 5.0 + margin:
-			return false
-	return p.distance_to(Vector2(15, 7)) > 2.0 + margin and p.distance_to(Vector2(-14, -9)) > 2.5 + margin
-
-func _flat(at: Vector3, yaw: float) -> bool:
-	var a := Vector3(sin(yaw), 0, cos(yaw)) * 2.4
-	var b := Vector3(cos(yaw), 0, -sin(yaw)) * 1.0
-	for c in [a + b, a - b, -a + b, -a - b]:
-		if absf(terrain.height(at.x + c.x, at.z + c.z) - at.y) > 0.22:
-			return false
-	return true
-
-func _generate() -> void:
-	var taken: Array[Vector2] = []
-	var wrecks := []
-	var finds := ["p_industrial", "p_cyborg", "p_scifi", "p_ammo", "p_industrial", "p_cyborg", "p_medkit", "p_ammo", "p_scrap"]
-	var place := func(type: String, count: int, rmin: float, rmax: float, gap: float) -> void:
+func _populate() -> void:
+	var a := rng.randf() * TAU
+	var beach := func(turn: float, inland: float) -> Vector3:
+		var r := terrain.shore(a + turn) - inland
+		var d := Vector2.from_angle(a + turn) * r
+		return terrain.at(d.x, d.y)
+	camp = beach.call(0.0, 7.0)
+	var taken: Array[Vector3] = [camp]
+	# Angeschwemmtes am Startplatz
+	for e in [["barrel", -0.09, 4.0], ["barrel", -0.13, 6.5], ["crate", 0.08, 5.0], ["crate", 0.11, 7.5], ["anchor", 0.16, 2.5], ["p_wood", 0.05, 9.0], ["p_wood", -0.05, 9.5], ["p_pitcher", 0.03, 5.0]]:
+		var p: Vector3 = beach.call(e[1], e[2])
+		_spawn(e[0], p, rng.randf() * TAU)
+		taken.append(p)
+	var place := func(type: String, count: int, lo: float, hi: float, gap: float) -> void:
 		var tries := 0
-		while count > 0 and tries < 4000:
+		while count > 0 and tries < 6000:
 			tries += 1
-			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf_range(rmin * rmin, rmax * rmax))
-			if absf(p.x) > 88 or absf(p.y) > 88 or not _clear_of_props(p, gap * 0.4):
-				continue
+			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
 			var at := terrain.at(p.x, p.y)
-			if at.y < Terrain.WATER + 0.2 or not _is_reachable(at):
-				continue
-			var yaw := rng.randf() * TAU
-			var car := type.begins_with("car_")
-			if car and not _flat(at, yaw):
+			if at.y < lo or at.y > hi or absf(terrain.height(p.x + 1, p.y) - at.y) > 0.75 or absf(terrain.height(p.x, p.y + 1) - at.y) > 0.75:
 				continue
 			var free := true
-			for t in taken:
-				if t.distance_squared_to(p) < gap * gap:
+			for q in taken:
+				if Vector2(q.x - at.x, q.z - at.z).length_squared() < gap * gap:
 					free = false
 					break
 			if not free:
 				continue
-			taken.append(p)
-			if car:
-				# Ganze Länge freihalten und Schrott oder eine Waffe daneben legen
-				var along := Vector2(sin(yaw), cos(yaw)) * 1.8
-				taken.append_array([p + along, p - along])
-				at.y -= 0.05
-				var side := at + Vector3(cos(yaw), 0, -sin(yaw)) * 2.0
-				_spawn(finds[wrecks.size() % finds.size()], terrain.at(side.x, side.z), yaw)
-				wrecks.append(at)
-				taken.append(Vector2(side.x, side.z))
-			_spawn(type, at, yaw)
+			taken.append(at)
+			_spawn(type, at, rng.randf() * TAU)
 			count -= 1
-	for t in ["car_a", "car_b", "car_c", "car_d", "car_e", "car_f", "car_a", "car_d", "car_f"]:
-		place.call(t, 1, 24, 92, 9.0)
-	place.call("tree_a", 26, 26, 100, 7.0)
-	place.call("tree_b", 60, 24, 110, 4.5)
-	place.call("tree_c", 55, 22, 110, 3.8)
-	place.call("rock", 34, 20, 95, 4.0)
-	place.call("p_stone", 130, 13, 90, 1.6)
-	place.call("p_wood", 60, 16, 90, 1.8)
-	place.call("p_scrap", 38, 22, 92, 2.0)
-	place.call("p_ammo", 10, 40, 90, 3.0)
-	place.call("p_medkit", 6, 35, 90, 3.0)
-	for t in ["p_wall_a", "p_wall_a", "p_wall_b", "p_wall_c", "p_wall_c", "p_wall_d", "p_wall_d"]:
-		place.call(t, 1, 28, 80, 4.0)
-	place.call("p_missile_turret", 2, 32, 85, 5.0)
-	# Hütten und kleine Ruinen: Waffen, Munition, Wandteile
-	var guns := ["p_shotgun", "p_rifle", "p_scifi", "p_shotgun", "p_cyborg", "p_industrial", "p_rifle"]
-	var parts := ["p_wall_b", "p_wall_d", "p_wall_a", "p_wall_c", "p_wall_b", "p_wall_d", "p_wall_a"]
-	for i in terrain.sites.size():
-		var h: Array = terrain.sites[i]
-		var xf := Transform3D(Basis(Vector3.UP, h[2]), h[1])
-		var gun := Vector3(-1.2, 0.5, -1.4) if h[0] == "hut" else Vector3(-1.4, 0, -1.2)
-		for e in [[guns[i % 7], gun], ["p_ammo", Vector3(0.8, 0, -1.2)], ["p_scrap", Vector3(1.3, 0, 0.0)], [parts[i % 7], Vector3(0.6, 0, 3.4)]]:
-			var w: Vector3 = xf * e[1]
-			if not _is_reachable(w, 1):
-				w = nearest_reachable(w)
-			w.y = terrain.height(w.x, w.z) + e[1].y
-			_spawn(e[0], w, h[2])
-	# In der Basis: für jeden etwas zum Anfangen
-	for t in ["p_pistol", "p_pistol", "p_ammo", "p_medkit", "p_wood", "p_stone"]:
-		_spawn(t, base_spot(), rng.randf() * TAU)
+	place.call("spring", 1, 2.4, 6.0, 6.0)
+	place.call("palm", 34, 0.9, 1.7, 4.5)
+	place.call("palm", 46, 1.7, 30.0, 4.5)
+	place.call("bamboo", 26, 1.5, 30.0, 4.0)
+	place.call("pile", 14, 1.0, 30.0, 6.0)
+	place.call("tuft", 80, 1.7, 30.0, 2.4)
+	place.call("p_stone", 40, 0.5, 30.0, 2.4)
+	place.call("p_wood", 22, 0.3, 1.2, 2.6)
+	place.call("p_coconut", 16, 0.5, 5.0, 2.4)
+	place.call("skull", 3, 0.6, 30.0, 8.0)
+	place.call("chest", 2, 1.4, 30.0, 14.0)
+	place.call("p_gold", 9, 0.4, 30.0, 6.0)
+	for t in things.values():
+		if t.type == "chest":
+			var p: Vector3 = t.position + Vector3(1.1, 0, 0.4)
+			_spawn("hoard", terrain.at(p.x, p.z), 0.0)
+	for i in 11:
+		_spawn_crab()
+	_stock()
 
-# --- Dinge: anlegen, entfernen, treffen ----------------------------------------
+## Fische und Haie auffüllen
+func _stock() -> void:
+	var n := {"fish": 9, "tuna": 3, "shark": 2}
+	for f in fishes.values():
+		n[f.kind] -= 1
+	for k in n:
+		for i in n[k]:
+			var f := _make_fish(next_crab, k, Vector3.ZERO)
+			next_crab = next_crab % 60000 + 1
+			f.position = f._sea(rng.randf() * TAU, rng.randf_range(5.0, 14.0) if k != "shark" else 30.0)
+			f.roam()
 
-func _spawn(type: String, pos: Vector3, yaw: float, parent := 0) -> int:
+func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
+	var f := Fish.new()
+	f.id = id
+	f.kind = kind
+	f.game = self
+	f.position = p
+	fishes[id] = f
+	add_child(f)
+	return f
+
+func warn_shark(id: int) -> void:
+	_tell(id, "Ein Hai hat dich entdeckt! Raus aus dem Wasser!", Color(1, 0.45, 0.35))
+	_one(id, "cl_sound", ["shark", players[id].net_pos])
+
+func _spawn_crab() -> void:
+	for tries in 40:
+		var a := rng.randf() * TAU
+		var d := Vector2.from_angle(a) * (terrain.shore(a) - rng.randf_range(0.0, 8.0))
+		var p := terrain.at(d.x, d.y)
+		var near := false
+		for q in players.values():
+			near = near or q.net_pos.distance_to(p) < 16.0
+		if not near and p.distance_to(camp) > 9.0:
+			_make_crab(next_crab, p)
+			next_crab = next_crab % 60000 + 1
+			return
+
+func _make_crab(id: int, p: Vector3) -> Crab:
+	var c := Crab.new()
+	c.id = id
+	c.game = self
+	c.position = p
+	c.rotation.y = randf() * TAU
+	crabs[id] = c
+	add_child(c)
+	return c
+
+# --- Spielstand -----------------------------------------------------------------
+
+func _thing_list() -> Array:
+	var list := []
+	for t in things.values():
+		list.append([t.id, t.type, t.position, t.rotation.y, t.hp, t.parent_id, t.data, t.crew])
+	return list
+
+func world_state() -> Array:
+	return [terrain.pack(), _thing_list(), phase, clock]
+
+func _remember(id: int) -> void:
+	var s: Dictionary = stats[id]
+	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
+		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "pos": players[id].net_pos, "skin": roster[id].skin}
+
+func save() -> void:
+	if save_path == "" or terrain == null or phase != PLAY:
+		return
+	for id in stats:
+		_remember(id)
+	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": _thing_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew})
+	f.close()
+	DirAccess.rename_absolute(save_path + ".neu", save_path)
+
+static func saved(path := "user://insel_allein.dat") -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	var d = f.get_var() if f else null
+	return d if d is Dictionary and d.get("format", 0) == SAVE_FORMAT else {}
+
+func _load() -> bool:
+	if save_path == "":
+		return false
+	var d := saved(save_path)
+	if d.is_empty():
+		return false
+	_build_world(d.map)
+	quiet = true
+	for t in d.things:
+		cl_thing(t)
+		next_id = maxi(next_id, t[0] + 1)
+	regrow = d.regrow
+	clock = d.clock
+	known = d.known
+	camp = d.camp
+	owner_crew = d.owner
+	for i in 11:
+		_spawn_crab()
+	_stock()
+	quiet = false
+	return true
+
+func _forget() -> void:
+	if save_path != "" and FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+
+# --- Dinge: anlegen, entfernen, ändern --------------------------------------------
+
+func _spawn(type: String, pos: Vector3, yaw: float, parent := 0, hp := -1.0, data = null, crew := 0) -> int:
 	var id := next_id
 	next_id += 1
-	var d := [id, type, pos, yaw, float(Catalog.THINGS[type].get("hp", 1)), parent, false]
-	_all("cl_thing", [d])
+	_all("cl_thing", [[id, type, pos, yaw, hp if hp >= 0.0 else float(Catalog.thing(type).get("hp", 1)), parent, data, crew]])
 	return id
 
 func _all(method: String, args: Array) -> void:
-	for id in roster:
-		if id != 1 and not quiet:
-			callv("rpc_id", [id, method] + args)
+	if not quiet:
+		for id in roster:
+			if id != 1:
+				callv("rpc_id", [id, method] + args)
 	callv(method, args)
+
+func _one(id: int, method: String, args: Array) -> void:
+	if id == 1:
+		callv(method, args)
+	else:
+		callv("rpc_id", [id, method] + args)
 
 @rpc("authority", "reliable")
 func cl_thing(d: Array) -> void:
 	if things.has(d[0]):
 		return
 	var t := Thing.new()
+	t.game = self
 	t.setup(d, visual)
 	add_child(t)
 	things[d[0]] = t
-	if is_server:
-		_nav_thing(t, true)
-	if ready_to_play and t.def.kind == "build":
+	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
 		fx.sound("build", t.position)
-		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.55, 0.48), 10)
-
-func _nav_thing(t: Thing, on: bool) -> void:
-	if t.def.kind == "pickup" or t.def.has("trap") or t.parent_id != 0:
-		return
-	if t.def.kind == "node":
-		if t.def.has("area"):
-			for c in _box_cells(Transform3D(Basis(Vector3.UP, t.rotation.y), t.position), Vector3.ZERO, t.def.area, 0.3):
-				nav.set_point_solid(c, on)
-		else:
-			nav.set_point_solid(cell_of(t.position), on)
-		return
-	var xf := Transform3D(Basis(Vector3.UP, t.rotation.y), t.position)
-	var size: Vector3 = t.def.size
-	for c in _box_cells(xf, Vector3(0, size.y / 2, 0), size):
-		var set_: Dictionary = structure_cells.get(c, {})
-		if on:
-			set_[t.id] = true
-		else:
-			set_.erase(t.id)
-		structure_cells[c] = set_
-		_weigh(c)
-
-## Wände sind für Gegner ein Umweg in Metern, kein Hindernis: je stabiler, desto weiter laufen sie aussen herum.
-func _weigh(c: Vector2i) -> void:
-	var w := 1.0
-	for id in structure_cells.get(c, {}):
-		var t: Thing = things.get(id)
-		if t and not t.open:
-			w = maxf(w, 1.0 + t.hp / 22.0)
-	nav.set_point_weight_scale(c, w)
+		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
 
 func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
-	if t == null:
-		return
-	if is_server:
-		_nav_thing(t, false)
-	things.erase(id)
-	t.queue_free()
-
-func _remove(id: int, broken := false) -> void:
-	for k in things.keys():
-		var c: Thing = things.get(k)
-		if c and c.parent_id == id:
-			# Angebrachte Wandteile fallen ab und lassen sich wieder aufsammeln
-			if c.def.has("found"):
-				var side := c.global_basis.z * 0.9
-				var p := c.position + side
-				_remove(k, broken)
-				_spawn("p_" + c.type, terrain.at(p.x, p.z), c.rotation.y)
-			else:
-				_remove(k, broken)
-	_all("cl_gone", [id, broken])
+	if t:
+		things.erase(id)
+		t.queue_free()
 
 @rpc("authority", "reliable")
 func cl_gone(id: int, broken: bool) -> void:
 	var t: Thing = things.get(id)
 	if t and broken and ready_to_play:
-		fx.sound("break", t.position)
-		fx.puff(t.position + Vector3.UP, Color(0.5, 0.45, 0.4), 26)
+		fx.sound("rustle" if t.def.has("soft") else "break", t.position)
+		fx.puff(t.position + Vector3.UP * 0.6, Color(0.45, 0.5, 0.25) if t.def.kind == "node" and t.type != "pile" else Color(0.5, 0.45, 0.4), 20)
 	_free_thing(id)
 
 @rpc("authority", "reliable")
@@ -505,33 +341,21 @@ func cl_hp(id: int, hp: float) -> void:
 	if t:
 		if hp < t.hp:
 			t.punch()
-			fx.sound("chop", t.position)
-			fx.puff(t.position + Vector3.UP * 0.9, Color(0.6, 0.55, 0.5), 5)
+			fx.sound("stone" if t.type == "pile" else "chop", t.position)
+			fx.puff(t.position + Vector3.UP * 0.8, Color(0.55, 0.52, 0.48) if t.type == "pile" else Color(0.5, 0.36, 0.2), 6)
 		t.hp = hp
 
 @rpc("authority", "reliable")
-func cl_open(id: int, v: bool) -> void:
+func cl_data(id: int, v) -> void:
 	if things.has(id):
-		things[id].set_open(v)
-		fx.sound("build", things[id].position)
+		things[id].set_data(v)
 
-func damage_thing(t: Thing, dmg: float) -> void:
-	if not things.has(t.id):
-		return
-	var hp := t.hp - dmg
-	if hp <= 0.0:
-		_remove(t.id, true)
-	else:
-		_all("cl_hp", [t.id, hp])
+func _set_data(id: int, v) -> void:
+	_all("cl_data", [id, v])
 
 @rpc("authority", "reliable")
-func cl_stash(s: Dictionary) -> void:
-	stash = s
-	stash_changed.emit()
-
-func _give(res: String, n: int) -> void:
-	stash[res] += n
-	_all("cl_stash", [stash])
+func cl_sound(n: String, p: Vector3) -> void:
+	fx.sound(n, p)
 
 # --- Ein- und Aussteigen --------------------------------------------------------
 
@@ -551,11 +375,11 @@ func about() -> Dictionary:
 	var names := []
 	for r in roster.values():
 		names.append(r.name)
-	return {"version": Net.version, "phase": PHASE_NAME[phase], "wave": wave, "waves": waves, "count": names.size(),
+	return {"version": Net.version, "phase": PHASE_NAME[phase], "day": day(), "stage": ship_stage(), "count": names.size(),
 		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != ""}
 
 @rpc("any_peer", "reliable")
-func srv_hello(pname: String, version: String, password: String) -> void:
+func srv_hello(pname: String, version: String, password: String, pid: String) -> void:
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -575,54 +399,55 @@ func srv_hello(pname: String, version: String, password: String) -> void:
 			multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
 	callv("rpc_id", [id, "cl_world"] + world_state())
-	_add_player(id, pname)
+	_add_player(id, pname, pid.left(40))
 
 @rpc("authority", "reliable")
 func cl_denied(why: String) -> void:
 	ended.emit(why)
 
 @rpc("authority", "reliable")
-func cl_world(map: Dictionary, list: Array, s: Dictionary, core: float, ph: Array) -> void:
+func cl_world(map: Dictionary, list: Array, ph: int, t: float) -> void:
 	ready_to_play = false
+	_clear()
 	_build_world(map)
-	for id in things.keys():
-		_free_thing(id)
-	for id in aliens.keys():
-		aliens[id].queue_free()
-	aliens.clear()
-	dead_ids.clear()
-	for b in bolts:
-		if b.node:
-			b.node.queue_free()
-	bolts.clear()
-	for m in missiles:
-		if m.node:
-			m.node.queue_free()
-	missiles.clear()
 	for d in list:
 		cl_thing(d)
-	cl_stash(s)
-	core_hp = core
-	callv("cl_phase", ph)
+	clock = t
+	cl_phase(ph)
 	ready_to_play = true
-	if players.has(me):
-		players[me].reset_gear()
 
-func _add_player(id: int, pname: String) -> void:
+func _kit() -> Dictionary:
+	var inv := Inv.new()
+	inv.add("pistol", 1)
+	inv.add("blueprint", 1)
+	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": owner_crew}
+
+func _add_player(id: int, pname: String, pid: String) -> void:
 	pname = pname.strip_edges().left(16)
 	if pname == "":
 		pname = "Spieler"
-	roster[id] = {"name": pname, "kills": 0, "ready": false}
-	stats[id] = {"hp": Catalog.PLAYER_HP, "alive": true, "respawn": 0.0, "last_hit": 0, "hurt_t": 0.0}
+	for s in stats.values():
+		if s.pid == pid:   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
+			pid += "+"
+	var old: Dictionary = known.get(pid, {})
+	var s := _kit()
+	if not old.is_empty():
+		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "crew": old.crew}, true)
+	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
+	roster[id] = {"name": pname, "skin": old.get("skin", (known.size() + roster.size()) % 2)}
+	stats[id] = s
 	_all("cl_roster", [roster])
-	_respawn(id)
-	_say("%s ist dabei." % pname, Color(0.6, 1, 0.7))
+	_put(id, old.pos + Vector3.UP * 0.2 if not old.is_empty() else spawn_point(id))
+	_send_inv(id)
+	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
 
 func _peer_left(id: int) -> void:
 	if not roster.has(id):
 		return
+	stats[id].inv.close()
+	_remember(id)
 	var n: String = roster[id].name
 	roster.erase(id)
 	stats.erase(id)
@@ -630,8 +455,9 @@ func _peer_left(id: int) -> void:
 	_say("%s ist gegangen." % n, Color(1, 0.8, 0.5))
 	if Net.dedicated:
 		print("Gegangen: %d (%d Spieler)" % [id, roster.size()])
-	if roster.is_empty():
-		_new_match()
+	if roster.is_empty() and phase != PLAY:
+		_restart()
+	save()
 
 @rpc("authority", "reliable")
 func cl_roster(r: Dictionary) -> void:
@@ -646,160 +472,80 @@ func cl_roster(r: Dictionary) -> void:
 			p.game = self
 			p.peer = id
 			p.local = id == me and visual
-			p.position = spawn_point(id)
+			p.skin = roster[id].skin
 			p.name = "P%d" % id
 			players[id] = p
 			add_child(p)
 		players[id].set_label(roster[id].name)
-	phase_changed.emit()
-
-func spawn_spot(i: int) -> Vector3:
-	return Vector3.FORWARD.rotated(Vector3.UP, 0.4 + i * TAU / 6) * (2.6 + 0.9 * (i / 6)) + Vector3.UP * 0.1
 
 func spawn_point(id: int) -> Vector3:
-	return spawn_spot(maxi(0, roster.keys().find(id)))
+	var p := camp + Vector3(1.6, 0, 0).rotated(Vector3.UP, maxi(0, roster.keys().find(id)) * TAU / 8)
+	return terrain.at(p.x, p.z) + Vector3.UP * 0.15
+
+func _put(id: int, p: Vector3) -> void:
+	players[id].net_pos = p
+	players[id].position = p
+	_one(id, "cl_place", [p])
+
+@rpc("authority", "reliable")
+func cl_place(p: Vector3) -> void:
+	if players.has(me):
+		players[me].position = p
+		players[me].velocity = Vector3.ZERO
 
 func _say(text: String, col := Color.WHITE) -> void:
 	_all("cl_say", [text, col])
+
+func _tell(id: int, text: String, col := Color(1, 0.85, 0.6)) -> void:
+	_one(id, "cl_say", [text, col])
 
 @rpc("authority", "reliable")
 func cl_say(text: String, col: Color) -> void:
 	message.emit(text, col)
 
-# --- Phasen ---------------------------------------------------------------------
-
-func _set_phase(p: int, t: float) -> void:
-	for id in roster:
-		roster[id].ready = false
-	_all("cl_roster", [roster])
-	_all("cl_phase", [p, t, maxf(t, 1.0), wave, waves, landing])
-
-@rpc("authority", "reliable")
-func cl_phase(p: int, t: float, length: float, w: int, total: int, land: Array) -> void:
-	var changed := p != phase
-	phase = p
-	time_left = t
-	phase_len = length
-	wave = w
-	waves = total
-	landing = land
-	fx.ufos(landing)
-	if p == LOBBY:
-		core_hp = Catalog.CORE_HP
-	phase_changed.emit()
-	if changed and visual:
-		match p:
-			BUILD: message.emit("Sammelt Rohstoffe und Waffen, baut die Ruine zur Festung aus!", Color(1, 0.9, 0.5))
-			WAVE:
-				Sfx.play("alarm")
-				message.emit("Welle %d greift an!" % w, Color(1, 0.4, 0.3))
-			PAUSE: message.emit("Welle %d überstanden. Repariert und ladet nach!" % w, Color(0.6, 1, 0.7))
-			WON: Sfx.play("win")
-			LOST: Sfx.play("lose")
-
-@rpc("any_peer", "call_local", "reliable")
-func srv_ready() -> void:
-	var id := _sender()
-	if not is_server or not roster.has(id) or phase not in [LOBBY, BUILD, PAUSE]:
-		return
-	roster[id].ready = not roster[id].ready
-	_all("cl_roster", [roster])
-	for r in roster.values():
-		if not r.ready:
-			return
-	if phase == LOBBY:
-		_set_phase(BUILD, Net.settings.prep)
-	else:
-		_start_wave()
-
-func _start_wave() -> void:
-	wave += 1
-	landing = []
-	var spots := 1 + (wave - 1) / 2
-	spots = mini(spots, 4)
-	for tries in 400:
-		var c := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(62, 82)
-		var at := terrain.at(c.x, c.y)
-		if absf(c.x) > 84 or absf(c.y) > 84 or at.y < Terrain.WATER + 0.3 or not _is_reachable(at):
-			continue
-		var apart := true
-		for l in landing:
-			apart = apart and l.distance_to(at) > 45.0
-		if apart:
-			landing.append(at)
-		if landing.size() >= spots:
-			break
-	queue = []
-	var n := roundi((6 + 4 * wave) * (0.55 + 0.45 * roster.size()))
-	for i in n:
-		var r := rng.randf()
-		if wave >= 2 and r < 0.22 + 0.03 * wave:
-			queue.append("shooter")
-		else:
-			queue.append("runner")
-	if wave >= 3:
-		for i in ceili((wave - 2) * (0.6 + 0.4 * roster.size())):
-			queue.insert(rng.randi_range(queue.size() / 3, queue.size()), "brute")
-	spawn_t = 3.0
-	_set_phase(WAVE, 0)
-
-func _end_wave() -> void:
-	landing = []
-	for id in stats:
-		if not stats[id].alive:
-			_respawn(id)
-	if wave >= waves:
-		_set_phase(WON, 25)
-		_say("Die Basis steht noch. Ihr habt gewonnen!", Color(0.6, 1, 0.7))
-		return
-	# Nachschub an der Basis
-	for i in 2 + roster.size():
-		_spawn("p_ammo", base_spot(), rng.randf() * TAU)
-	_spawn("p_medkit", base_spot(), 0)
-	for i in 8:
-		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(18, 32)
-		var at := terrain.at(p.x, p.y)
-		if _clear_of_props(p, 1) and _is_reachable(at) and at.y > Terrain.WATER:
-			_spawn(["p_stone", "p_wood", "p_scrap"][i % 3], at, rng.randf() * TAU)
-	_set_phase(PAUSE, Net.settings.pause)
-
-func _lose(why: String) -> void:
-	landing = []
-	queue = []
-	_set_phase(LOST, 25)
-	_say(why, Color(1, 0.4, 0.3))
+# --- Takt -----------------------------------------------------------------------
 
 func _process(dt: float) -> void:
-	if phase in [BUILD, PAUSE, WON, LOST]:
-		time_left = maxf(0.0, time_left - dt)
+	if phase == PLAY and not roster.is_empty():
+		clock += dt
+	if phase == SAIL:
+		_sail(dt)
+	elif phase == WON:
+		phase_t += dt
 	if env:
-		env.update(self, dt)
+		env.update(self)
+	var p: Player = players.get(me)
+	if visual and p and terrain:
+		var flat := Vector2(p.position.x, p.position.z)
+		Sfx.surf_at(terrain.shore(flat.angle()) - flat.length())
 
 func _physics_process(dt: float) -> void:
-	_move_bolts(dt)
-	_move_missiles(dt)
 	if not is_server:
 		return
-	paths_left = 2
 	second_t -= dt
 	if second_t <= 0.0:
 		second_t = 1.0
 		_write_status()
-		if phase in [BUILD, PAUSE]:
-			_all("cl_time", [time_left])
+		if not roster.is_empty():
+			_all("cl_time", [clock])
+			_grow()
 	if roster.is_empty():
 		return
-	match phase:
-		BUILD, PAUSE:
-			if time_left <= 0.0:
-				_start_wave()
-		WAVE:
-			_run_wave(dt)
-		WON, LOST:
-			if time_left <= 0.0:
-				_restart()
-	_players_tick(dt)
-	_defences(dt)
+	if phase == PLAY:
+		save_t -= dt
+		if save_t <= 0.0:
+			save_t = 60.0
+			save()
+		_players_tick(dt)
+		_fires(dt)
+		for c in crabs.values():
+			c.think(dt)
+		for f in fishes.values():
+			f.think(dt)
+	elif phase == SAIL and phase_t > SAIL_TIME:
+		_all("cl_phase", [WON])
+	elif phase == WON and phase_t > 16.0:
+		_restart()
 	sync_t -= dt
 	if sync_t <= 0.0:
 		sync_t = 0.05
@@ -807,36 +553,162 @@ func _physics_process(dt: float) -> void:
 
 @rpc("authority", "unreliable_ordered")
 func cl_time(t: float) -> void:
-	time_left = t
+	clock = t
 
-func _restart() -> void:
-	# Neue Runde auf neuer Karte, die Verbindung bleibt bestehen
-	for id in roster:
-		roster[id].kills = 0
-	_new_match()
-	var state := world_state()
+func _grow() -> void:
+	for i in range(regrow.size() - 1, -1, -1):
+		var r: Array = regrow[i]
+		if r[0] > clock:
+			continue
+		var free := true
+		for p in players.values():
+			free = free and p.net_pos.distance_to(r[2]) > 6.0
+		for t in things.values():
+			if t.def.kind in ["build", "ship", "fire", "desk"] and t.position.distance_to(r[2]) < (7.0 if t.type == "ship" else 2.6):
+				free = false
+		regrow.remove_at(i)
+		if free:
+			_spawn(r[1], r[2], r[3])
+		else:
+			regrow.append([clock + 30.0, r[1], r[2], r[3]])
+	if crabs.size() < 11 and rng.randf() < 0.03:
+		_spawn_crab()
+	if rng.randf() < 0.01:
+		_stock()
+
+func _players_tick(dt: float) -> void:
+	for id in stats:
+		var s: Dictionary = stats[id]
+		s.hit_t -= dt
+		if not s.alive:
+			s.respawn -= dt
+			if s.respawn <= 0.0:
+				s.merge({"alive": true, "hp": 70.0, "air": 100.0, "hunger": maxf(s.hunger, 40.0), "thirst": maxf(s.thirst, 40.0)}, true)
+				_put(id, spawn_point(id))
+			continue
+		# Luft reicht beim Tauchen für 35 Sekunden
+		if players[id].net_pos.y + Player.EYE < Terrain.WATER - 0.05:
+			s.air = maxf(0.0, s.air - dt * 100.0 / 35.0)
+			if s.air <= 0.0:
+				s.hp -= dt * 12.0
+				if s.hp <= 0.0:
+					_die(id, "ist ertrunken")
+					continue
+		else:
+			s.air = minf(100.0, s.air + dt * 40.0)
+		s.hunger = maxf(0.0, s.hunger - dt * 100.0 / 1200.0)
+		s.thirst = maxf(0.0, s.thirst - dt * 100.0 / 840.0)
+		if s.hunger <= 0.0 or s.thirst <= 0.0:
+			s.hp -= dt * (0.8 if s.hunger > 0.0 or s.thirst > 0.0 else 1.6)
+			if s.hp <= 0.0:
+				_die(id, "ist %s" % ("verdurstet" if s.thirst <= 0.0 else "verhungert"))
+		elif s.hunger > 40.0 and s.thirst > 40.0:
+			s.hp = minf(100.0, s.hp + dt * 1.2)
+
+func _die(id: int, how: String) -> void:
+	stats[id].hp = 0.0
+	stats[id].alive = false
+	stats[id].respawn = 8.0
+	_say("%s %s." % [roster[id].name, how], Color(1, 0.5, 0.4))
+
+func hurt_player(id: int, dmg: float, from: Vector3, how := "wurde von einer Krabbe besiegt") -> void:
+	var s: Dictionary = stats.get(id, {})
+	if s.is_empty() or not s.alive or phase != PLAY:
+		return
+	s.hp -= dmg
+	_one(id, "cl_hurt", [from])
+	if s.hp <= 0.0:
+		_die(id, how)
+
+@rpc("authority", "reliable")
+func cl_hurt(from: Vector3) -> void:
+	if players.has(me):
+		players[me].on_hurt(from)
+
+func _fires(dt: float) -> void:
+	for t in things.values():
+		if t.def.kind != "fire" or not t.data is Array:
+			continue
+		for i in t.data.size():
+			if t.data[i][1] > 0.0:
+				t.data[i][1] = maxf(0.0, t.data[i][1] - dt)
+				if t.data[i][1] == 0.0:
+					_set_data(t.id, t.data.duplicate(true))
+					_all("cl_sound", ["done", t.position])
+
+@rpc("any_peer", "call_local", "unreliable_ordered")
+func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> void:
+	var p: Player = players.get(_sender())
+	if not is_server or p == null or not pos.is_finite():
+		return
+	p.net_pos = pos.clamp(Vector3(-99, -20, -99), Vector3(99, 60, 99))
+	p.net_yaw = yaw
+	p.net_pitch = pitch
+	p.sel = clampi(sel, 0, Inv.BAR - 1)
+	p.flags = flags
+
+func _send_state() -> void:
+	var pl := []
+	for id in players:
+		var p: Player = players[id]
+		var s: Dictionary = stats.get(id, {})
+		if not s.is_empty():
+			pl.append([id, p.net_pos, p.net_yaw, p.net_pitch, p.flags, s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
+	var buf := PackedByteArray()
+	buf.resize((crabs.size() + fishes.size()) * 10)
+	var o := 0
+	for c in crabs.values() + fishes.values():
+		var id: int = c.id
+		buf.encode_u16(o, id)
+		buf.encode_s16(o + 2, int(c.position.x * 100))
+		buf.encode_s16(o + 4, int(c.position.y * 100))
+		buf.encode_s16(o + 6, int(c.position.z * 100))
+		buf.encode_u8(o + 8, int(fposmod(c.rotation.y, TAU) / TAU * 255))
+		buf.encode_u8(o + 9, Fish.KINDS.find(c.kind) + 1 if c is Fish else 0)
+		o += 10
 	for id in roster:
 		if id != 1:
-			callv("rpc_id", [id, "cl_world"] + state)
-		else:
-			players[id].reset_gear()
-		_respawn(id)
+			cl_state.rpc_id(id, pl, buf)
+	cl_state(pl, buf)
 
-func _run_wave(dt: float) -> void:
-	spawn_t -= dt
-	if spawn_t <= 0.0 and not queue.is_empty() and aliens.size() < 48:
-		spawn_t = maxf(0.5, 2.2 - 0.15 * wave - 0.12 * roster.size())
-		_spawn_alien(queue.pop_front(), landing_spot())
-	if queue.is_empty() and aliens.is_empty():
-		_end_wave()
-
-func landing_spot() -> Vector3:
-	var l: Vector3 = landing[rng.randi() % landing.size()]
-	for tries in 12:
-		var p := terrain.at(l.x + rng.randf_range(-4, 4), l.z + rng.randf_range(-4, 4))
-		if _is_reachable(p):
-			return p + Vector3.UP * 0.2
-	return l + Vector3.UP * 0.2
+@rpc("authority", "unreliable_ordered")
+func cl_state(pl: Array, buf: PackedByteArray) -> void:
+	for e in pl:
+		var p: Player = players.get(e[0])
+		if p == null:
+			continue
+		p.hp = e[5]
+		p.hunger = e[6]
+		p.thirst = e[7]
+		p.air = e[8]
+		if not is_server and e[0] != me:
+			p.net_pos = e[1]
+			p.net_yaw = e[2]
+			p.net_pitch = e[3]
+			p.flags = e[4]
+	if is_server or terrain == null:
+		return
+	var seen := {}
+	for o in range(0, buf.size() - 9, 10):
+		var id := buf.decode_u16(o)
+		if dead_crabs.has(id):
+			continue
+		seen[id] = true
+		var pos := Vector3(buf.decode_s16(o + 2), buf.decode_s16(o + 4), buf.decode_s16(o + 6)) / 100.0
+		var k := buf.decode_u8(o + 9)
+		var all := fishes if k > 0 else crabs
+		if not all.has(id):
+			if k > 0:
+				_make_fish(id, Fish.KINDS[mini(k, 3) - 1], pos)
+			else:
+				_make_crab(id, pos)
+		all[id].net_pos = pos
+		all[id].net_yaw = buf.decode_u8(o + 8) / 255.0 * TAU
+	for all in [crabs, fishes]:
+		for id in all.keys():
+			if not seen.has(id):
+				all[id].queue_free()
+				all.erase(id)
 
 func _write_status() -> void:
 	if Net.status_file == "":
@@ -848,492 +720,545 @@ func _write_status() -> void:
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": PHASE_NAME[phase], "laeuft": phase != LOBBY,
-		"welle": wave, "wellen": waves, "restzeit": roundi(time_left), "spieler": names, "max": Net.max_players, "zeit": int(Time.get_unix_time_from_system())}))
+	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": PHASE_NAME[phase], "laeuft": not roster.is_empty(),
+		"tag": day(), "abschnitt": ship_stage(), "abschnitte": Catalog.SHIP.size(), "spieler": names, "max": Net.max_players, "zeit": int(Time.get_unix_time_from_system())}))
 	f.close()
 	DirAccess.rename_absolute(tmp, Net.status_file)
 
-# --- Spieler --------------------------------------------------------------------
+# --- Wünsche der Spieler -----------------------------------------------------------
 
 func _sender() -> int:
 	var s := multiplayer.get_remote_sender_id()
 	return s if s != 0 else 1
 
-func _acting() -> Player:
+## Nummer des Absenders, wenn er gerade handeln darf, sonst 0
+func _acting() -> int:
 	var id := _sender()
-	if not is_server or not stats.has(id) or not stats[id].alive:
-		return null
-	return players.get(id)
+	return id if is_server and phase == PLAY and stats.has(id) and stats[id].alive else 0
 
-func _players_tick(dt: float) -> void:
-	var living := 0
-	for id in stats:
-		var s: Dictionary = stats[id]
-		s.hurt_t += dt
-		if s.alive:
-			living += 1
-			if s.hurt_t > 8.0 and s.hp < Catalog.PLAYER_HP:
-				s.hp = minf(Catalog.PLAYER_HP, s.hp + 4.0 * dt)
+func _send_inv(id: int) -> void:
+	var s: Dictionary = stats[id]
+	for e in s.inv.spill:
+		_drop(id, e[0], e[1])
+	s.inv.spill.clear()
+	_one(id, "cl_inv", [s.inv.slots.duplicate(true), s.loaded])
+
+@rpc("authority", "reliable")
+func cl_inv(list: Array, has_shot: bool) -> void:
+	bag.slots = list
+	loaded = has_shot
+	inv_changed.emit()
+
+func _give(id: int, item: String, n: int) -> void:
+	var over: int = stats[id].inv.add(item, n)
+	if item == "gold":
+		stats[id].gold += n
+	if over > 0:
+		_drop(id, item, over)
+		_tell(id, "Dein Rucksack ist voll.")
+	_send_inv(id)
+	if over < n:
+		_one(id, "cl_got", [item, n - over])
+
+@rpc("authority", "reliable")
+func cl_got(item: String, n: int) -> void:
+	got.emit(item, n)
+	if visual:
+		Sfx.play("pickup", 0.08)
+
+func _drop(id: int, item: String, n: int) -> void:
+	var p: Player = players[id]
+	var a := p.net_yaw + rng.randf_range(-0.5, 0.5)
+	var at := p.net_pos + Vector3(-sin(a), 0, -cos(a)) * 1.3
+	var y := terrain.height(at.x, at.z)
+	_spawn("p_" + item, Vector3(at.x, y if p.net_pos.y - y < 0.9 else p.net_pos.y, at.z), rng.randf() * TAU, 0, n)
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_inv(op: String, i: int) -> void:
+	var id := _acting()
+	if id == 0:
+		return
+	var inv: Inv = stats[id].inv
+	match op:
+		"left": inv.click(i, false)
+		"right": inv.click(i, true)
+		"quick": inv.quick(i)
+		"craft", "craftall":
+			var r := inv.recipe()
+			if r >= 0 and inv.craft(op == "craftall") > 0:
+				_one(id, "cl_made", [Catalog.RECIPES[r].out])
+		"fill":
+			if not inv.fill(i):
+				_tell(id, "Dafür fehlt dir Material.")
+		"close": inv.close()
+		"drop", "dropall":
+			if i >= 0 and i < Inv.SIZE and inv.slots[i] != null:
+				var s = inv.slots[i]
+				var n: int = s[1] if op == "dropall" else 1
+				_drop(id, s[0], n)
+				inv.use_slot(i, n)
+	_send_inv(id)
+
+@rpc("authority", "reliable")
+func cl_made(item: String) -> void:
+	if visual:
+		Sfx.play("craft", 0.05)
+		message.emit("%s hergestellt" % Catalog.ITEMS[item].name, Color(0.7, 1, 0.8))
+
+func _reach(id: int, t: Thing) -> bool:
+	return t != null and players[id].net_pos.distance_to(t.position) < (13.0 if t.type == "ship" else 6.5)
+
+func _held(id: int, sel: int) -> String:
+	return stats[id].inv.item_at(clampi(sel, 0, Inv.BAR - 1))
+
+## Linke Maustaste auf etwas zum Ernten
+@rpc("any_peer", "call_local", "reliable")
+func srv_hit(tid: int, sel: int) -> void:
+	var id := _acting()
+	var t: Thing = things.get(tid)
+	if id == 0 or not _reach(id, t) or t.def.kind != "node" or stats[id].hit_t > 0.0:
+		return
+	stats[id].hit_t = 0.3
+	var pick := _held(id, sel) == "pick"
+	match t.type:
+		"tuft": _give(id, "grass", 2)
+		"bamboo": _give(id, "bamboo", 1)
+		"palm":
+			if not pick:
+				_shake(id, t)
+				return
+			_give(id, "wood", 1)
+			if t.hp <= 1.0:
+				_give(id, "wood", 1)
+				_give(id, "leaf", 3)
+				if t.data == null:
+					_nut(t)
+		"pile":
+			if not pick:
+				_tell(id, "Dafür brauchst du eine Spitzhacke.")
+				return
+			_give(id, "stone", 1)
+			if int(t.hp) % 3 == 1:   # jeder dritte Schlag
+				_give(id, "flint", 1)
+	if t.hp <= 1.0:
+		if t.def.has("regrow"):
+			regrow.append([clock + t.def.regrow * rng.randf_range(0.9, 1.3), t.type, t.position, t.rotation.y])
+		_all("cl_gone", [tid, true])
+	else:
+		_all("cl_hp", [tid, t.hp - 1.0])
+
+## Ohne Werkzeug an der Palme rütteln: nach drei Schlägen fällt eine Kokosnuss, einmal je Palme
+func _shake(id: int, t: Thing) -> void:
+	_all("cl_hp", [t.id, t.hp - 0.001])
+	var n := roundi((ceilf(t.hp) - t.hp) * 1000.0)
+	if t.data == null and n >= 3:
+		_nut(t)
+		_set_data(t.id, true)
+	elif n == 1 or n == 6:
+		_tell(id, "Holz bekommst du mit einer Spitzhacke." if t.data != null else "Rüttle weiter, da hängt eine Kokosnuss. Holz gibt es mit einer Spitzhacke.")
+
+func _nut(t: Thing) -> void:
+	var p := t.position + Vector3(1.1, 0, 0).rotated(Vector3.UP, rng.randf() * TAU)
+	_spawn("p_coconut", terrain.at(p.x, p.z), rng.randf() * TAU)
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_stab(cid: int, sel: int) -> void:
+	var id := _acting()
+	var c: Node3D = crabs.get(cid, fishes.get(cid))
+	if id == 0 or c == null or stats[id].hit_t > 0.0 or players[id].net_pos.distance_to(c.position) > 6.0:
+		return
+	stats[id].hit_t = 0.3
+	var item := _held(id, sel)
+	var dmg: float = Catalog.ITEMS[item].get("dmg", 5.0) if item != "" else 5.0
+	if c is Fish:
+		_hurt_fish(id, c, dmg if item == "spear" else 0.0)   # Fische erwischt man nur mit dem Speer
+	else:
+		_hurt_crab(c, dmg, players[id].net_pos)
+
+func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
+	if dmg <= 0.0:
+		_tell(id, "Dafür brauchst du einen Speer.")
+	f.hurt(dmg, players[id].net_pos)
+	var dead := f.hp <= 0.0
+	_all("cl_crab_hit", [f.id, f.position, dead])
+	if dead:
+		_give(id, f.kind + "_raw", 1)
+	elif f.kind == "shark" and f.tired > 100.0:
+		_say("%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
+
+func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
+	c.hurt(dmg, by)
+	_all("cl_crab_hit", [c.id, c.position, c.hp <= 0.0])
+	if c.hp <= 0.0:
+		_spawn("p_crab_raw", c.position, c.rotation.y)
+
+@rpc("authority", "reliable")
+func cl_crab_hit(cid: int, p: Vector3, dead: bool) -> void:
+	var c: Node3D = crabs.get(cid, fishes.get(cid))
+	fx.sound("splash" if c is Fish else "crack", p)
+	fx.puff(p + Vector3.UP * 0.2, Color(0.35, 0.5, 0.62) if c is Crab else Color(0.6, 0.12, 0.1), 8)
+	if c:
+		c.flash = 1.0
+		if dead:
+			dead_crabs[cid] = true
+			crabs.erase(cid)
+			fishes.erase(cid)
+			c.queue_free()
+
+## Der eine Schuss der Pistole
+@rpc("any_peer", "call_local", "reliable")
+func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
+	var id := _acting()
+	if id == 0 or _held(id, sel) != "pistol" or not stats[id].loaded or not from.is_finite() or not to.is_finite():
+		return
+	stats[id].loaded = false
+	_send_inv(id)
+	_all("cl_shot", [id, from, to])
+	var c: Node3D = crabs.get(cid, fishes.get(cid))
+	if c and c.position.distance_to(to) < 3.0:
+		if c is Fish:
+			_hurt_fish(id, c, 200.0)
 		else:
-			s.respawn -= dt
-			if s.respawn <= 0.0:
-				_respawn(id)
-	if phase == WAVE and living == 0:
-		_lose("Alle Verteidiger sind gefallen.")
-
-func _respawn(id: int) -> void:
-	stats[id].hp = Catalog.PLAYER_HP
-	stats[id].alive = true
-	stats[id].hurt_t = 0.0
-	var p := spawn_point(id)
-	players[id].net_pos = p
-	players[id].position = p
-	if id == 1:
-		cl_place(p)
-	else:
-		cl_place.rpc_id(id, p)
+			_hurt_crab(c, 200.0, from)
 
 @rpc("authority", "reliable")
-func cl_place(p: Vector3) -> void:
-	if players.has(me):
-		players[me].position = p
-		players[me].velocity = Vector3.ZERO
+func cl_shot(id: int, from: Vector3, to: Vector3) -> void:
+	fx.sound("shot", from)
+	if id != me:
+		fx.smoke(from + (to - from).normalized() * 0.8)
+	fx.puff(to, Color(0.6, 0.55, 0.45), 6)
 
-func hurt_player(id: int, dmg: float, from: Vector3) -> void:
-	var s: Dictionary = stats.get(id, {})
-	if s.is_empty() or not s.alive or phase != WAVE:
+## Rechte Maustaste: essen oder trinken
+@rpc("any_peer", "call_local", "reliable")
+func srv_eat(sel: int) -> void:
+	var id := _acting()
+	if id == 0:
 		return
-	s.hp -= dmg
-	s.hurt_t = 0.0
-	if id == 1:
-		cl_hurt(from)
+	var item := _held(id, sel)
+	if item == "" or not Catalog.ITEMS[item].has("food"):
+		return
+	var s: Dictionary = stats[id]
+	var d: Dictionary = Catalog.ITEMS[item]
+	if (d.food[0] == 0.0 or s.hunger > 99.0) and s.thirst > 99.0:
+		_tell(id, "Du bist satt.")
+		return
+	s.hunger = minf(100.0, s.hunger + d.food[0])
+	s.thirst = minf(100.0, s.thirst + d.food[1])
+	s.inv.use_slot(sel)
+	if d.has("leaves"):
+		s.inv.slots[sel] = [d.leaves, 1]
+	_send_inv(id)
+	_all("cl_sound", ["eat" if d.food[0] > 10.0 else "drink", players[id].net_pos + Vector3.UP * 1.5])
+
+## Taste E
+@rpc("any_peer", "call_local", "reliable")
+func srv_use(tid: int, sel: int) -> void:
+	var id := _acting()
+	var t: Thing = things.get(tid)
+	if id == 0 or not _reach(id, t):
+		return
+	var s: Dictionary = stats[id]
+	var item := _held(id, sel)
+	match t.def.kind:
+		"pickup":
+			_all("cl_gone", [tid, false])
+			_give(id, t.def.item, int(t.hp))
+		"build":
+			if t.def.has("door"):
+				_set_data(tid, t.data != true)
+				_all("cl_sound", ["build", t.position])
+		"spring":
+			if item == "pitcher":
+				s.inv.slots[sel] = ["pitcher_full", 1]
+				_send_inv(id)
+			else:
+				s.thirst = minf(100.0, s.thirst + 25.0)
+			_all("cl_sound", ["drink", t.position])
+		"chest":
+			if t.data == null:
+				_set_data(tid, true)
+				_give(id, "gold", 25)
+				_give(id, "rope", 4)
+		"fire":
+			_use_fire(id, t, sel, item)
+		"desk":
+			_use_desk(id, t)
+		"ship":
+			_use_ship(id, t)
+
+## Auf dem Tisch liegt die Blaupause, ohne sie geht der Schiffsbau nicht
+func _use_desk(id: int, t: Thing) -> void:
+	if t.data != true:
+		if stats[id].inv.count("blueprint") == 0:
+			_tell(id, "Du hast keine Blaupause dabei.")
+			return
+		_set_data(t.id, true)
+		_all("cl_sound", ["rustle", t.position])
+		_say("%s hat die Blaupause ausgebreitet. Jetzt könnt ihr am Strand das Schiff bauen." % roster[id].name, Color(0.7, 1, 0.8))
+		return
+	var n := ship_stage()
+	if n < Catalog.SHIP.size():
+		_tell(id, "Als Nächstes: %s (%s)" % [Catalog.SHIP[n].name, Catalog.cost_text(Catalog.SHIP[n].cost)], Color(0.7, 0.9, 1))
+
+func has_plan() -> bool:
+	for t in things.values():
+		if t.type == "desk" and t.data == true:
+			return true
+	return false
+
+func _use_fire(id: int, t: Thing, sel: int, item: String) -> void:
+	var list: Array = t.data.duplicate(true) if t.data is Array else []
+	var done := -1
+	for i in list.size():
+		if list[i][1] <= 0.0:
+			done = i
+	var raw: bool = item != "" and Catalog.ITEMS[item].has("cooks")
+	if raw and list.size() < 4:
+		list.append([item, Catalog.COOK_TIME])
+		stats[id].inv.use_slot(sel)
+		_send_inv(id)
+		_all("cl_sound", ["sizzle", t.position])
+	elif done >= 0:
+		var food: String = Catalog.ITEMS[list.pop_at(done)[0]].cooks
+		_give(id, food, 1)
+	elif raw:
+		_tell(id, "Auf dem Feuer ist kein Platz mehr.")
+		return
 	else:
-		cl_hurt.rpc_id(id, from)
-	if s.hp <= 0.0:
-		s.hp = 0.0
-		s.alive = false
-		s.respawn = 20.0
-		_say("%s ist gefallen und kommt in 20 Sekunden zurück." % roster[id].name, Color(1, 0.5, 0.4))
-
-@rpc("authority", "reliable")
-func cl_hurt(from: Vector3) -> void:
-	if players.has(me):
-		players[me].on_hurt(from)
-
-@rpc("any_peer", "call_local", "unreliable_ordered")
-func srv_state(pos: Vector3, yaw: float, pitch: float, weapon: int, flags: int) -> void:
-	var p: Player = players.get(_sender())
-	if not is_server or p == null or not pos.is_finite():
+		_tell(id, "Es brät noch." if not list.is_empty() else "Nimm eine rohe Krabbe oder einen rohen Fisch in die Hand.")
 		return
-	p.net_pos = pos.clamp(Vector3(-96, -20, -96), Vector3(96, 60, 96))
-	p.net_yaw = yaw
-	p.net_pitch = pitch
-	p.weapon_index = clampi(weapon, 0, Catalog.WEAPON_ORDER.size() - 1)
-	p.flags = flags
+	_set_data(t.id, list)
 
-func _send_state() -> void:
-	var pl := []
-	for id in players:
-		var p: Player = players[id]
-		var s: Dictionary = stats.get(id, {})
-		if s.is_empty():
-			continue
-		pl.append([id, p.net_pos, p.net_yaw, p.net_pitch, p.weapon_index, p.flags, s.hp if s.alive else -maxf(s.respawn, 0.1)])
-	var buf := PackedByteArray()
-	buf.resize(aliens.size() * 11)
-	var o := 0
-	for id in aliens:
-		var a: Alien = aliens[id]
-		buf.encode_u16(o, id)
-		buf.encode_u8(o + 2, Catalog.ALIEN_ORDER.find(a.type) | (int(a.attacking) << 4))
-		buf.encode_s16(o + 3, int(a.position.x * 100))
-		buf.encode_s16(o + 5, int(a.position.y * 100))
-		buf.encode_s16(o + 7, int(a.position.z * 100))
-		buf.encode_u8(o + 9, int(fposmod(a.rotation.y, TAU) / TAU * 255))
-		buf.encode_u8(o + 10, int(clampf(a.hp / a.def.hp, 0, 1) * 255))
-		o += 11
-	for id in roster:
-		if id != 1:
-			cl_state.rpc_id(id, pl, buf, core_hp)
-	cl_state(pl, buf, core_hp)
+# --- Schiff ---------------------------------------------------------------------
 
-@rpc("authority", "unreliable_ordered")
-func cl_state(pl: Array, buf: PackedByteArray, core: float) -> void:
-	core_hp = core
-	for e in pl:
-		var p: Player = players.get(e[0])
-		if p == null:
-			continue
-		p.hp = e[6]
-		if e[0] != me or not visual:
-			p.net_pos = e[1]
-			p.net_yaw = e[2]
-			p.net_pitch = e[3]
-			p.weapon_index = e[4]
-			p.flags = e[5]
-	if is_server:
-		return
-	var seen := {}
-	for o in range(0, buf.size() - 10, 11):
-		var id := buf.decode_u16(o)
-		if dead_ids.has(id):
-			continue
-		seen[id] = true
-		var b := buf.decode_u8(o + 2)
-		var pos := Vector3(buf.decode_s16(o + 3), buf.decode_s16(o + 5), buf.decode_s16(o + 7)) / 100.0
-		if not aliens.has(id):
-			_make_alien(id, Catalog.ALIEN_ORDER[b & 15], pos)
-		var a: Alien = aliens[id]
-		a.net_pos = pos
-		a.net_yaw = buf.decode_u8(o + 9) / 255.0 * TAU
-		a.attacking = b >> 4 != 0
-		a.hp = buf.decode_u8(o + 10) / 255.0 * a.def.hp
-	for id in aliens.keys():
-		if not seen.has(id):
-			aliens[id].queue_free()
-			aliens.erase(id)
+func ship() -> Thing:
+	for t in things.values():
+		if t.type == "ship":
+			return t
+	return null
 
-# --- Wünsche der Spieler ----------------------------------------------------------
+func ship_stage() -> int:
+	var s := ship()
+	return s.data.stage if s and s.data is Dictionary else 0
+
+## Liegeplatz am Ufer in der Richtung, in der der Spieler steht: Bug zum Meer
+func ship_spot(p: Vector3) -> Dictionary:
+	var a := Vector2(p.x, p.z).angle()
+	var r := terrain.shore(a) + 3.5
+	var d := Vector2.from_angle(a) * r
+	return {"pos": Vector3(d.x, Terrain.WATER - 0.75, d.y), "yaw": atan2(d.x, d.y), "parent": 0}
+
+func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3) -> String:
+	if type == "ship":
+		if not has_plan():
+			return "Stellt zuerst einen Tisch auf und breitet die Blaupause darauf aus."
+		if ship():
+			return "Euer Schiff liegt schon auf der Helling."
+		if pos.distance_to(who) > 22.0:
+			return "Geh zum Strand, dort kannst du das Schiff bauen."
+		for t in things.values():
+			if t.def.kind in ["build", "fire", "desk", "spring"] and t.position.distance_to(pos) < 8.0:
+				return "%s steht im Weg." % t.def.name
+		return ""
+	if type in ["fire", "desk"]:
+		if pos.distance_to(who) > 6.0:
+			return "Zu weit weg."
+		if pos.y < Terrain.WATER + 0.15:
+			return "Nicht im Wasser."
+		for t in things.values():
+			if t.def.kind in ["node", "fire", "desk", "chest", "spring"] and not t.def.has("soft") and t.position.distance_to(pos) < 1.4:
+				return "%s steht im Weg." % t.def.name
+		return ""
+	return Building.check(self, type, pos, yaw, parent, who)
 
 @rpc("any_peer", "call_local", "reliable")
-func srv_use(id: int) -> void:
-	var p := _acting()
-	var t: Thing = things.get(id)
-	if p == null or t == null or p.net_pos.distance_to(t.position) > 7.0:
+func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) -> void:
+	var id := _acting()
+	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in ["fire", "desk", "ship"]):
 		return
-	if t.def.has("door"):
-		_all("cl_open", [id, not t.open])
-		for c in structure_cells:
-			if structure_cells[c].has(id):
-				_weigh(c)
+	var inv: Inv = stats[id].inv
+	var why := ""
+	if type == "ship":
+		var spot := ship_spot(players[id].net_pos)
+		pos = spot.pos
+		yaw = spot.yaw
+		if _held(id, sel) != "blueprint":
+			why = "Dafür brauchst du die Blaupause."
+	elif type in ["fire", "desk"] and Catalog.PLACE.get(_held(id, sel), "") != type:
+		why = "Das hast du nicht in der Hand."
+	elif type in Catalog.BUILD_BAR and not inv.has_all(Catalog.THINGS[type].cost):
+		why = "Dir fehlt Holz."
+	if why == "":
+		why = check_place(type, pos, yaw, parent, players[id].net_pos)
+	if why != "":
+		_tell(id, why)
 		return
-	if t.def.kind != "pickup":
-		return
-	var who := p.peer
-	var gives: String = t.def.gives
-	if gives == "heal":
-		if stats[who].hp >= Catalog.PLAYER_HP:
-			return
-		stats[who].hp = minf(Catalog.PLAYER_HP, stats[who].hp + t.def.amount)
-	elif Catalog.RES.has(gives):
-		_give(gives, t.def.amount)
-	if who == 1:
-		cl_got(t.type)
-	else:
-		cl_got.rpc_id(who, t.type)
-	_remove(id)
-
-@rpc("authority", "reliable")
-func cl_got(type: String) -> void:
-	if players.has(me):
-		players[me].on_got(type)
+	if type in ["fire", "desk"]:
+		inv.use_slot(sel)
+	elif type != "ship":
+		inv.take("wood", Catalog.THINGS[type].cost.wood)
+	_send_inv(id)
+	# Gras und Fundstücke unter dem neuen Teil wegräumen
+	for t in things.values():
+		var flat := Vector2(t.position.x - pos.x, t.position.z - pos.z).length()
+		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and flat < 6.0):
+			_all("cl_gone", [t.id, false])
+	_spawn(type, pos, yaw, parent, 1.0, {"stage": 0, "have": {}} if type == "ship" else ([] if type == "fire" else null), stats[id].crew)
+	if type == "ship":
+		_say("%s hat den Bauplatz für den Einmaster abgesteckt." % roster[id].name, Color(0.7, 1, 0.8))
 
 @rpc("any_peer", "call_local", "reliable")
-func srv_melee(id: int) -> void:
-	var p := _acting()
-	var t: Thing = things.get(id)
-	if p == null or t == null or p.net_pos.distance_to(t.position) > 8.0 or not _cooldown(p.peer, 350):
+func srv_demolish(tid: int) -> void:
+	var id := _acting()
+	var t: Thing = things.get(tid)
+	if id == 0 or not _reach(id, t) or not (t.def.kind in ["build", "fire", "desk"]):
 		return
-	if t.def.kind == "node":
-		_give(t.def.gives, t.def.amount)
-		damage_thing(t, 1)
-	elif t.def.kind == "build" and t.hp < t.def.hp:
-		# Reparieren kostet Material; gefundene Wandteile werden mit Holz geflickt
-		var mat: String = t.def.cost.keys()[0]
-		if mat.begins_with("wall_"):
-			mat = "wood"
-		elif mat == "rocket":
-			mat = "scrap"
-		if stash[mat] < 1:
-			_say_to(p.peer, "Zum Reparieren fehlt %s." % Catalog.RES[mat])
-			return
-		_give(mat, -1)
-		_all("cl_hp", [id, minf(t.def.hp, t.hp + 80.0)])
-		for c in structure_cells:
-			if structure_cells[c].has(id):
-				_weigh(c)
-
-func _say_to(id: int, text: String) -> void:
-	if id == 1:
-		cl_say(text, Color(1, 0.75, 0.5))
+	if t.def.kind != "build":
+		for e in _pack_up(t):
+			_give(id, e, 1)
 	else:
-		cl_say.rpc_id(id, text, Color(1, 0.75, 0.5))
+		var wood := _tear(tid)
+		_give(id, "wood", wood)
 
-## Begrenzt die Feuerrate in Spielzeit. Bis zu 0,5 s darf jemand nachholen, weil Pakete über das
-## Internet gebündelt ankommen und sonst gültige Treffer verloren gingen.
-func _cooldown(id: int, ms: int) -> bool:
-	var now := Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second
-	var t: int = maxi(stats[id].last_hit, now - 500)
-	if t > now:
-		return false
-	stats[id].last_hit = t + ms
+## Reisst ein Teil samt allem ab, was daran hängt, und nennt das Holz, das übrig bleibt.
+## Was noch an einem anderen Teil Halt findet, bleibt stehen und hängt sich dort an.
+func _tear(tid: int) -> int:
+	var t: Thing = things[tid]
+	var wood: int = t.def.cost.wood
+	var kids := []
+	for k in things.values():
+		if k.parent_id == tid:
+			kids.append(k)
+	_all("cl_gone", [tid, true])
+	if t.type == "h_floor":   # was darauf stand, liegt danach am Boden
+		for k in things.values():
+			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
+				for e in _pack_up(k):
+					_spawn("p_" + e, terrain.at(k.position.x, k.position.z), k.rotation.y)
+	for k in kids:
+		if not things.has(k.id):
+			continue
+		var hold := 0
+		for c in Building.places(things, k.type, k.position):
+			if c[2] != k.id and c[0].distance_to(k.position) < 0.05 and not _hangs_on(c[2], k.id):
+				hold = c[2]
+		if hold != 0:
+			k.parent_id = hold
+		elif k.type == "h_floor" and k.position.y - terrain.height(k.position.x, k.position.z) < 1.8:
+			k.parent_id = 0
+		else:
+			wood += _tear(k.id)
+	return wood
+
+## Feuer oder Tisch wegräumen, liefert die Gegenstände
+func _pack_up(t: Thing) -> Array:
+	var out := [Catalog.PLACE.find_key(t.type)]
+	for c in (t.data if t.data is Array else []):
+		out.append(c[0] if c[1] > 0.0 else Catalog.ITEMS[c[0]].cooks)
+	_all("cl_gone", [t.id, true])
+	return out
+
+func _hangs_on(a: int, b: int) -> bool:
+	for i in 200:
+		if a == b:
+			return true
+		if a == 0 or not things.has(a):
+			return false
+		a = things[a].parent_id
 	return true
 
-## Schüsse zeigt jeder Client sofort an und meldet, was er getroffen hat.
-## hits: [[Gegner, Anzahl Kugeln, Kopftreffer], …]
-@rpc("any_peer", "call_local", "reliable")
-func srv_fire(weapon: int, from: Vector3, ends: PackedVector3Array, hits: Array) -> void:
-	var p := _acting()
-	if p == null or weapon < 0 or weapon >= Catalog.WEAPON_ORDER.size():
+func _use_ship(id: int, t: Thing) -> void:
+	var d: Dictionary = t.data.duplicate(true)
+	if d.stage >= Catalog.SHIP.size():
+		_cast_off(id, t)
 		return
-	var w: Dictionary = Catalog.WEAPONS[Catalog.WEAPON_ORDER[weapon]]
-	if not _cooldown(p.peer, int(w.rate * 700)):
+	if not has_plan():
+		_tell(id, "Ohne ausgebreitete Blaupause auf dem Tisch geht es nicht weiter.")
 		return
-	var pellets: int = w.get("pellets", 1)
+	var inv: Inv = stats[id].inv
+	var gave := {}
+	while d.stage < Catalog.SHIP.size():
+		var cost: Dictionary = Catalog.SHIP[d.stage].cost
+		var full := true
+		for k in cost:
+			var n := mini(cost[k] - d.have.get(k, 0), inv.count(k))
+			if n > 0:
+				inv.take(k, n)
+				d.have[k] = d.have.get(k, 0) + n
+				gave[k] = gave.get(k, 0) + n
+			full = full and d.have.get(k, 0) >= cost[k]
+		if not full:
+			break
+		_say("%s fertig!" % Catalog.SHIP[d.stage].name, Color(0.7, 1, 0.8))
+		_all("cl_sound", ["stage", t.position])
+		d.stage += 1
+		d.have = {}
+		if d.stage == Catalog.SHIP.size():
+			_say("Das Schiff ist fertig. Alle an Bord und ablegen!", Color(1, 0.9, 0.5))
+	if gave.is_empty():
+		_tell(id, "Es fehlt noch: %s" % Catalog.cost_text(Catalog.SHIP[d.stage].cost, {"": 0} if d.have.is_empty() else d.have))
+		return
+	_send_inv(id)
+	_all("cl_sound", ["build", t.position])
+	_set_data(t.id, d)
+
+func _cast_off(_id: int, t: Thing) -> void:
+	var missing := []
+	for p in stats:
+		if not stats[p].alive or players[p].net_pos.distance_to(t.position) > 14.0:
+			missing.append(roster[p].name)
+	if not missing.is_empty():
+		_say("Wartet noch auf: %s" % ", ".join(missing), Color(1, 0.85, 0.6))
+		return
+	var total := 0
+	for s in stats.values():
+		total += s.gold
+	_all("cl_result", [day(), total])
+	_all("cl_phase", [SAIL])
+	_forget()
+
+var result := {"day": 1, "gold": 0}
+
+@rpc("authority", "reliable")
+func cl_result(d: int, gold: int) -> void:
+	result = {"day": d, "gold": gold}
+
+@rpc("authority", "reliable")
+func cl_phase(p: int) -> void:
+	var changed := p != phase
+	phase = p
+	phase_t = 0.0
+	if changed and visual:
+		if p == SAIL:
+			Sfx.play("win")
+			message.emit("Leinen los!", Color(1, 0.9, 0.5))
+	phase_changed.emit()
+
+func _sail(dt: float) -> void:
+	phase_t += dt
+	var s := ship()
+	if s == null:
+		return
+	var v := minf(phase_t * 0.5, 4.5)
+	s.position += s.global_basis.z * v * dt
+	s.position.y = move_toward(s.position.y, Terrain.WATER - 1.25, dt * 0.25)
+	s.rotation.z = sin(phase_t * 0.8) * 0.025
+	s.rotation.x = sin(phase_t * 0.6) * 0.015
+
+func _restart() -> void:
+	# Neue Insel, die Verbindung bleibt bestehen
+	var keep := {}
+	for id in stats:
+		keep[id] = stats[id].pid
+	_new_island()
+	_all("cl_phase", [PLAY])
+	var state := world_state()
 	for id in roster:
-		if id != p.peer and id != 1:
-			cl_fire.rpc_id(id, p.peer, weapon, ends.slice(0, 9))
-	if p.peer != 1:
-		cl_fire(p.peer, weapon, ends.slice(0, 9))
-	for h in hits.slice(0, pellets):
-		if not (h is Array) or h.size() != 3 or pellets <= 0:
-			continue
-		var a: Alien = aliens.get(h[0])
-		var n := clampi(int(h[1]), 0, pellets)
-		pellets -= n
-		if a == null or a.position.distance_to(p.net_pos) > w.range + 6.0:
-			continue
-		hurt_alien(a, w.dmg * n * (1.8 if h[2] else 1.0), p.peer)
-
-@rpc("authority", "unreliable")
-func cl_fire(id: int, weapon: int, ends: PackedVector3Array) -> void:
-	if players.has(id) and visual:
-		players[id].show_fire(weapon, ends)
-
-@rpc("any_peer", "call_local", "reliable")
-func srv_build(type: String, pos: Vector3, yaw: float, parent: int) -> void:
-	var p := _acting()
-	if p == null or type not in Catalog.BUILD_BAR or not pos.is_finite() or phase in [WON, LOST]:
-		return
-	var why := check_place(type, pos, yaw, parent, p.net_pos)
-	var d: Dictionary = Catalog.THINGS[type]
-	if why == "":
-		for k in d.cost:
-			if stash[k] < d.cost[k]:
-				why = "Nicht genug Material."
-	if why != "":
-		_say_to(p.peer, why)
-		return
-	for k in d.cost:
-		stash[k] -= d.cost[k]
-	_all("cl_stash", [stash])
-	_spawn(type, pos, yaw, parent)
-
-@rpc("any_peer", "call_local", "reliable")
-func srv_demolish(id: int) -> void:
-	var p := _acting()
-	var t: Thing = things.get(id)
-	if p == null or t == null or t.def.kind != "build" or p.net_pos.distance_to(t.position) > 8.0:
-		return
-	for k in t.def.cost:
-		var part: float = t.hp / t.def.hp
-		stash[k] += t.def.cost[k] if t.def.has("found") else floori(t.def.cost[k] * 0.75 * part)
-	_all("cl_stash", [stash])
-	_remove(id)
-
-## Leerer Text heisst: Platz ist frei. Läuft auf Client (Vorschau) und Server gleich.
-func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3) -> String:
-	var d: Dictionary = Catalog.THINGS[type]
-	if who.distance_to(pos) > 10.0:
-		return "Zu weit weg."
-	if absf(pos.x) > 90 or absf(pos.z) > 90:
-		return "Hier endet das Gebiet."
-	if parent == 0:
-		if absf(pos.y - terrain.height(pos.x, pos.z)) > 1.6:
-			return "Muss am Boden stehen."
-	else:
-		var t: Thing = things.get(parent)
-		if t == null or not t.is_wall() or t.position.distance_to(pos) > 5.0:
-			return "Hält hier nicht."
-	var size: Vector3 = d.size
-	var b := BoxShape3D.new()
-	# Etwas kleiner prüfen, damit Wandenden aneinander und über Eck passen
-	b.size = Vector3(maxf(0.3, size.x - 0.7), size.y - 0.3, maxf(0.06, size.z - 0.12))
-	var q := PhysicsShapeQueryParameters3D.new()
-	q.shape = b
-	q.transform = Transform3D(Basis(Vector3.UP, yaw), pos + Vector3.UP * (size.y / 2 + 0.08))
-	q.collision_mask = Catalog.L_PROP | Catalog.L_STRUCT | Catalog.L_PLAYER | Catalog.L_ALIEN
-	if d.has("trap"):
-		q.collision_mask |= Catalog.L_PICKUP
-	for hit in get_world_3d().direct_space_state.intersect_shape(q, 8):
-		var c: Object = hit.collider
-		if c is Thing and c.def.kind == "pickup":
-			continue
-		if c is Thing and c.id == parent:
-			continue
-		return "Hier ist kein Platz."
-	return ""
-
-# --- Gegner ---------------------------------------------------------------------
-
-func _spawn_alien(type: String, pos: Vector3) -> void:
-	_make_alien(next_alien, type, pos)
-	next_alien = next_alien % 65000 + 1
-
-func _make_alien(id: int, type: String, pos: Vector3) -> void:
-	var a := Alien.new()
-	a.game = self
-	a.id = id
-	a.type = type
-	a.position = pos
-	a.net_pos = pos
-	a.name = "A%d" % id
-	aliens[id] = a
-	add_child(a)
-
-func hurt_alien(a: Alien, dmg: float, by: int) -> void:
-	if a.hp <= 0.0:
-		return
-	a.hp -= dmg
-	a.angry_at(by)
-	if a.hp <= 0.0:
-		if roster.has(by):
-			roster[by].kills += 1
-			_all("cl_roster", [roster])
-		_all("cl_alien_dead", [a.id])
-
-@rpc("authority", "reliable")
-func cl_alien_dead(id: int) -> void:
-	dead_ids[id] = true
-	var a: Alien = aliens.get(id)
-	if a:
-		aliens.erase(id)
-		a.die()
-
-func damage_core(dmg: float) -> void:
-	if phase != WAVE:
-		return
-	if core_hp > Catalog.CORE_HP * 0.5 and core_hp - dmg <= Catalog.CORE_HP * 0.5:
-		_say("Der Generator ist zur Hälfte zerstört!", Color(1, 0.5, 0.3))
-	core_hp = maxf(0.0, core_hp - dmg)
-	if core_hp <= 0.0:
-		_lose("Der Generator ist zerstört.")
-
-func fire_bolt(from: Vector3, vel: Vector3, dmg: float) -> void:
-	_all("cl_bolt", [from, vel, dmg])
-
-@rpc("authority", "reliable")
-func cl_bolt(from: Vector3, vel: Vector3, dmg: float) -> void:
-	bolts.append({"p": from, "v": vel, "dmg": dmg, "t": 2.5, "node": fx.bolt(from)})
-	fx.sound("bolt", from)
-
-## Rakete folgt ihrem Ziel, bei allen gleich. Schaden rechnet nur der Server.
-@rpc("authority", "reliable")
-func cl_missile(id: int, alien: int, at: Vector3) -> void:
-	var t: Thing = things.get(id)
-	if t == null:
-		return
-	t.aim = at
-	var from := t.position + Vector3.UP * 1.3 + (at - t.position).normalized() * 0.9
-	missiles.append({"p": from, "to": at, "alien": alien, "shot": t.def.shot, "node": fx.missile(from)})
-	fx.sound("rocket", from)
-
-func _move_missiles(dt: float) -> void:
-	for m in missiles.duplicate():
-		if aliens.has(m.alien):
-			m.to = aliens[m.alien].center()
-		var way: Vector3 = m.to - m.p
-		var step := 30.0 * dt
-		if way.length() > step:
-			m.p += way.normalized() * step
-			if m.node:
-				m.node.position = m.p
-				if absf(way.normalized().y) < 0.98:
-					m.node.look_at(m.to)
-			continue
-		if m.node:
-			m.node.queue_free()
-		missiles.erase(m)
-		fx.boom(m.to)
-		if is_server:
-			for a in aliens.values():
-				var d: float = a.center().distance_to(m.to)
-				if d < m.shot.radius:
-					hurt_alien(a, m.shot.dmg * (1.0 - 0.5 * d / m.shot.radius), 0)
-
-func _move_bolts(dt: float) -> void:
-	for b in bolts.duplicate():
-		var to: Vector3 = b.p + b.v * dt
-		b.t -= dt
-		var q := PhysicsRayQueryParameters3D.create(b.p, to, Catalog.SOLID | Catalog.L_PLAYER)
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if not hit.is_empty() or b.t <= 0.0:
-			if not hit.is_empty():
-				fx.puff(hit.position, Color(0.4, 1, 0.5), 8)
-				if is_server:
-					var c: Object = hit.collider
-					if c is Player:
-						hurt_player(c.peer, b.dmg, b.p)
-					elif c is Thing and c.def.kind == "build":
-						damage_thing(c, b.dmg * 1.4)
-					elif near_core(hit.position) < 0.3 and hit.position.y < 2.0:
-						damage_core(b.dmg)
-			if b.node:
-				b.node.queue_free()
-			bolts.erase(b)
-			continue
-		b.p = to
-		if b.node:
-			b.node.position = to
-
-## Waagerechter Abstand zum Gehäuse des Generators
-func near_core(p: Vector3) -> float:
-	var d := p.abs() - Catalog.CORE_SIZE / 2
-	return Vector2(maxf(d.x, 0), maxf(d.z, 0)).length()
-
-func _defences(dt: float) -> void:
-	turret_t -= dt
-	if turret_t > 0.0 or aliens.is_empty():
-		return
-	turret_t = 0.1
-	for t in things.values():
-		if t.def.has("shot"):
-			var shot: Dictionary = t.def.shot
-			t.cool -= 0.1
-			if t.cool > 0.0:
-				continue
-			t.cool = shot.cool
-			var eye: Vector3 = t.position + Vector3.UP * shot.eye
-			var best: Alien = null
-			var bd: float = shot.range
-			for a in aliens.values():
-				var d: float = a.position.distance_to(eye)
-				if d < bd and sees(eye, a.center(), t):
-					bd = d
-					best = a
-			if best == null:
-				t.cool = 0.4
-			elif shot.has("radius"):
-				_all("cl_missile", [t.id, best.id, best.center()])
-			else:
-				_all("cl_turret", [t.id, best.center()])
-				hurt_alien(best, shot.dmg, 0)
-		elif t.def.has("trap"):
-			t.cool -= 0.1
-			if t.cool > 0.0:
-				continue
-			t.cool = 0.6
-			var used := false
-			var inv: Transform3D = t.global_transform.affine_inverse()
-			for a in aliens.values():
-				var l: Vector3 = inv * a.position
-				if absf(l.x) < 1.2 and absf(l.z) < 1.2 and absf(l.y) < 1.0:
-					hurt_alien(a, 22.0, 0)
-					a.slow = 0.7
-					used = true
-			if used:
-				damage_thing(t, 5.0)
-
-@rpc("authority", "unreliable")
-func cl_turret(id: int, at: Vector3) -> void:
-	var t: Thing = things.get(id)
-	if t:
-		t.aim = at
-		fx.tracer(t.position + Vector3.UP * 1.4, at, Color(1, 0.8, 0.4))
-		fx.sound("turret", t.position)
-
-func sees(from: Vector3, to: Vector3, ignore: CollisionObject3D = null) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(from, to, Catalog.SOLID)
-	if ignore:
-		q.exclude = [ignore.get_rid()]
-	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+		if id != 1:
+			callv("rpc_id", [id, "cl_world"] + state)
+		var s := _kit()
+		s.merge({"pid": keep[id], "alive": true, "respawn": 0.0, "hit_t": 0.0})
+		stats[id] = s
+		_put(id, spawn_point(id))
+		_send_inv(id)
+	save()

@@ -1,39 +1,93 @@
 class_name Hud
 extends CanvasLayer
+## Anzeige im Spiel: Werte, Schnellleiste, Inventar mit Handwerksfeld, Bauleiste, Hinweise.
 
 var game: Game
 var main: Node
 var root: Control
 var over: Overlay
 var top: Label
-var sub: Label
-var res: Label
-var core: ProgressBar
-var health: ProgressBar
-var gun: Label
+var goal: Label
 var prompt: Label
-var bar: HBoxContainer
-var bar_info: Label
+var bars := {}
+var hot: Array = []
+var bar_box: HBoxContainer
+var build_box: PanelContainer
+var build_cells: Array = []
+var build_info: Label
 var log_box: VBoxContainer
 var team: Label
+var ship_box: PanelContainer
+var ship_text: Label
 var big: Label
 var pause: PanelContainer
 var help: PanelContainer
-var chips: Array = []
+var bag: Control
+var cells := {}          # Platznummer → Slot
+var out_cell: Slot
+var cursor: Control
+var cursor_icon: TextureRect
+var cursor_n: Label
+var tip: Label
+var recipe_btns: Array = []
+var press_slot := -1
+var press_at := 0
+static var icons := {}
+
+static func icon(n: String) -> Texture2D:
+	if not icons.has(n):
+		var p := "res://ui/icons/%s.png" % n
+		icons[n] = load(p) if ResourceLoader.exists(p) else null
+	return icons[n]
+
+class Slot extends PanelContainer:
+	var pic := TextureRect.new()
+	var num := Label.new()
+	var item := ""
+	static var plain: StyleBoxFlat
+	static var chosen: StyleBoxFlat
+
+	func _init(side := 58.0) -> void:
+		if plain == null:
+			plain = Style.box(Color(0.09, 0.065, 0.04, 0.72), 5, 4)
+			plain.border_color = Color(0.45, 0.33, 0.2, 0.9)
+			plain.set_border_width_all(2)
+			chosen = plain.duplicate()
+			chosen.border_color = Style.GLOW
+			chosen.set_border_width_all(3)
+			chosen.bg_color = Color(0.2, 0.14, 0.07, 0.85)
+		custom_minimum_size = Vector2(side, side)
+		add_theme_stylebox_override("panel", plain)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(pic)
+		num.add_theme_font_size_override("font_size", 16)
+		num.add_theme_color_override("font_outline_color", Color.BLACK)
+		num.add_theme_constant_override("outline_size", 6)
+		num.size_flags_horizontal = Control.SIZE_SHRINK_END
+		num.size_flags_vertical = Control.SIZE_SHRINK_END
+		num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(num)
+
+	func put(s) -> void:
+		item = s[0] if s != null else ""
+		pic.texture = Hud.icon(item) if item != "" else null
+		num.text = str(s[1]) if s != null and s[1] > 1 else ""
+
+	func mark(on: bool) -> void:
+		add_theme_stylebox_override("panel", chosen if on else plain)
 
 class Overlay extends Control:
 	var hud: Hud
 	func _draw() -> void:
-		var g := hud.game
-		var p: Player = g.players.get(g.me)
-		if p == null or p.cam == null:
+		var p: Player = hud.game.players.get(hud.game.me)
+		if p == null or p.cam == null or hud.game.phase != Game.PLAY:
 			return
 		var c := size / 2
-		if p.alive():
-			var gap := 5.0 + p.spread_heat * 10.0 + (8.0 if Catalog.WEAPONS[p.weapon()].get("pellets", 1) > 1 and not p.building else 0.0)
-			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-				draw_line(c + d * gap, c + d * (gap + 7), Color(0, 0, 0, 0.5), 4)
-				draw_line(c + d * gap, c + d * (gap + 7), Color(1, 1, 1, 0.9), 2)
+		if p.alive() and not hud.bag.visible:
+			draw_circle(c, 4, Color(0, 0, 0, 0.45))
+			draw_circle(c, 2.4, Color(1, 1, 1, 0.95))
 			if p.hitmark > 0.0:
 				for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 					draw_line(c + d * 8, c + d * 15, Color(1, 0.35, 0.25, p.hitmark), 3)
@@ -41,54 +95,8 @@ class Overlay extends Control:
 			var a := p.hurt_dir - PI / 2
 			draw_arc(c, 150, a - 0.45, a + 0.45, 20, Color(1, 0.2, 0.15, p.hurt * 0.9), 12)
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.7, 0, 0, p.hurt * 0.16))
-		if is_instance_valid(p.look) and p.look is Thing and p.look.def.kind == "build":
-			var f: float = clampf(p.look.hp / p.look.def.hp, 0, 1)
-			draw_rect(Rect2(c + Vector2(-60, 70), Vector2(120, 6)), Color(0, 0, 0, 0.55))
-			draw_rect(Rect2(c + Vector2(-60, 70), Vector2(120 * f, 6)), Color(1, 0.35, 0.25).lerp(Color(0.5, 0.95, 0.55), f))
-		_marker(p, Vector3.UP * 4, "Basis", Style.ACCENT, 22)
-		for l in g.landing:
-			_marker(p, l + Vector3.UP * 17, "Landung", Color(1, 0.4, 0.3), 10)
-		for id in g.players:
-			var o: Player = g.players[id]
-			if o != p and not o.alive():
-				_marker(p, o.position + Vector3.UP, o.label.text, Color(1, 0.5, 0.5), 5)
-
-	func _marker(p: Player, w: Vector3, text: String, col: Color, from: float) -> void:
-		var dist := p.position.distance_to(w)
-		if dist < from:
-			return
-		var s := p.cam.unproject_position(w)
-		if p.cam.is_position_behind(w):
-			s = Vector2(0.0 if s.x > size.x / 2 else size.x, size.y * 0.5)
-		s = s.clamp(Vector2(60, 130), size - Vector2(60, 220))
-		var f := get_theme_default_font()
-		var t := "%s %d m" % [text, dist]
-		var wd := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		draw_circle(s, 4, col)
-		draw_string_outline(f, s + Vector2(-wd / 2, -10), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.8))
-		draw_string(f, s + Vector2(-wd / 2, -10), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
-
-func _place(c: Control, preset: int, off: Vector2) -> void:
-	root.add_child(c)
-	c.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE)
-	c.grow_horizontal = Control.GROW_DIRECTION_BOTH if preset in [Control.PRESET_CENTER_TOP, Control.PRESET_CENTER_BOTTOM, Control.PRESET_CENTER] else (Control.GROW_DIRECTION_BEGIN if preset in [Control.PRESET_TOP_RIGHT, Control.PRESET_BOTTOM_RIGHT] else Control.GROW_DIRECTION_END)
-	c.grow_vertical = Control.GROW_DIRECTION_BEGIN if preset in [Control.PRESET_BOTTOM_LEFT, Control.PRESET_BOTTOM_RIGHT, Control.PRESET_CENTER_BOTTOM] else (Control.GROW_DIRECTION_BOTH if preset == Control.PRESET_CENTER else Control.GROW_DIRECTION_END)
-	c.position += off
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-func _shadow(l: Label) -> Label:
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
-	l.add_theme_constant_override("outline_size", 5)
-	return l
-
-func _bar(col: Color, w: float) -> ProgressBar:
-	var b := ProgressBar.new()
-	b.show_percentage = false
-	b.custom_minimum_size = Vector2(w, 12)
-	b.add_theme_stylebox_override("background", Style.box(Color(0, 0, 0, 0.55), 3, 0))
-	b.add_theme_stylebox_override("fill", Style.box(col, 3, 0))
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return b
+		if p.alive() and p.position.y < Terrain.WATER - 1.55:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.3, 0.4, 0.18))
 
 func _ready() -> void:
 	root = Control.new()
@@ -101,226 +109,510 @@ func _ready() -> void:
 	over.set_anchors_preset(Control.PRESET_FULL_RECT)
 	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(over)
-
-	var tb := VBoxContainer.new()
-	tb.alignment = BoxContainer.ALIGNMENT_CENTER
-	top = _shadow(Style.label("", 30))
-	sub = _shadow(Style.label("", 16, Style.MUTED.lightened(0.3)))
-	core = _bar(Style.ACCENT, 300)
-	core.max_value = Catalog.CORE_HP
-	for l in [top, sub]:
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tb.add_child(l)
-	var cr := HBoxContainer.new()
-	cr.alignment = BoxContainer.ALIGNMENT_CENTER
-	cr.add_child(_shadow(Style.label("Generator", 14)))
-	core.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cr.add_child(core)
-	tb.add_child(cr)
-	_place(tb, Control.PRESET_CENTER_TOP, Vector2(0, 14))
-
-	var hb := VBoxContainer.new()
-	res = _shadow(Style.label("", 17))
-	hb.add_child(res)
-	health = _bar(Color(0.45, 0.85, 0.5), 240)
-	health.max_value = Catalog.PLAYER_HP
-	hb.add_child(health)
-	_place(hb, Control.PRESET_BOTTOM_LEFT, Vector2(22, -22))
-
-	gun = _shadow(Style.label("", 24))
-	gun.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(gun, Control.PRESET_BOTTOM_RIGHT, Vector2(-22, -18))
-
-	team = _shadow(Style.label("", 15))
+	top = _text(20, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 14))
+	goal = _text(16, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 44))
+	team = _text(15, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
 	team.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(team, Control.PRESET_TOP_RIGHT, Vector2(-22, 16))
-
-	log_box = VBoxContainer.new()
-	_place(log_box, Control.PRESET_TOP_LEFT, Vector2(22, 104))
-
-	prompt = _shadow(Style.label("", 18))
+	team.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	prompt = _text(18, Style.INK, Control.PRESET_CENTER, Vector2(0, 46))
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(prompt, Control.PRESET_CENTER, Vector2(0, 110))
-
-	big = _shadow(Style.label("", 40))
+	prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	big = _text(34, Style.GLOW, Control.PRESET_CENTER, Vector2(0, -150))
 	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(big, Control.PRESET_CENTER, Vector2(0, -110))
+	big.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	big.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_values()
+	_hotbar()
+	log_box = VBoxContainer.new()
+	log_box.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	log_box.position = Vector2(22, 0)
+	log_box.offset_top = -60
+	log_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(log_box)
+	_build_bar()
+	_ship_panel()
+	_bag()
+	_menus()
+	game.message.connect(say)
+	game.got.connect(func(item, n): say("+%d %s" % [n, Catalog.ITEMS[item].name], Color(0.92, 0.88, 0.72)))
+	game.inv_changed.connect(refresh)
+	refresh()
 
-	var bb := VBoxContainer.new()
-	bar_info = _shadow(Style.label("", 17))
-	bar_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bb.add_child(bar_info)
-	bar = HBoxContainer.new()
-	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_theme_constant_override("separation", 4)
-	bb.add_child(bar)
-	for t in Catalog.BUILD_BAR:
-		var l := Style.label(Catalog.THINGS[t].name.replace("Wandteil ", "Teil: "), 13)
-		bar.add_child(l)
-		chips.append(l)
-	_place(bb, Control.PRESET_CENTER_BOTTOM, Vector2(0, -84))
-	bb.visible = false
+func _text(size: int, c: Color, preset: int, at: Vector2) -> Label:
+	var l := Style.label("", size, c)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 6)
+	l.set_anchors_and_offsets_preset(preset)
+	l.offset_left += at.x
+	l.offset_right += at.x
+	l.offset_top += at.y
+	l.offset_bottom += at.y
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(l)
+	return l
 
-	_build_pause()
-	game.message.connect(_message)
-	game.stash_changed.connect(_stash)
-	_stash()
-	_message("W A S D laufen, Maus umsehen, E aufheben, B bauen, F1 Hilfe", Color(1, 0.9, 0.6), 14.0)
-
-func _build_pause() -> void:
-	pause = PanelContainer.new()
+func _values() -> void:
 	var v := VBoxContainer.new()
-	v.custom_minimum_size.x = 340
-	v.add_theme_constant_override("separation", 10)
-	pause.add_child(v)
-	v.add_child(Style.label("Menü", 28, Style.ACCENT))
-	v.add_child(Style.label("Das Spiel läuft weiter.", 14, Style.MUTED))
-	if Net.online and game.is_server:
-		var a := Style.label("Adresse im Heimnetz: %s, Port %d (UDP)" % [", ".join(Net.lan_addresses()), Net.port], 14)
-		a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(a)
-	v.add_child(Style.button("Weiterspielen", func(): _set_pause(false), true))
-	v.add_child(Style.settings())
-	v.add_child(Style.button("Verlassen", func(): main.leave()))
-	_place(pause, Control.PRESET_CENTER, Vector2.ZERO)
-	pause.mouse_filter = Control.MOUSE_FILTER_STOP
+	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	v.offset_left = 22
+	v.offset_top = -140
+	v.alignment = BoxContainer.ALIGNMENT_END
+	v.offset_bottom = -18
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for e in [["hp", "Leben", Color(0.8, 0.22, 0.18)], ["hunger", "Hunger", Color(0.85, 0.55, 0.2)], ["thirst", "Durst", Color(0.25, 0.6, 0.85)], ["air", "Luft", Color(0.8, 0.95, 1.0)]]:
+		var row := HBoxContainer.new()
+		var l := Style.label(e[1], 15)
+		l.custom_minimum_size.x = 62
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		l.add_theme_constant_override("outline_size", 5)
+		row.add_child(l)
+		var b := ProgressBar.new()
+		b.custom_minimum_size = Vector2(190, 20)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.show_percentage = false
+		b.add_theme_stylebox_override("background", Style.box(Color(0, 0, 0, 0.55), 4, 0))
+		b.add_theme_stylebox_override("fill", Style.box(e[2], 4, 0))
+		row.add_child(b)
+		v.add_child(row)
+		bars[e[0]] = b
+	root.add_child(v)
+
+func _hotbar() -> void:
+	bar_box = HBoxContainer.new()
+	bar_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bar_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar_box.offset_bottom = -16
+	bar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in Inv.BAR:
+		var s := Slot.new()
+		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar_box.add_child(s)
+		hot.append(s)
+	root.add_child(bar_box)
+
+func _build_bar() -> void:
+	build_box = PanelContainer.new()
+	build_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	build_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	build_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	build_box.offset_bottom = -92
+	build_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := VBoxContainer.new()
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	for t in Catalog.BUILD_BAR:
+		var s := Slot.new(68)
+		s.pic.texture = icon(t)
+		h.add_child(s)
+		build_cells.append(s)
+	v.add_child(h)
+	build_info = Style.label("", 16)
+	build_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(build_info)
+	build_box.add_child(v)
+	root.add_child(build_box)
+
+func _ship_panel() -> void:
+	ship_box = PanelContainer.new()
+	ship_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	ship_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ship_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	ship_box.offset_right = -22
+	ship_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ship_text = Style.label("", 16)
+	ship_box.add_child(ship_text)
+	root.add_child(ship_box)
+
+# --- Inventar ---------------------------------------------------------------------
+
+func _bag() -> void:
+	bag = Control.new()
+	bag.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bag.visible = false
+	root.add_child(bag)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.45)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.gui_input.connect(func(e):
+		# Neben das Fenster geklickt: was am Zeiger hängt, fällt auf den Boden
+		if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			game.srv_inv.rpc_id(1, "dropall" if e.button_index == MOUSE_BUTTON_LEFT else "drop", Inv.HAND))
+	bag.add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bag.add_child(center)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 26)
+	panel.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
+	cols.add_child(left)
+	left.add_child(Style.label("Handwerk", 20, Style.GLOW))
+	var craft := HBoxContainer.new()
+	craft.add_theme_constant_override("separation", 18)
+	craft.alignment = BoxContainer.ALIGNMENT_CENTER
+	left.add_child(craft)
+	craft.add_child(_grid(Inv.GRID, 9, 3))
+	var arrow := Style.label("→", 34, Style.MUTED)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	craft.add_child(arrow)
+	out_cell = Slot.new(72)
+	out_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	out_cell.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			game.srv_inv.rpc_id(1, "craftall" if e.shift_pressed else "craft", 0))
+	out_cell.mouse_entered.connect(func(): _tip(out_cell.item))
+	out_cell.mouse_exited.connect(func(): _tip(""))
+	craft.add_child(out_cell)
+	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
+	left.add_child(_grid(Inv.BAR, Inv.PACK - Inv.BAR, 9))
+	left.add_child(_grid(0, Inv.BAR, 9))
+	tip = Style.label("", 15, Style.MUTED)
+	left.add_child(tip)
+	_tip("")
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 6)
+	cols.add_child(right)
+	right.add_child(Style.label("Rezepte", 20, Style.GLOW))
+	for i in Catalog.RECIPES.size():
+		var r: Dictionary = Catalog.RECIPES[i]
+		var need := {}
+		for row in r.grid:
+			for v in row:
+				if v != "":
+					need[v] = need.get(v, 0) + 1
+		var b := Style.button("%s\n%s" % [Catalog.ITEMS[r.out].name, Catalog.cost_text(need)], func(): game.srv_inv.rpc_id(1, "fill", i))
+		b.icon = icon(r.out)
+		b.expand_icon = true
+		b.add_theme_constant_override("icon_max_width", 46)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(270, 62)
+		b.focus_mode = Control.FOCUS_NONE
+		right.add_child(b)
+		recipe_btns.append([b, need])
+	var note := Style.label("Klick auf ein Rezept legt die Zutaten ins Feld.\nDas Ergebnis nimmst du rechts neben dem Feld.", 14, Style.MUTED)
+	right.add_child(note)
+	cursor = Control.new()
+	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bag.add_child(cursor)
+	cursor_icon = TextureRect.new()
+	cursor_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cursor_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	cursor_icon.size = Vector2(54, 54)
+	cursor_icon.position = Vector2(-27, -27)
+	cursor_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cursor.add_child(cursor_icon)
+	cursor_n = Style.label("", 16)
+	cursor_n.position = Vector2(10, 6)
+	cursor_n.add_theme_color_override("font_outline_color", Color.BLACK)
+	cursor_n.add_theme_constant_override("outline_size", 6)
+	cursor.add_child(cursor_n)
+
+func _grid(from: int, n: int, columns: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	for i in range(from, from + n):
+		var s := Slot.new()
+		s.gui_input.connect(_slot_input.bind(i))
+		s.mouse_entered.connect(func(): _tip(s.item))
+		s.mouse_exited.connect(func(): _tip(""))
+		g.add_child(s)
+		cells[i] = s
+	return g
+
+func _tip(item: String) -> void:
+	if item == "":
+		tip.text = "Links: nehmen und ablegen, Rechts: Hälfte oder ein Stück, Umschalt: verschieben"
+		return
+	var d: Dictionary = Catalog.ITEMS[item]
+	tip.text = d.name
+	if d.has("food"):
+		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
+
+func _slot_input(e: InputEvent, i: int) -> void:
+	if not e is InputEventMouseButton or not e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		return
+	if e.pressed:
+		if e.shift_pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			game.srv_inv.rpc_id(1, "quick", i)
+			return
+		press_slot = i if game.bag.slots[Inv.HAND] == null else -1
+		press_at = Time.get_ticks_msec()
+		game.srv_inv.rpc_id(1, "left" if e.button_index == MOUSE_BUTTON_LEFT else "right", i)
+	elif press_slot >= 0:
+		# Losgelassen über einem anderen Platz: Ziehen und Ablegen
+		var to := _slot_at(cells[i].global_position + e.position)
+		if to >= 0 and to != press_slot:
+			game.srv_inv.rpc_id(1, "left", to)
+		press_slot = -1
+
+func _slot_at(p: Vector2) -> int:
+	for i in cells:
+		if cells[i].get_global_rect().has_point(p):
+			return i
+	return -1
+
+func refresh() -> void:
+	var b := game.bag
+	for i in hot.size():
+		hot[i].put(b.slots[i])
+	for i in cells:
+		cells[i].put(b.slots[i])
+	var r := b.recipe()
+	out_cell.put([Catalog.RECIPES[r].out, Catalog.RECIPES[r].n] if r >= 0 else null)
+	out_cell.mark(r >= 0)
+	var h = b.slots[Inv.HAND]
+	cursor_icon.texture = icon(h[0]) if h != null else null
+	cursor_n.text = str(h[1]) if h != null and h[1] > 1 else ""
+	for e in recipe_btns:
+		e[0].modulate.a = 1.0 if b.has_all(e[1]) else 0.5
+
+func open_bag(on: bool) -> void:
+	if bag.visible == on:
+		return
+	bag.visible = on
+	if not on:
+		game.srv_inv.rpc_id(1, "close", 0)
+	_mouse()
+
+func _mouse() -> void:
+	var free := bag.visible or pause.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
+
+# --- Pause und Hilfe -----------------------------------------------------------------
+
+const HELP := """Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaster aus der Blaupause und segelt davon.
+
+W A S D, Umschalt, Leertaste   laufen, rennen, springen, im Wasser auftauchen
+Strg   abtauchen. Unter Wasser schwimmst du dahin, wohin du schaust
+Linke Maustaste   schlagen, ernten, stechen, schießen, bauen
+Rechte Maustaste   essen und trinken, was du in der Hand hast
+E   aufheben, benutzen, braten, am Schiff bauen
+Tab oder I   Rucksack und Handwerk
+1 bis 9, Mausrad   Schnellleiste
+Q   Gegenstand fallen lassen
+B   Hausbau. 1 bis 7 oder Mausrad wählt das Teil, R dreht, X reißt ab
+F1   Hilfe,   Esc   Pause
+
+1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
+2. Aus Gras wird Seil. Mit Stein, Seil und Bambus entsteht der Speer.
+3. Zwei Steine, Seil und Bambus ergeben die Spitzhacke. Damit gibt es Holz und Feuerstein.
+4. Drei Holz und ein Feuerstein ergeben ein Lagerfeuer. Krabben brauchen darauf 10 Sekunden.
+5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
+6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
+Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie."""
+
+func _menus() -> void:
+	pause = PanelContainer.new()
+	pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	pause.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	pause.grow_vertical = Control.GROW_DIRECTION_BOTH
 	pause.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size.x = 340
+	v.add_child(Style.label("Pause", 26, Style.GLOW))
+	v.add_child(Style.button("Weiter", func(): _show_pause(false), true))
+	v.add_child(Style.settings())
+	v.add_child(Style.button("Hilfe", func(): _show_pause(false); help.visible = true))
+	v.add_child(Style.button("Zum Hauptmenü", func(): main.leave()))
+	pause.add_child(v)
+	root.add_child(pause)
 	help = PanelContainer.new()
-	help.add_child(Style.label("""W A S D  laufen     Umschalt  rennen     Leertaste  springen
-Linke Maus  schießen, hacken, bauen     R  nachladen, Bauteil drehen
-1 bis 7 oder Mausrad  Waffe wechseln     F  Taschenlampe
-E  aufheben, Tor öffnen     X  Bauteil abreißen
-B oder Q  Baumodus, Mausrad wählt das Bauteil
-G  bereit (alle bereit: nächste Phase beginnt sofort)
-
-Mit der Spitzhacke Bäume und Steinhaufen abbauen.
-Auf beschädigte Wände geschlagen repariert sie, das kostet Material.
-Gefundene Wandteile stehen frei oder werden an einer Wand angebracht.
-Einen gefundenen Raketenturm im Baumodus aufstellen, er schießt von selbst.
-Rohstoffe teilen sich alle, Waffen und Munition hat jeder selbst.""", 16))
-	_place(help, Control.PRESET_CENTER, Vector2.ZERO)
+	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	help.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	help.grow_vertical = Control.GROW_DIRECTION_BOTH
+	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help.visible = false
+	help.add_child(Style.label(HELP, 16))
+	root.add_child(help)
 
-func _set_pause(v: bool) -> void:
+func _show_pause(v: bool) -> void:
 	pause.visible = v
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if v else Input.MOUSE_MODE_CAPTURED
+	_mouse()
 
 func _input(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode == KEY_ESCAPE:
-			_set_pause(not pause.visible)
-			get_viewport().set_input_as_handled()
-		elif e.keycode == KEY_F1:
+	if not e is InputEventKey or not e.pressed or e.echo:
+		return
+	match e.physical_keycode:
+		KEY_ESCAPE:
+			if help.visible:
+				help.visible = false
+			elif bag.visible:
+				open_bag(false)
+			else:
+				_show_pause(not pause.visible)
+		KEY_TAB, KEY_I:
+			if not pause.visible and _me() and _me().alive() and game.phase == Game.PLAY:
+				open_bag(not bag.visible)
+		KEY_E:
+			if not bag.visible:
+				return
+			open_bag(false)
+		KEY_F1:
 			help.visible = not help.visible
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and game and game.ready_to_play and not Net.args.has("bot"):
-		_set_pause(true)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not Net.args.has("bot"):
+		_show_pause(true)
 
-func _message(text: String, col: Color, secs := 5.0) -> void:
-	var l := _shadow(Style.label(text, 17, col))
+func say(text: String, c := Color.WHITE) -> void:
+	var l := Style.label(text, 17, c)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", 6)
 	log_box.add_child(l)
-	if log_box.get_child_count() > 7:
+	if log_box.get_child_count() > 6:
 		log_box.get_child(0).queue_free()
 	var t := l.create_tween()
-	t.tween_interval(secs)
-	t.tween_property(l, "modulate:a", 0.0, 0.8)
+	t.tween_interval(4.5)
+	t.tween_property(l, "modulate:a", 0.0, 1.0)
 	t.tween_callback(l.queue_free)
 
-func _stash() -> void:
-	var s := game.stash
-	res.text = "Lager:  Stein %d   Holz %d   Schrott %d" % [s.get("stone", 0), s.get("wood", 0), s.get("scrap", 0)]
-	var w: int = s.get("wall_a", 0) + s.get("wall_b", 0) + s.get("wall_c", 0) + s.get("wall_d", 0)
-	if w > 0:
-		res.text += "   Wandteile %d" % w
-	if s.get("rocket", 0) > 0:
-		res.text += "   Raketentürme %d" % s.rocket
+func _me() -> Player:
+	return game.players.get(game.me)
+
+# --- Laufende Anzeige ------------------------------------------------------------------
 
 func _process(_dt: float) -> void:
+	var p := _me()
 	over.queue_redraw()
-	var p: Player = game.players.get(game.me)
-	if not game.ready_to_play or p == null or p.cam == null:
-		big.text = "Welt wird geladen …"
+	if p == null or game.terrain == null:
+		top.text = "Verbinde mit dem Server …"
+		for c in [prompt, goal, bar_box, build_box, ship_box]:
+			c.visible = false
 		return
-	p.cam.fov = Cfg.fov
-	var ready_n := 0
-	for r in game.roster.values():
-		ready_n += int(r.ready)
-	var clock := "%d:%02d" % [int(ceilf(game.time_left)) / 60, int(ceilf(game.time_left)) % 60]
-	big.text = ""
-	match game.phase:
-		Game.LOBBY:
-			top.text = "Warteraum"
-			sub.text = "Wartet auf Mitspieler. G drücken, wenn du bereit bist (%d von %d)" % [ready_n, game.roster.size()]
-		Game.BUILD:
-			top.text = clock
-			sub.text = "bis zur ersten Welle"
-		Game.PAUSE:
-			top.text = clock
-			sub.text = "bis Welle %d von %d" % [game.wave + 1, game.waves]
-		Game.WAVE:
-			top.text = "Welle %d von %d" % [game.wave, game.waves]
-			sub.text = "Schützt den Generator. %d Gegner in Sicht" % game.aliens.size()
-		Game.WON:
-			top.text = "Gewonnen"
-			big.text = "Die Basis steht noch!"
-			sub.text = "Neue Runde in %s" % clock
-		Game.LOST:
-			top.text = "Verloren"
-			big.text = "Die Basis ist gefallen"
-			sub.text = "Neue Runde in %s" % clock
-	if ready_n > 0 and game.phase in [Game.BUILD, Game.PAUSE]:
-		sub.text += "   (sofort starten: %d von %d bereit)" % [ready_n, game.roster.size()]
-	core.value = game.core_hp
-	health.value = maxf(0, p.hp)
-	if not p.alive():
-		big.text = "Gefallen. Zurück in %d s" % ceili(-p.hp)
+	var playing := game.phase == Game.PLAY
+	if not p.alive() or not playing:
+		open_bag(false)
+	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
+	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
+	bars.hp.value = maxf(p.hp, 0)
+	bars.hunger.value = p.hunger
+	bars.thirst.value = p.thirst
+	bars.air.value = p.air
+	bars.air.get_parent().visible = p.air < 99.0
+	for k in ["hunger", "thirst", "air"]:
+		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
+	for i in hot.size():
+		hot[i].mark(i == p.sel and not p.building)
 	var names := []
 	for id in game.roster:
-		var r: Dictionary = game.roster[id]
-		var o: Player = game.players.get(id)
-		var state := "" if o == null or o.alive() else "  (gefallen)"
-		names.append("%s%s%s   %d" % ["✓ " if r.ready else "", r.name, state, r.kills])
+		if id != game.me:
+			names.append(game.roster[id].name)
 	team.text = "\n".join(names)
-	bar.get_parent().visible = p.building
-	if p.building:
-		gun.text = "Baumodus"
-		var t := p.piece_type()
-		for i in chips.size():
-			var ct: String = Catalog.BUILD_BAR[i]
-			var on := i == p.piece
-			chips[i].add_theme_stylebox_override("normal", Style.box(Style.ACCENT if on else Style.PANEL, 4, 7))
-			chips[i].add_theme_color_override("font_color", Color(0.1, 0.08, 0.04) if on else (Style.INK if p.affordable(ct) else Color(0.5, 0.5, 0.5)))
-		var d: Dictionary = Catalog.THINGS[t]
-		bar_info.text = "%s: %s, hält %d aus" % [d.name, Catalog.cost_text(d.cost), d.hp]
-		if d.has("found") and d.has("wall"):
-			bar_info.text += ", auf eine Wand gezielt wird es dort angebracht"
+	goal.visible = playing
+	goal.text = "Nächstes Ziel: " + next_goal() if playing else ""
+	bar_box.visible = playing
+	build_box.visible = p.building and p.alive() and playing
+	if build_box.visible:
+		for i in build_cells.size():
+			build_cells[i].mark(i == p.piece)
+		var d: Dictionary = Catalog.THINGS[Catalog.BUILD_BAR[p.piece]]
+		var why: String = p.spot.get("why", "")
+		build_info.text = "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count("wood"), "\n" + why if why != "" else "\nLinks: bauen, R: drehen, X: abreißen, B: fertig"]
+		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
+	_ship_info(p, playing)
+	prompt.text = _prompt(p) if playing and not bag.visible else ""
+	prompt.visible = true
+	if bag.visible:
+		cursor.global_position = root.get_global_mouse_position()
+	if game.phase == Game.WON:
+		big.text = "Entkommen!\nIhr habt die Insel an Tag %d verlassen.%s\nGleich strandet ihr auf einer neuen Insel." % [game.result.day, "\nBeute: %d Goldmünzen" % game.result.gold if game.result.gold > 0 else ""]
+	elif not p.alive():
+		big.text = "Du bist gestorben.\nZurück in %d s" % ceili(-p.hp)
 	else:
-		var w := p.weapon()
-		gun.text = Catalog.WEAPONS[w].name
-		if w != "pick":
-			gun.text += "\n%s / %d" % ["lädt nach" if p.reload_t > 0 else str(p.mag[w]), p.ammo[w]]
-	prompt.text = _prompt(p)
+		big.text = ""
+
+func next_goal() -> String:
+	var b := game.bag
+	var s := game.ship()
+	if s:
+		var st: int = s.data.stage
+		return "%s bauen" % Catalog.SHIP[st].name if st < Catalog.SHIP.size() else "alle an Bord und ablegen (E am Schiff)"
+	if b.count("spear") == 0 and b.count("pick") == 0:
+		if b.count("rope") == 0:
+			return "Seil aus 3 Gras (Gras schlagen, dann Tab)" if b.count("grass") < 3 else "Tab drücken und aus Gras ein Seil machen"
+		return "Speer aus Stein, Seil und Bambus"
+	if b.count("pick") == 0:
+		return "Spitzhacke aus 2 Steinen, Seil und Bambus"
+	var fire := false
+	for t in game.things.values():
+		fire = fire or t.type == "fire"
+	if not fire and b.count("campfire") == 0:
+		if b.count("flint") == 0:
+			return "Feuerstein: mit der Spitzhacke auf einen Steinhaufen schlagen"
+		return "Lagerfeuer aus 3 Holz und Feuerstein"
+	if not fire:
+		return "Lagerfeuer in die Hand nehmen und aufstellen"
+	if not game.has_plan():
+		var desk := b.count("desk") > 0
+		for t in game.things.values():
+			if t.type == "desk":
+				return "die Blaupause auf dem Tisch ausbreiten (E)"
+		return "den Tisch in die Hand nehmen und aufstellen" if desk else "Tisch aus 5 Holz und einem Seil für den Schiffsbau"
+	return "mit der Blaupause am Strand den Bauplatz abstecken"
+
+func _ship_info(p: Player, playing: bool) -> void:
+	var s := game.ship()
+	var near: bool = s != null and p.position.distance_to(s.position) < 14.0
+	if is_instance_valid(p.look) and p.look is Thing and p.look.type == "desk" and p.look.data == true:
+		near = true
+	ship_box.visible = playing and p.alive() and not bag.visible and (near or p.item() == "blueprint")
+	if not ship_box.visible:
+		return
+	var st: int = s.data.stage if s else 0
+	var lines := ["Einmaster"]
+	for i in Catalog.SHIP.size():
+		var e: Dictionary = Catalog.SHIP[i]
+		if i < st:
+			lines.append("✓ " + e.name)
+		else:
+			var have := {"": 0}
+			if s and i == st:
+				have.merge(s.data.have)
+			lines.append("%s: %s" % [e.name, Catalog.cost_text(e.cost, have if i == st and s else {})])
+	if s == null:
+		lines.append("\n" + ("Links klicken: Bauplatz abstecken" if p.spot.get("why", "") == "" and p.ghost_type == "ship" else ("Am Strand kannst du bauen" if game.has_plan() else "Erst einen Tisch aufstellen und\ndie Blaupause darauf ausbreiten")))
+	ship_text.text = "\n".join(lines)
 
 func _prompt(p: Player) -> String:
 	if not p.alive():
 		return ""
-	if p.building and p.spot.get("why", "") != "":
-		return p.spot.why
-	var t: Thing = p.look if is_instance_valid(p.look) else null
-	if t == null:
-		return ""
-	match t.def.kind:
-		"pickup":
-			var amount := " x%d" % t.def.amount if Catalog.RES.has(t.def.gives) and t.def.amount > 1 else ""
-			return "E  %s%s aufheben" % [t.def.name, amount]
-		"node":
-			return "%s: mit der Spitzhacke abbauen (%s)" % [t.def.name, Catalog.RES[t.def.gives]]
-		"build":
-			var s: String = t.def.name
-			if t.def.has("door"):
-				s = "E  Tor %s" % ("schließen" if t.open else "öffnen")
-			if t.hp < t.def.hp:
-				s += "   Spitzhacke repariert"
-			return s + "   X abreißen"
+	if p.ghost_type in ["fire", "desk"]:
+		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: %s aufstellen, R: drehen" % Catalog.THINGS[p.ghost_type].name
+	var it := p.item()
+	if is_instance_valid(p.look) and p.look is Thing:
+		var t: Thing = p.look
+		match t.def.kind:
+			"pickup": return "E  %s aufheben%s" % [t.def.name, " (%d)" % int(t.hp) if t.hp > 1.0 else ""]
+			"node":
+				if t.type == "palm":
+					return "Links klicken: Holz schlagen" if it == "pick" else "Palme: rütteln für eine Kokosnuss, Holz mit der Spitzhacke"
+				if t.type == "pile":
+					return "Links klicken: Steine und Feuerstein" if it == "pick" else "Steinhaufen: Spitzhacke nötig"
+				return "Links klicken: %s ernten" % ("Gras" if t.type == "tuft" else "Bambus")
+			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
+			"chest": return "E  Truhe öffnen" if t.data == null else "Die Truhe ist leer"
+			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
+			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
+			"ship":
+				return "E  Ablegen" if t.data.stage >= Catalog.SHIP.size() else "E  Material verbauen: %s" % Catalog.SHIP[t.data.stage].name
+			"fire":
+				for c in t.crabs:
+					if c[1] <= 0.0:
+						return "E  %s nehmen" % Catalog.ITEMS[Catalog.ITEMS[c[2]].cooks].name
+				if it != "" and Catalog.ITEMS[it].has("cooks") and t.crabs.size() < 4:
+					return "E  %s braten" % Catalog.ITEMS[it].name
+				if not t.crabs.is_empty():
+					return "Brät noch %d s" % ceili(t.crabs[0][1])
+				return "Rohe Krabbe oder Fisch in die Hand nehmen und E drücken"
+	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
+		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""

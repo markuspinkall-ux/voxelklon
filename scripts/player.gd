@@ -4,38 +4,45 @@ extends CharacterBody3D
 
 const EYE := 1.62
 const REACH := 3.4
+const FIGURES := ["pirate", "pirate_b"]
+## Plätze an Deck beim Ablegen, im Schiff gemessen
+const DECK := Vector3(0.5, 2.05, 2.4)
 
 var game: Game
 var peer := 1
 var local := false
+var skin := 0
 var hp := 100.0          # negativ: tot, Betrag = Sekunden bis zur Rückkehr
+var hunger := 100.0
+var thirst := 100.0
+var air := 100.0
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var net_pitch := 0.0
 var flags := 0
-var weapon_index := 0
+var sel := 0             # gewählter Platz der Schnellleiste
 var shape: CollisionShape3D
 
 # Eigene Figur
 var cam: Camera3D
 var hand: Node3D
-var lamp: SpotLight3D
-var guns := {}
-var owned := {"pick": true}
-var mag := {}
-var ammo := {}
+var held := ""           # Gegenstand, der gerade gezeigt wird
+var held_node: Node3D
+var hold := []
+var raise := 0.0
 var fire_t := 0.0
-var reload_t := 0.0
 var swing := 0.0
+var eating := 0.0
 var kick := 0.0
 var shake := 0.0
 var bob := 0.0
+var lift := 0.0          # gleicht Stufen für die Kamera aus
 var send_t := 0.0
 var pitch := 0.0
 var look: Node = null
 var building := false
 var piece := 0
-var yaw_step := 0.0
+var turn := 0.0
 var ghost: Node3D
 var ghost_type := ""
 var ghost_mat: StandardMaterial3D
@@ -44,22 +51,21 @@ var hurt := 0.0
 var hurt_dir := 0.0
 var hitmark := 0.0
 var frozen := false
-var spread_heat := 0.0
+var wet := false
+var bot_wish := Vector3.ZERO   # nur für automatische Tests
 
 # Mitspieler
 var model: Node3D
 var label: Label3D
-var skel: Skeleton3D
-var bones := {}
-var held := {}
-var phase_walk := 0.0
+var walk_mats: Array = []
+var stride := 0.0
 var speed := 0.0
 var last := Vector3.ZERO
 
 func _ready() -> void:
 	collision_layer = Catalog.L_PLAYER
 	collision_mask = Catalog.SOLID
-	floor_max_angle = deg_to_rad(50)
+	floor_max_angle = deg_to_rad(52)
 	floor_snap_length = 0.4
 	shape = CollisionShape3D.new()
 	var s := CapsuleShape3D.new()
@@ -82,57 +88,51 @@ func set_label(t: String) -> void:
 func alive() -> bool:
 	return hp > 0.0
 
-func weapon() -> String:
-	return Catalog.WEAPON_ORDER[weapon_index]
-
 # --- Mitspieler anzeigen ----------------------------------------------------------
 
+## Die Figuren haben kein Skelett. Der Shader schwingt die Beine unterhalb der Hüfte.
+const WALK := """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform float amount = 0.0;
+uniform float step_ = 0.0;
+void vertex() {
+	float leg = 1.0 - smoothstep(0.55, 0.95, VERTEX.y);
+	float s = sin(step_) * sign(VERTEX.x) * smoothstep(0.0, 0.08, abs(VERTEX.x));
+	VERTEX.z += s * leg * (0.95 - VERTEX.y) * 0.75 * amount;
+	VERTEX.y += max(cos(step_) * sign(VERTEX.x), 0.0) * leg * 0.12 * amount;
+}
+void fragment() {
+	ALBEDO = texture(tex, UV).rgb;
+	ROUGHNESS = 0.85;
+}
+"""
+
 func _setup_remote() -> void:
-	model = Catalog.scene("boxer")
-	model.rotation.y = PI
+	model = Catalog.scene(FIGURES[skin % FIGURES.size()])
 	add_child(model)
-	for k in model.find_children("*", "Skeleton3D", true, false):
-		skel = k
-	if skel:
-		for n in ["thigh.L", "thigh.R", "shin.L", "shin.R"]:
-			var i := _bone("DEF-" + n)
-			if i >= 0:
-				bones[n] = [i, skel.get_bone_pose_rotation(i), skel.get_bone_global_pose(i).basis.orthonormalized()]
-	for w in Catalog.WEAPON_ORDER:
-		var g := Catalog.scene(w)
-		add_child(g)
-		g.position = Vector3(0.12, 1.36, -0.5)
-		if w == "pick":
-			g.position = Vector3(0.12, 1.3, -0.42)
-			g.rotation_degrees.x = -20
-		held[w] = g
+	var sh := Shader.new()
+	sh.code = WALK
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var m := ShaderMaterial.new()
+			m.shader = sh
+			m.set_shader_parameter("tex", mi.mesh.surface_get_material(i).albedo_texture)
+			mi.set_surface_override_material(i, m)
+			walk_mats.append(m)
 	label = Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position.y = 2.15
+	label.position.y = 2.5
 	label.pixel_size = 0.004
 	label.font_size = 48
 	label.outline_size = 12
 	label.no_depth_test = true
 	add_child(label)
 
-func _bone(n: String) -> int:
-	# Godot ersetzt je nach Import Punkte in Knochennamen
-	for c in [n, n.replace(".", "_")]:
-		var i := skel.find_bone(c)
-		if i >= 0:
-			return i
-	return -1
-
-func _swing_bone(n: String, ang: float) -> void:
-	if not bones.has(n):
-		return
-	var b: Array = bones[n]
-	# Drehung um die Querachse der Figur, umgerechnet in den Knochen
-	var g: Basis = b[2]
-	var axis := (g.inverse() * Vector3.RIGHT).normalized()
-	skel.set_bone_pose_rotation(b[0], b[1] * Quaternion(axis, ang))
-
 func _show_remote(dt: float) -> void:
+	if game.phase == Game.SAIL and game.ship():
+		_ride()
+		return
 	position = position.lerp(net_pos, minf(1, dt * 12)) if position.distance_to(net_pos) < 5 else net_pos
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 14))
 	if model == null:
@@ -140,34 +140,14 @@ func _show_remote(dt: float) -> void:
 	var v := (position - last) / maxf(dt, 0.001)
 	last = position
 	speed = lerpf(speed, minf(Vector2(v.x, v.z).length(), 9), minf(1, dt * 8))
-	var fwd := signf((global_basis.inverse() * v).z + 0.3) * -1.0
-	phase_walk += dt * speed * 1.9
-	var amp := minf(speed * 0.16, 0.75)
-	if skel:
-		var s := sin(phase_walk) * fwd
-		_swing_bone("thigh.L", s * amp)
-		_swing_bone("thigh.R", -s * amp)
-		_swing_bone("shin.L", maxf(0, cos(phase_walk)) * amp * 1.3)
-		_swing_bone("shin.R", maxf(0, -cos(phase_walk)) * amp * 1.3)
-	for w in held:
-		held[w].visible = w == weapon() and alive()
-		if w != "pick":
-			held[w].rotation.x = net_pitch
-	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() else PI / 2, minf(1, dt * 6))
-	model.position.y = 0.0 if alive() else 0.2
+	stride += dt * speed * 1.9
+	for m in walk_mats:
+		m.set_shader_parameter("amount", minf(speed * 0.25, 1.0))
+		m.set_shader_parameter("step_", stride)
+	var swim := position.y < Terrain.WATER - 1.0
+	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
+	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)
 	label.modulate = Color.WHITE if alive() else Color(1, 0.4, 0.4)
-
-func show_fire(w: int, ends: PackedVector3Array) -> void:
-	var n: String = Catalog.WEAPON_ORDER[w]
-	if n == "pick":
-		game.fx.sound("swing", position)
-		return
-	var from := position + Vector3(0, 1.4, 0) - global_basis.z * 1.0
-	for e in ends:
-		if e.is_finite():
-			game.fx.tracer(from, e, Catalog.WEAPONS[n].get("trace", Color(1, 0.85, 0.5)))
-	game.fx.flash(from)
-	game.fx.sound(n, from)
 
 # --- Eigene Figur ------------------------------------------------------------------
 
@@ -176,65 +156,17 @@ func _setup_local() -> void:
 	cam.position.y = EYE
 	cam.fov = Cfg.fov
 	cam.near = 0.04
-	cam.far = 260
+	cam.far = 1600
 	add_child(cam)
 	cam.make_current()
 	hand = Node3D.new()
 	cam.add_child(hand)
-	for w in Catalog.WEAPON_ORDER:
-		var g := Catalog.scene(w)
-		hand.add_child(g)
-		guns[w] = g
-		for m in g.find_children("*", "MeshInstance3D", true, false):
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	guns["pick"].position = Vector3(0.42, -0.55, -0.75)
-	guns["pick"].rotation_degrees = Vector3(-18, 12, 8)
-	for w in Catalog.WEAPON_ORDER.slice(1):
-		guns[w].position = Catalog.WEAPONS[w].pos
-	lamp = SpotLight3D.new()
-	lamp.spot_range = 32
-	lamp.spot_angle = 30
-	lamp.light_energy = 5
-	lamp.light_color = Color(1, 0.96, 0.86)
-	lamp.position = Vector3(0.1, -0.1, 0)
-	lamp.visible = false
-	cam.add_child(lamp)
 	ghost_mat = StandardMaterial3D.new()
 	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	reset_gear()
 
-func reset_gear() -> void:
-	owned = {"pick": true}
-	for w in Catalog.WEAPON_ORDER.slice(1):
-		mag[w] = 0
-		ammo[w] = 0
-	weapon_index = 0
-	building = false
-
-func on_got(type: String) -> void:
-	var d: Dictionary = Catalog.THINGS[type]
-	var g: String = d.gives
-	Sfx.play("pickup", 0.05)
-	if Catalog.WEAPONS.has(g):
-		var w: Dictionary = Catalog.WEAPONS[g]
-		if owned.has(g):
-			ammo[g] += w.pack
-			game.message.emit("Munition für %s" % w.name, Color.WHITE)
-		else:
-			owned[g] = true
-			mag[g] = w.mag
-			ammo[g] += w.pack
-			select(Catalog.WEAPON_ORDER.find(g))
-			game.message.emit("%s gefunden" % w.name, Color(0.7, 1, 0.8))
-	elif g == "ammo":
-		for k in ammo:
-			ammo[k] += Catalog.WEAPONS[k].pack
-		game.message.emit("Munition für alle Waffen", Color.WHITE)
-	elif g == "heal":
-		game.message.emit("Verbandskasten benutzt", Color.WHITE)
-	else:
-		game.message.emit("+%d %s" % [d.amount, Catalog.RES[g]], Color(0.85, 0.9, 1))
+func item() -> String:
+	return game.bag.item_at(sel)
 
 func on_hurt(from: Vector3) -> void:
 	if not local:
@@ -246,17 +178,15 @@ func on_hurt(from: Vector3) -> void:
 	Sfx.play("hurt", 0.1)
 
 func select(i: int) -> void:
-	i = clampi(i, 0, Catalog.WEAPON_ORDER.size() - 1)
-	if owned.has(Catalog.WEAPON_ORDER[i]):
-		if i != weapon_index:
-			reload_t = 0.0
-			fire_t = 0.25
-		weapon_index = i
-		set_building(false)
+	sel = posmod(i, Inv.BAR)
+	set_building(false)
 
 func set_building(v: bool) -> void:
 	building = v
-	if not v and ghost:
+	turn = 0.0
+
+func _drop_ghost() -> void:
+	if ghost:
 		ghost.queue_free()
 		ghost = null
 		ghost_type = ""
@@ -273,93 +203,141 @@ func _unhandled_input(e: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_UP: _wheel(-1)
 			MOUSE_BUTTON_WHEEL_DOWN: _wheel(1)
 			MOUSE_BUTTON_LEFT:
-				if building:
+				if ghost_type != "":
 					_place()
 			MOUSE_BUTTON_RIGHT:
 				if building:
-					yaw_step += PI / 12 if not Input.is_key_pressed(KEY_SHIFT) else -PI / 12
+					turn += PI / 2
+				elif alive():
+					_eat()
 	elif e is InputEventKey and e.pressed and not e.echo:
-		match e.physical_keycode:
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7: select(e.physical_keycode - KEY_1)
-			KEY_B, KEY_Q: set_building(not building)
-			KEY_R:
-				if building:
-					yaw_step += PI / 12 if not Input.is_key_pressed(KEY_SHIFT) else -PI / 12
-				else:
-					_reload()
-			KEY_E:
-				if is_instance_valid(look) and look is Thing and alive():
-					game.srv_use.rpc_id(1, look.id)
+		var k: int = e.physical_keycode
+		if k >= KEY_1 and k <= KEY_9:
+			if building and k - KEY_1 < Catalog.BUILD_BAR.size():
+				piece = k - KEY_1
+			elif not building:
+				select(k - KEY_1)
+			return
+		match k:
+			KEY_B: set_building(not building)
+			KEY_R: turn += PI / 2
+			KEY_E: use()
 			KEY_X:
-				if is_instance_valid(look) and look is Thing and look.def.kind == "build" and alive():
+				if is_instance_valid(look) and look is Thing and look.def.kind in ["build", "fire", "desk"] and alive():
 					game.srv_demolish.rpc_id(1, look.id)
-			KEY_F: lamp.visible = not lamp.visible
-			KEY_G: game.srv_ready.rpc_id(1)
+			KEY_Q:
+				if item() != "" and alive():
+					game.srv_inv.rpc_id(1, "dropall" if e.ctrl_pressed else "drop", sel)
+
+func use() -> void:
+	if is_instance_valid(look) and look is Thing and alive():
+		game.srv_use.rpc_id(1, look.id, sel)
 
 func _wheel(d: int) -> void:
 	if building:
 		piece = posmod(piece + d, Catalog.BUILD_BAR.size())
 	else:
-		var n := Catalog.WEAPON_ORDER.size()
-		for k in n:
-			var i := posmod(weapon_index + d * (k + 1), n)
-			if owned.has(Catalog.WEAPON_ORDER[i]):
-				select(i)
-				return
+		select(sel + d)
+
+func _eat() -> void:
+	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
+		eating = 0.9
+		game.srv_eat.rpc_id(1, sel)
 
 func _key(k: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
 
+func _ride() -> void:
+	var s := game.ship()
+	var i := maxi(0, game.players.keys().find(peer))
+	position = s.global_transform * (DECK + Vector3(-1.0 * (i % 2), 0, -1.1 * (i / 2)))
+	velocity = Vector3.ZERO
+
 func _physics_process(dt: float) -> void:
-	shape.disabled = not alive()
+	shape.disabled = not alive() or game.phase == Game.SAIL
 	if not local:
-		if not game.visual or game.is_server:
-			# Für Treffer zählt auf dem Server die gemeldete Position
-			position = net_pos if not game.visual else position
+		if not game.visual:
+			position = net_pos
+		return
+	if game.phase != Game.PLAY:
+		if game.phase == Game.SAIL and game.ship():
+			_ride()
+		look = null
+		_drop_ghost()
 		return
 	var active := alive() and not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and game.ready_to_play
 	var wish := Vector3.ZERO
 	if active or bot_wish != Vector3.ZERO:
 		wish = Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W))
 		wish = global_basis * wish.normalized() + bot_wish
-	var sprint := Input.is_physical_key_pressed(KEY_SHIFT) and not building
-	var sp := 7.4 if sprint else 4.9
-	if position.y < Terrain.WATER - 0.4:
-		sp *= 0.55
-	var acc := 45.0 if is_on_floor() else 12.0
-	velocity.x = move_toward(velocity.x, wish.x * sp, acc * dt)
-	velocity.z = move_toward(velocity.z, wish.z * sp, acc * dt)
-	if is_on_floor():
-		if active and Input.is_physical_key_pressed(KEY_SPACE):
-			velocity.y = 5.4
-	else:
-		velocity.y -= 15.0 * dt
-	if alive() and game.ready_to_play:
-		move_and_slide()
-	if position.y < -30:
-		position = game.spawn_point(peer)
+	if game.ready_to_play and alive():
+		_move(dt, wish, active)
 	send_t -= dt
 	if send_t <= 0.0 and game.ready_to_play:
 		send_t = 0.05
-		game.srv_state.rpc_id(1, position, rotation.y, pitch, weapon_index, int(building))
+		game.srv_state.rpc_id(1, position, rotation.y, pitch, sel, 0)
 	_aim_at()
 	fire_t -= dt
-	if reload_t > 0.0:
-		reload_t -= dt
-		if reload_t <= 0.0:
-			var w := weapon()
-			var n: int = mini(Catalog.WEAPONS[w].mag - mag[w], ammo[w])
-			mag[w] += n
-			ammo[w] -= n
-	if active and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		if weapon() == "pick" or Catalog.WEAPONS[weapon()].has("auto") or not trigger_held:
+	if active and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if item() != "pistol" or not trigger_held:
 			attack()
 		trigger_held = true
 	else:
 		trigger_held = false
 
 var trigger_held := false
-var bot_wish := Vector3.ZERO   # nur für automatische Tests
+
+func _move(dt: float, wish: Vector3, active: bool) -> void:
+	var sprint := Input.is_physical_key_pressed(KEY_SHIFT) and active
+	var sp := 7.0 if sprint else 4.6
+	if hunger <= 0.0 or thirst <= 0.0:
+		sp = 3.4
+	var deep := Terrain.WATER - position.y
+	var swim := deep > 1.15
+	if deep > 0.45:
+		sp *= 0.6
+	if (deep > 0.1) != wet:
+		wet = not wet
+		if wet:
+			game.fx.sound("splash", position)
+	var acc := 45.0 if is_on_floor() else 14.0
+	velocity.x = move_toward(velocity.x, wish.x * sp, acc * dt)
+	velocity.z = move_toward(velocity.z, wish.z * sp, acc * dt)
+	var jump := active and Input.is_physical_key_pressed(KEY_SPACE)
+	if swim:
+		# Mit Strg taucht man ab. Unter Wasser schwimmt man dahin, wohin man schaut, Leertaste führt nach oben.
+		var ahead := -wish.dot(global_basis.z)
+		var dive := active and Input.is_physical_key_pressed(KEY_CTRL)
+		var up := (deep - 1.25) * 3.0   # treibt mit dem Kopf über Wasser
+		if jump:
+			up = 2.8 if deep > 1.4 else up + 1.2
+		elif dive:
+			up = -2.8
+		elif deep > 1.75 or (ahead > 0.1 and pitch < -0.6):
+			up = ahead * sin(pitch) * sp + (0.25 if ahead < 0.1 else 0.0)
+		velocity.y = lerpf(velocity.y, up, minf(1.0, dt * 5.0))
+	elif is_on_floor():
+		if jump:
+			velocity.y = 5.6
+	else:
+		velocity.y -= 15.0 * dt
+	# Kleine Stufen wie die Kante eines Hausbodens ohne Sprung nehmen
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if is_on_floor() and velocity.y <= 0.0 and flat.length() > 0.5:
+		var ahead := flat.normalized() * 0.12
+		if test_move(global_transform, ahead) and not test_move(global_transform, Vector3.UP * 0.45) \
+				and not test_move(global_transform.translated(Vector3.UP * 0.45), ahead * 2.0):
+			var before := position.y
+			position += Vector3.UP * 0.45 + ahead
+			move_and_collide(Vector3.DOWN * 0.45)
+			lift -= position.y - before
+	move_and_slide()
+	var out := Vector2(position.x, position.z)
+	if out.length() > Terrain.LIMIT:
+		out = out.limit_length(Terrain.LIMIT)
+		position = Vector3(out.x, position.y, out.y)
+	if position.y < -30.0:
+		position = game.spawn_point(peer)
 
 func _ray(length: float, mask: int) -> Dictionary:
 	var from := cam.global_position
@@ -367,177 +345,167 @@ func _ray(length: float, mask: int) -> Dictionary:
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
+func reach() -> float:
+	return Catalog.ITEMS[item()].get("reach", REACH) if item() != "" else REACH
+
 func _aim_at() -> void:
 	look = null
 	if alive():
-		var h := _ray(REACH + 0.6, Catalog.SOLID | Catalog.L_PICKUP | Catalog.L_ALIEN)
-		if not h.is_empty() and h.collider is Thing:
+		var h := _ray(reach(), Catalog.SOLID | Catalog.L_PICKUP | Catalog.L_CRAB)
+		if not h.is_empty() and (h.collider is Thing or h.collider is Crab or h.collider is Fish):
 			look = h.collider
-	if building:
-		_update_ghost()
+	_update_ghost()
 
 func attack() -> void:
-	if fire_t > 0.0 or reload_t > 0.0 or not alive():
+	if fire_t > 0.0 or not alive():
 		return
-	var n := weapon()
-	var w: Dictionary = Catalog.WEAPONS[n]
-	if n != "pick" and mag[n] <= 0:
-		fire_t = 0.3
-		Sfx.play("empty")
-		_reload()
+	var it := item()
+	if it == "pistol":
+		_shoot()
 		return
-	fire_t = w.rate
-	var ends := PackedVector3Array()
-	var hits := {}
-	if n == "pick":
-		swing = 1.0
-		Sfx.play("swing", 0.1)
-		var h := _ray(REACH, Catalog.SOLID | Catalog.L_ALIEN)
-		if not h.is_empty():
-			if h.collider is Thing:
-				game.srv_melee.rpc_id(1, h.collider.id)
-			elif h.collider is Alien:
-				hits[h.collider.id] = [h.collider.id, 1, false]
-	else:
-		mag[n] -= 1
-		kick = minf(kick + 1.0, 1.6)
-		pitch = minf(pitch + w.kick, 1.5)
-		Sfx.play(n, 0.05)
-		var from := cam.global_position
-		var muzzle: Vector3 = guns[n].to_global(w.muzzle)
-		spread_heat = minf(spread_heat + 0.25, 1.0)
-		for i in w.pellets:
-			var a := randf() * TAU
-			var r: float = sqrt(randf()) * w.spread * (1.0 + spread_heat)
-			var dir := (-cam.global_basis.z + cam.global_basis.x * cos(a) * r + cam.global_basis.y * sin(a) * r).normalized()
-			var to: Vector3 = from + dir * w.range
-			var q := PhysicsRayQueryParameters3D.create(from, to, Catalog.SOLID | Catalog.L_ALIEN)
-			var h := get_world_3d().direct_space_state.intersect_ray(q)
-			if not h.is_empty():
-				to = h.position
-				if h.collider is Alien:
-					var al: Alien = h.collider
-					var head: bool = to.y - al.global_position.y > al.def.height * 0.78
-					var e: Array = hits.get(al.id, [al.id, 0, false])
-					e[1] += 1
-					e[2] = e[2] or head
-					hits[al.id] = e
-					game.fx.puff(to, Color(0.35, 0.85, 0.4), 4)
-				elif i % 3 == 0:
-					game.fx.puff(to, Color(0.55, 0.5, 0.42), 4)
-			ends.append(to)
-			game.fx.tracer(muzzle, to, w.get("trace", Color(1, 0.85, 0.5)))
-		game.fx.flash(muzzle)
-	if not hits.is_empty():
-		hitmark = 1.0
-		Sfx.play("hit", 0.05)
-	if n != "pick" or not hits.is_empty():
-		game.srv_fire.rpc_id(1, weapon_index, cam.global_position, ends, hits.values())
+	fire_t = 0.55
+	swing = 1.0
+	Sfx.play("swing", 0.1)
+	if is_instance_valid(look):
+		if look is Crab or look is Fish:
+			hitmark = 1.0
+			game.srv_stab.rpc_id(1, look.id, sel)
+		elif look.def.kind == "node":
+			game.srv_hit.rpc_id(1, look.id, sel)
+		elif look.def.kind == "pickup":
+			use()
 
-func _reload() -> void:
-	var n := weapon()
-	if n == "pick" or reload_t > 0.0 or ammo[n] <= 0 or mag[n] >= Catalog.WEAPONS[n].mag:
+func _shoot() -> void:
+	fire_t = 0.6
+	if not game.loaded:
+		Sfx.play("empty")
+		game.message.emit("Leer. Es gab nur diese eine Kugel.", Color(1, 0.8, 0.5))
 		return
-	reload_t = Catalog.WEAPONS[n].reload
-	Sfx.play("reload")
+	game.loaded = false
+	kick = 1.6
+	pitch = minf(pitch + 0.05, 1.5)
+	var from := cam.global_position
+	var to := from - cam.global_basis.z * 80.0
+	var h := _ray(80.0, Catalog.SOLID | Catalog.L_CRAB)
+	var cid := 0
+	if not h.is_empty():
+		to = h.position
+		if h.collider is Crab or h.collider is Fish:
+			cid = h.collider.id
+			hitmark = 1.0
+	var muzzle := held_node.to_global(Vector3(0, 0.11, -0.24)) if held_node else from
+	game.fx.flash(muzzle)
+	game.fx.smoke(muzzle)
+	game.srv_shot.rpc_id(1, sel, from, to, cid)
 
 # --- Bauen ----------------------------------------------------------------------
 
-func piece_type() -> String:
-	return Catalog.BUILD_BAR[piece]
-
-func affordable(type: String) -> bool:
-	var c: Dictionary = Catalog.THINGS[type].cost
-	for k in c:
-		if game.stash.get(k, 0) < c[k]:
-			return false
-	return true
+## Was beim Klick gebaut wird: Bauteil, Lagerfeuer oder Schiff
+func plan() -> String:
+	if not alive() or not game.ready_to_play or game.phase != Game.PLAY:
+		return ""
+	if building:
+		return Catalog.BUILD_BAR[piece]
+	if Catalog.PLACE.has(item()):
+		return Catalog.PLACE[item()]
+	if item() == "blueprint" and game.ship() == null:
+		return "ship"
+	return ""
 
 func find_spot(type: String) -> Dictionary:
-	var d: Dictionary = Catalog.THINGS[type]
-	var size: Vector3 = d.size
-	var yaw := rotation.y + yaw_step
-	var h := _ray(7.0, Catalog.SOLID)
-	var p: Vector3
-	if h.is_empty():
-		p = cam.global_position - cam.global_basis.z * 5.0
-	else:
-		p = h.position
-		var t = h.collider
-		if t is Thing and d.has("wall") and t.is_wall():
-			var ts: Vector3 = t.def.size
-			var n: Vector3 = h.normal
-			if n.y > 0.7 and t.parent_id == 0:
-				# Obendrauf stapeln
-				return {"pos": t.position + Vector3.UP * ts.y, "yaw": t.rotation.y, "parent": t.id}
-			if absf(n.y) < 0.3 and d.has("found") and t.parent_id == 0:
-				# Gefundenes Wandteil an der Wand anbringen
-				var loc: Vector3 = t.global_transform.affine_inverse() * p
-				var s := 1.0 if (t.global_basis.inverse() * n).z > 0 else -1.0
-				var room := maxf(0.0, (ts.x - size.x) / 2)
-				var off := Vector3(clampf(loc.x, -room, room), 0, s * (ts.z + size.z + 0.04) / 2)
-				return {"pos": t.global_transform * off, "yaw": t.rotation.y + (0.0 if s > 0 else PI), "parent": t.id}
-		if t is Thing:
-			p = p + h.normal * (size.z / 2 + 0.05)
-	if d.has("wall"):
-		var snap := _snap_wall(p, yaw, size)
-		if not snap.is_empty():
-			p = snap[0]
-			yaw = snap[1]
-	# Unter das tiefere Ende setzen, damit am Hang keine Lücke bleibt
-	var ax := Vector3(cos(yaw), 0, -sin(yaw)) * size.x * 0.45
-	p.y = minf(game.terrain.height(p.x, p.z), minf(game.terrain.height(p.x + ax.x, p.z + ax.z), game.terrain.height(p.x - ax.x, p.z - ax.z)))
-	return {"pos": p, "yaw": yaw, "parent": 0}
-
-## Rastet an Wandenden ein: gerade weiter oder im Winkel der gewählten Drehung.
-func _snap_wall(p: Vector3, yaw: float, size: Vector3) -> Array:
-	var best := 1.3
-	var out := []
-	for t in game.things.values():
-		if t.def.kind != "build" or not t.is_wall() or t.parent_id != 0 or t.position.distance_to(p) > 6.0:
-			continue
-		var tx := Vector3(cos(t.rotation.y), 0, -sin(t.rotation.y))
-		for s in [-1.0, 1.0]:
-			var e: Vector3 = t.position + tx * s * t.def.size.x / 2
-			# Drehung relativ zur Nachbarwand auf 15 Grad runden
-			var y: float = t.rotation.y + snappedf(wrapf(yaw - t.rotation.y, -PI, PI), PI / 12)
-			var mx := Vector3(cos(y), 0, -sin(y)) * size.x / 2
-			for m in [mx, -mx]:
-				var c: Vector3 = e + m
-				var d := Vector2(c.x - p.x, c.z - p.z).length()
-				if d < best and Vector2(c.x - t.position.x, c.z - t.position.z).length() > size.x * 0.5:
-					best = d
-					out = [c, y]
-	return out
+	if type == "ship":
+		return game.ship_spot(position)
+	var from := cam.global_position
+	var dir := -cam.global_basis.z
+	var h := _ray(6.5, Catalog.SOLID)
+	var p: Vector3 = h.position if not h.is_empty() else from + dir * 4.5
+	if type in ["fire", "desk"]:
+		if h.is_empty() or h.normal.y < 0.6:
+			p = game.terrain.at(p.x, p.z)
+		return {"pos": p, "yaw": rotation.y + turn, "parent": 0}
+	if h.is_empty() and type == "h_floor":
+		p = game.terrain.at(p.x, p.z)
+	return Building.aim(game, type, from, dir, p, wrapf(rotation.y + turn, -PI, PI))
 
 func _update_ghost() -> void:
-	var type := piece_type()
+	var type := plan()
 	if type != ghost_type:
-		if ghost:
-			ghost.queue_free()
+		_drop_ghost()
+		if type == "":
+			return
 		ghost = Thing.make_model(type)
 		for m in ghost.find_children("*", "MeshInstance3D", true, false):
 			m.material_override = ghost_mat
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		game.add_child(ghost)
 		ghost_type = type
+	if type == "":
+		return
 	spot = find_spot(type)
 	spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position)
-	if spot.why == "" and not affordable(type):
-		spot.why = "Nicht genug Material."
+	if spot.why == "" and building and not game.bag.has_all(Catalog.THINGS[type].cost):
+		spot.why = "Dir fehlt Holz."
 	ghost.position = spot.pos
 	ghost.rotation.y = spot.yaw
-	ghost.visible = alive()
-	ghost_mat.albedo_color = Color(0.35, 1, 0.5, 0.45) if spot.why == "" else Color(1, 0.3, 0.25, 0.4)
+	ghost.visible = type != "ship" or spot.why == ""
+	ghost_mat.albedo_color = Color(0.45, 1, 0.6, 0.4) if spot.why == "" else Color(1, 0.35, 0.25, 0.35)
+	if type == "ship":
+		ghost_mat.albedo_color.a = 0.22
 
 func _place() -> void:
 	if spot.is_empty() or not alive():
 		return
 	if spot.why != "":
 		Sfx.play("deny")
-		game.message.emit(spot.why, Color(1, 0.75, 0.5))
+		game.message.emit(spot.why, Color(1, 0.8, 0.55))
 		return
-	game.srv_build.rpc_id(1, piece_type(), spot.pos, spot.yaw, spot.parent)
+	swing = 1.0
+	game.srv_place.rpc_id(1, ghost_type, spot.pos, spot.yaw, spot.parent, sel)
+
+# --- Gegenstand in der Hand ----------------------------------------------------------
+
+func _show_held(dt: float) -> void:
+	var want := item() if alive() and not building and game.phase == Game.PLAY else ""
+	if want != held:
+		held = want
+		raise = 1.0
+		if held_node:
+			held_node.queue_free()
+			held_node = null
+		if held != "":
+			var d: Dictionary = Catalog.ITEMS[held]
+			hold = d.get("hold", Catalog.HOLD)
+			held_node = Node3D.new()
+			var m := Catalog.item_model(held)
+			held_node.add_child(m)
+			held_node.scale = Vector3.ONE * hold[2]
+			for mi in m.find_children("*", "GeometryInstance3D", true, false):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hand.add_child(held_node)
+	raise = move_toward(raise, 0.0, dt * 5.0)
+	if held_node == null:
+		return
+	# Lage aus dem Bildausschnitt berechnen: So bleibt der Griff bei jedem Sichtfeld und Seitenverhältnis am Rand
+	var o: Vector3 = hold[0]
+	var size := get_viewport().get_visible_rect().size
+	var h := tan(deg_to_rad(cam.fov / 2.0)) * o.z
+	var w := minf(h * size.x / maxf(size.y, 1.0), h * 1.9)
+	var r: Vector3 = hold[1]
+	var s := sin(swing * PI)
+	var pos := Vector3(o.x * w, -o.y * h, -o.z)
+	if held == "spear":
+		pos += Vector3(-0.05, 0.03, -0.55) * s
+	elif held == "pick":
+		r.x -= s * 62.0
+		pos += Vector3(-0.04, 0.05, -0.08) * s
+	else:
+		pos += Vector3(-0.03, 0.02, -0.1) * s
+	if eating > 0.0:
+		var k := sin(clampf(eating / 0.9, 0.0, 1.0) * PI)
+		pos = pos.lerp(Vector3(0.02, -0.42 * h, -o.z), k)
+		pos.y += sin(eating * 28.0) * 0.012 * k
+	held_node.position = pos + Vector3(0, -raise * 0.35, 0)
+	held_node.rotation_degrees = r
 
 func _process(dt: float) -> void:
 	if not local:
@@ -546,22 +514,24 @@ func _process(dt: float) -> void:
 		return
 	var v := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor():
+		var before := int(bob / PI)
 		bob += dt * v * 1.6
+		if int(bob / PI) != before and v > 1.0:
+			Sfx.play("step", 0.15)
 	shake = maxf(0, shake - dt)
-	kick = lerpf(kick, 0, minf(1, dt * 14))
+	kick = lerpf(kick, 0, minf(1, dt * 10))
 	hurt = maxf(0, hurt - dt * 1.2)
 	hitmark = maxf(0, hitmark - dt * 6)
-	spread_heat = maxf(0, spread_heat - dt * 2.5)
-	swing = maxf(0, swing - dt * 2.6)
+	swing = maxf(0, swing - dt * 2.8)
+	eating = maxf(0, eating - dt)
+	lift = lerpf(lift, 0.0, minf(1.0, dt * 12.0))
 	var down := 0.0 if alive() else 1.0
+	cam.fov = Cfg.fov
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
-	cam.position.y = lerpf(cam.position.y, EYE - down * 1.3, minf(1, dt * 6))
-	hand.position = Vector3(cos(bob) * 0.006, -absf(sin(bob)) * 0.012, kick * 0.05)
-	hand.rotation.x = kick * 0.06
-	if reload_t > 0.0:
-		var k := sin(PI * clampf(reload_t / Catalog.WEAPONS[weapon()].reload, 0, 1))
-		hand.position.y -= k * 0.16
-		hand.rotation.x -= k * 0.5
-	for w in guns:
-		guns[w].visible = w == weapon() and not building and alive()
-	guns["pick"].rotation_degrees.x = -18 - sin(swing * PI) * 75
+	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3, minf(1, dt * 6)) + lift
+	_lift_was = lift
+	hand.position = Vector3(cos(bob) * 0.006, -absf(sin(bob)) * 0.01, kick * 0.05)
+	hand.rotation.x = kick * 0.12
+	_show_held(dt)
+
+var _lift_was := 0.0

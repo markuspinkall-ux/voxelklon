@@ -1,18 +1,17 @@
 class_name Style
 ## Gemeinsames Aussehen von Menü und Anzeige.
 
-## Farben aus dem Logo: dunkles Metall, türkises Fadenkreuz, grünes Leuchten
-const ACCENT := Color(0.38, 0.85, 0.92)
-const GLOW := Color(0.56, 0.88, 0.29)
-const INK := Color(0.93, 0.92, 0.88)
-const MUTED := Color(0.68, 0.69, 0.68)
-const PANEL := Color(0.055, 0.075, 0.088, 0.88)
+## Farben aus dem Logo: dunkles Holz, goldene Schrift, türkises Meer
+const ACCENT := Color(0.36, 0.78, 0.8)
+const GLOW := Color(0.96, 0.75, 0.32)
+const INK := Color(0.96, 0.92, 0.82)
+const MUTED := Color(0.76, 0.69, 0.58)
+const PANEL := Color(0.1, 0.066, 0.04, 0.9)
 
 static func box(c: Color, r := 6, pad := 10) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
 	s.set_corner_radius_all(r)
-	s.corner_detail = 1   # Abgeschrägte Ecken wie die Metallplatten im Logo
 	s.set_content_margin_all(pad)
 	return s
 
@@ -28,15 +27,15 @@ static func theme() -> Theme:
 	t.default_font_size = 17
 	t.set_color("font_color", "Label", INK)
 	t.set_stylebox("panel", "PanelContainer", box(PANEL, 8, 16))
-	for e in [["normal", Color(0.13, 0.165, 0.185)], ["hover", Color(0.16, 0.23, 0.26)], ["pressed", Color(0.12, 0.13, 0.15)], ["disabled", Color(0.12, 0.13, 0.14)]]:
-		t.set_stylebox(e[0], "Button", edged(e[1], ACCENT if e[0] == "hover" else Color(0.33, 0.39, 0.42)))
+	for e in [["normal", Color(0.23, 0.155, 0.09)], ["hover", Color(0.32, 0.22, 0.12)], ["pressed", Color(0.16, 0.11, 0.07)], ["disabled", Color(0.15, 0.12, 0.09)]]:
+		t.set_stylebox(e[0], "Button", edged(e[1], ACCENT if e[0] == "hover" else Color(0.5, 0.36, 0.2)))
 	var f := box(Color(0, 0, 0, 0))
 	f.draw_center = false
 	f.border_color = ACCENT
 	f.set_border_width_all(2)
 	t.set_stylebox("focus", "Button", f)
 	t.set_stylebox("focus", "LineEdit", f)
-	t.set_stylebox("normal", "LineEdit", box(Color(0.04, 0.05, 0.06)))
+	t.set_stylebox("normal", "LineEdit", box(Color(0.06, 0.04, 0.025)))
 	t.set_color("font_color", "Button", INK)
 	return t
 
@@ -51,13 +50,14 @@ static func button(text: String, f: Callable, primary := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size.y = 44
-	b.pressed.connect(f)
+	if f.is_valid():
+		b.pressed.connect(f)
 	if primary:
 		b.add_theme_stylebox_override("normal", box(GLOW, 9))
 		b.add_theme_stylebox_override("hover", box(GLOW.lightened(0.15), 9))
 		b.add_theme_stylebox_override("pressed", box(GLOW.darkened(0.15), 9))
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(c, Color(0.05, 0.1, 0.03))
+			b.add_theme_color_override(c, Color(0.15, 0.08, 0.02))
 	return b
 
 static func slider(from: float, to: float, step: float, value: float, f: Callable) -> HSlider:
@@ -77,7 +77,9 @@ static func settings() -> Control:
 	g.add_theme_constant_override("h_separation", 18)
 	g.add_child(label("Maus", 16, MUTED))
 	g.add_child(slider(0.2, 3.0, 0.05, Cfg.sensitivity, func(v): Cfg.sensitivity = v; Cfg.save()))
-	g.add_child(label("Lautstärke", 16, MUTED))
+	g.add_child(label("Musik", 16, MUTED))
+	g.add_child(slider(0, 1, 0.05, Cfg.music, func(v): Cfg.music = v; Cfg.apply(); Cfg.save()))
+	g.add_child(label("Geräusche und Meer", 16, MUTED))
 	g.add_child(slider(0, 1, 0.05, Cfg.volume, func(v): Cfg.volume = v; Cfg.apply(); Cfg.save()))
 	g.add_child(label("Sichtfeld", 16, MUTED))
 	g.add_child(slider(65, 100, 1, Cfg.fov, func(v): Cfg.fov = v; Cfg.save()))
