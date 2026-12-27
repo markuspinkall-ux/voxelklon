@@ -300,3 +300,62 @@ func v_tauchen() -> void:
 		g.fishes.erase(f.id)
 		f.position = p.cam.global_position + p.basis * Vector3(e[2], 0.3, -e[1])
 		f.rotation.y = p.rotation.y + 1.3
+
+func v_haengematte() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.9, 24.0)
+	clear(at, 7.0)
+	var o := Vector3(at.x, g.terrain.height(at.x, at.z) + 0.6, at.z)
+	g._spawn("h_floor", o, 0.0, 0, 1.0, null, 1)
+	g._spawn("h_wall", o + Vector3(1.5, 0.1, 0), PI / 2, 0, 1.0, null, 1)
+	g._spawn("h_wall", o + Vector3(-1.5, 0.1, 0), -PI / 2, 0, 1.0, null, 1)
+	var h := Building.hang(g, o, 0.0)
+	g._spawn("hammock", h.pos, h.yaw, 0, 1.0, h.data, 1)
+	p.select(7)
+	stand(o + Vector3(0.5, 0.1, 4.0), h.pos)
+
+func v_haengen() -> void:   # Vorschau beim Setzen
+	await v_haengematte()
+	for t in g.things.values():
+		if t.type == "hammock":
+			g.cl_gone(t.id, false)
+	hold("hammock")
+
+func v_truhe() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.3, 9.0)
+	clear(at, 5.0)
+	g._spawn("chest", at + Vector3(-0.8, 0, 0), 0.2)
+	g._spawn("chest", at + Vector3(0.8, 0, 0), -0.2, 0, 1.0, g.clock)
+	p.select(7)
+	stand(at + Vector3(0, 0, 2.4), at + Vector3(0, 0.4, 0))
+	await frames(60)
+
+func v_h_spyglass() -> void: _hand("spyglass")
+
+func _spy(at: Vector3, to: Vector3) -> void:
+	own_cam()
+	hold("spyglass")
+	stand(at, to)
+	p.scope_wish = true
+	p.frozen = true
+	p.set_physics_process(false)
+
+func v_wal() -> void:   # vom Strand durchs Fernglas
+	hud(true)
+	g.clock = 240.0 + 27.0
+	var w := Sealife.whale(g.clock + 2.2)
+	var a := Vector2(w.x, w.z).angle()
+	var d := Vector2.from_angle(a) * (g.terrain.shore(a) - 2.0)
+	_spy(g.terrain.at(d.x, d.y), w + Vector3.UP * 2.0)
+	await frames(60)
+	print("Wal ", Sealife.whale(g.clock), " Kamera ", p.cam.global_position, " Blick ", -p.cam.global_basis.z)
+
+func v_delfine() -> void:
+	var t := 298.95   # Delfin 1 ist mitten im Sprung
+	g.clock = t - 1.77
+	var w := Sealife.dolphin(1, t)
+	free_cam(Vector3(w.x * 0.92, 1.3, w.z * 0.92), w + Vector3.UP * 0.2)
+	await frames(60)

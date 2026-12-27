@@ -1,5 +1,6 @@
 // Prüft server.js mit einem nachgestellten GitHub: Erstinstallation, Spiel läuft, Update wartet auf Spieler,
 // Update wird eingespielt, falsche Prüfsumme wird abgelehnt. Aufruf nach tools/paket.sh: node tests/server_update.mjs
+// Mit ALT=<Ordner> beginnt der Test mit einem älteren Serverprogramm aus diesem Ordner.
 import http from 'http'; import fs from 'fs'; import os from 'os'; import path from 'path'; import { spawn } from 'child_process';
 const root = path.resolve(import.meta.dirname, '..'), paket = path.join(root, 'build/paket');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'destroy-all-')), PORT = 25100 + Math.floor(Math.random() * 500), GH = PORT + 1000;
@@ -11,7 +12,7 @@ http.createServer((q, r) => {
   if (t === 'v0.1.2' && n === 'SHA256SUMS') return r.end('0'.repeat(64) + '  destroy-all-linux.tar.gz\n');
   fs.createReadStream(path.join(paket, n)).pipe(r);
 }).listen(GH);
-for (const f of ['server.js', 'index.html', 'start.sh', 'install.sh']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
+for (const f of ['server.js', 'index.html', 'start.sh', 'install.sh']) fs.copyFileSync(path.join(process.env.ALT || root, f), path.join(dir, f));
 fs.appendFileSync(path.join(dir, 'server.js'), '\n// alt\n');   // damit sich das Serverprogramm selbst erneuert
 let out = '', stop = false, child;
 const run = () => { child = spawn('node', ['server.js'], { cwd: dir, env: { ...process.env, PORT, DESTROY_ALL_API: `http://127.0.0.1:${GH}`, DESTROY_ALL_PRUEFEN: '2' } }); for (const s of [child.stdout, child.stderr]) s.on('data', d => out += d); child.on('close', () => { if (!stop) setTimeout(run, 300); }); };

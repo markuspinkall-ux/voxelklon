@@ -1,35 +1,76 @@
-Modelle von Sketchfab, für das Spiel bearbeitet (vereinfacht, zugeschnitten, neu ausgerichtet):
+Modelle von Sketchfab, alle CC BY 4.0, für das Spiel bearbeitet (vereinfacht, zerlegt, zugeschnitten, umgefärbt, neu ausgerichtet):
 
-„Stone“ von Xephira, CC BY 4.0
-sketchfab.com/3d-models/stone-2e966dce9db34fecad1290452bdab165
-„Dirty stones pile“ von matousekfoto, CC BY 4.0
-sketchfab.com/3d-models/dirty-stones-pile-893e64e62f414b439672a8770dd2869d
-„Wood walls“ von DJMaesen, CC BY 4.0
-sketchfab.com/3d-models/wood-walls-597732332ee54076898345de1d82530d
-„Tree Animate“ von RandyGF, CC BY 4.0
-sketchfab.com/3d-models/tree-animate-f0f9eb5e6c104bbb8e1f41c97019e6f2
-„Monster Human“ von LK Studio, CC BY 4.0
-sketchfab.com/3d-models/monster-human-dcf6329cb23f45f2a4cee0ecce734a13
-„Boxer 3D - Human Riged Model“ von jerlymans, CC BY-SA 4.0. Die bearbeitete Fassung steht unter derselben Lizenz.
-sketchfab.com/3d-models/boxer-3d-human-riged-model-51edfec934004084b0ec3ec13e0b87bc
-„Church-Ruins-X-'St.AnnA'“ von -X-ScornGames, CC BY 4.0
-sketchfab.com/3d-models/church-ruins-x-stanna-322377c0c5c14e3396a7cac184fe810a
-„Kiltenanlea Church (CL054-010001-)“ von Archaeological Survey of Ireland, CC BY 4.0
-sketchfab.com/3d-models/kiltenanlea-church-cl054-010001-954f74de69754f2abb11e3b142348527
-„Industrual Style Weapon“ von Lucy Baranova, CC BY 4.0
-sketchfab.com/3d-models/industrual-style-weapon-93212efa63bc49129ea673924015d3f4
-„Cyborg Weapon“ von Enalrem, CC BY 4.0
-sketchfab.com/3d-models/cyborg-weapon-8bf111f38ff34ad38068739819fdaf0d
-„Scifi Weapon NO.2“ von No.cccccc, CC BY 4.0
-sketchfab.com/3d-models/scifi-weapon-no2-c44822dbdbc84a0197b37107940bd4cf
-„WEAPONS: MISSILE TURRET“ von Nayo Skumfuk, CC BY 4.0
-sketchfab.com/3d-models/weapons-missile-turret-c5504e5ca6d742008eda50e9bfd942f4
-„Generic passenger car pack“ von Comrade1280, CC BY 4.0
-sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
-„Realistics grass 06“ von Digital screen official, CC BY 4.0
-sketchfab.com/3d-models/realistics-grass-06-b5956b7d4d1f4ff6ae1dd1320dab0d12
+„Bambu kuning“ von 49ly
+sketchfab.com/3d-models/bambu-kuning-ddbef665e1a54f68a32d60da7a00f2df
+„Blue crab“ von C.J..Goldman
+sketchfab.com/3d-models/blue-crab-6cf206cdd27c4b42a0fc439ffb2e7505
+„Blue Whale - Textured“ von Bohdan Lvov
+sketchfab.com/3d-models/blue-whale-textured-d24d19021c724c3a9134eebcb76b0e0f
+„Brain Coral“ von The Watt Institution
+sketchfab.com/3d-models/brain-coral-ec4b103c02c541998246dc30d4e45139
+„Camp fire“ von Joe (jhepic)
+sketchfab.com/3d-models/camp-fire-abff5851ea734cbfa2d9a025425ae5b9
+„Chinese Pirate“ von WardDermaut (nach einem Konzept von Cesar Vergara)
+sketchfab.com/3d-models/chinese-pirate-c6182ad6a6ef48ba985a88d87912ab6a
+„coconut“ von viettextures
+sketchfab.com/3d-models/coconut-b68fd365187f45cf843e316d2ea23260
+„Common Dolphin“ von CGreature
+sketchfab.com/3d-models/common-dolphin-26f38bee544346918d432cc54fe9678d
+„Coral Piece“ von Sharon Kunne
+sketchfab.com/3d-models/coral-piece-bd879158d2c9496fa40eb9a8fd8e75f8
+„Coral Verzuring Gezond“ von carolienvanbedaf
+sketchfab.com/3d-models/coral-verzuring-gezond-584a31a7fbdd4e7a953e168d77de749b
+„Corals“ von carolienvanbedaf
+sketchfab.com/3d-models/corals-6c3435542cc84a8bb3af366e3ba25b69
+„coral“ von JonathanFreire
+sketchfab.com/3d-models/coral-3f051742aa3b466fa3b8df9bb990d170
+„Fish“ von Yimit
+sketchfab.com/3d-models/fish-c4328d6c1ae445198abc1a3d4c1e2570
+„Grass“ von Asia Matusik
+sketchfab.com/3d-models/grass-6367d6fa23ca4db3baffd69eecbbfda5
+„Great White Shark“ von charliegodofsharks
+sketchfab.com/3d-models/great-white-shark-bf81b64f0121443da38112f706b7356f
+„Hammock“ von ANCook
+sketchfab.com/3d-models/hammock-c4d681ef6de14cc698a1bd17da70775d
+„Medieval Study Setup“ von arnart204
+sketchfab.com/3d-models/medieval-study-setup-7b487a82c34841e288e397bbe4377790
+„Old Pirate Pitcher“ von artikora
+sketchfab.com/3d-models/old-pirate-pitcher-0602f8824e70413387800a9350627c15
+„Ornate Medieval Treasure Chest“ von mana5677
+sketchfab.com/3d-models/ornate-medieval-treasure-chest-f751b2d9d1bc48e4a389eb01c9ac7ec4
+„Palmeira Palha LP“ von A Z U B A
+sketchfab.com/3d-models/palmeira-palha-lp-5462aab4e4c24a628d2cb8a8c6f03fcd
+„Pickaxe - Stone Age/Primal“ von Faust_D_Readfull
+sketchfab.com/3d-models/pickaxe-stone-ageprimal-9c1a373d8c1b4c249fb37ccba2a90a88
+„Pirate Gold Coins - Hand-Painted“ von Efthalía Estasmalteadas
+sketchfab.com/3d-models/pirate-gold-coins-hand-painted-60c38b94e08342aca0e419a43f2676c8
+„pirate gold pile“ von packy films
+sketchfab.com/3d-models/pirate-gold-pile-3d407603ff6645d180c0607d5fdaf71c
+„Pirate gun (optimized for games)“ von Rached.Abdelkhalek
+sketchfab.com/3d-models/pirate-gun-optimized-for-games-2a5d6d3a1344473a9dbfe5462f0cc205
+„Pirate Ship Assets“ von Liaval
+sketchfab.com/3d-models/pirate-ship-assets-8942520c4ea94574bb1eb024f4b9ebbf
+„Pirate ship“ von MatthewBlake
+sketchfab.com/3d-models/pirate-ship-58dc459da0f6454abcc2b9a13eb00954
+„Pirate Skull“ von PeterEriksson
+sketchfab.com/3d-models/pirate-skull-ed0e7a1aa2f048d8b14bba98f64a0a58
+„Pirate Spyglass“ von TheNerdForum
+sketchfab.com/3d-models/pirate-spyglass-abe9d8f4eedb4f85b0a80d3405556af9
+„Pirate“ von skartemka
+sketchfab.com/3d-models/pirate-b622dfc0f0614080b5ea6a6ba0981db6
+„Rustic Shelter House 3d model free“ von iGauravRajput
+sketchfab.com/3d-models/rustic-shelter-house-3d-model-free-ff1d401f0418456cbbbfd3a2dcf5ea36
+„Spined Sea Coral“ von RubaQewar
+sketchfab.com/3d-models/spined-sea-coral-2019f2f957174d27b8f7bc0ec7b47f13
+„Stone Pile01“ von plasmaernst
+sketchfab.com/3d-models/stone-pile01-2aaf12b5892e4f81afd3e1dd4c5c197b
+„Tuna Fish“ von GoldenZtuff
+sketchfab.com/3d-models/tuna-fish-c5fad940863f47f784d792ca95e16b42
 
-Lizenztexte: creativecommons.org/licenses/by/4.0 und creativecommons.org/licenses/by-sa/4.0
+Lizenztext: creativecommons.org/licenses/by/4.0
+
+Speer, Blaupause, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
+Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
+Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Geräusche: im Spiel berechnet.
 
 Erstellt mit der Godot Engine (MIT-Lizenz), godotengine.org/license
-Logo „Destroy All“: von Markus gestellt.

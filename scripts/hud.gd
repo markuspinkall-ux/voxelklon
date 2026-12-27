@@ -85,6 +85,12 @@ class Overlay extends Control:
 		if p == null or p.cam == null or hud.game.phase != Game.PLAY:
 			return
 		var c := size / 2
+		if p.scope > 0.55:   # Blick durchs Fernglas: runder Ausschnitt, aussen schwarz
+			var r := size.y * 0.46
+			var w := size.length()
+			draw_arc(c, r + w / 2.0, 0, TAU, 96, Color(0.02, 0.015, 0.01, clampf((p.scope - 0.55) * 4.0, 0, 1)), w)
+			draw_arc(c, r, 0, TAU, 96, Color(0.55, 0.38, 0.16, p.scope), 5.0, true)
+			return
 		if p.alive() and not hud.bag.visible:
 			draw_circle(c, 4, Color(0, 0, 0, 0.45))
 			draw_circle(c, 2.4, Color(1, 1, 1, 0.95))
@@ -284,7 +290,7 @@ func _bag() -> void:
 		for row in r.grid:
 			for v in row:
 				if v != "":
-					need[v] = need.get(v, 0) + 1
+					need[v] = need.get(v, 0) + r.get("each", 1)
 		var b := Style.button("%s\n%s" % [Catalog.ITEMS[r.out].name, Catalog.cost_text(need)], func(): game.srv_inv.rpc_id(1, "fill", i))
 		b.icon = icon(r.out)
 		b.expand_icon = true
@@ -390,7 +396,7 @@ const HELP := """Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaste
 W A S D, Umschalt, Leertaste   laufen, rennen, springen, im Wasser auftauchen
 Strg   abtauchen. Unter Wasser schwimmst du dahin, wohin du schaust
 Linke Maustaste   schlagen, ernten, stechen, schießen, bauen
-Rechte Maustaste   essen und trinken, was du in der Hand hast
+Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas schauen
 E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
@@ -404,7 +410,9 @@ F1   Hilfe,   Esc   Pause
 4. Drei Holz und ein Feuerstein ergeben ein Lagerfeuer. Krabben brauchen darauf 10 Sekunden.
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
-Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie."""
+Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
+Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf.
+In den Schatztruhen steckt Gold, Baumaterial und manchmal ein Fernglas."""
 
 func _menus() -> void:
 	pause = PanelContainer.new()
@@ -585,7 +593,9 @@ func _ship_info(p: Player, playing: bool) -> void:
 func _prompt(p: Player) -> String:
 	if not p.alive():
 		return ""
-	if p.ghost_type in ["fire", "desk"]:
+	if p.ghost_type == "hammock":
+		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Hängematte spannen"
+	if p.ghost_type in Game.PLACED:
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: %s aufstellen, R: drehen" % Catalog.THINGS[p.ghost_type].name
 	var it := p.item()
 	if is_instance_valid(p.look) and p.look is Thing:
@@ -601,6 +611,7 @@ func _prompt(p: Player) -> String:
 			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Die Truhe ist leer"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
+			"hammock": return "E  schlafen, danach wachst du immer hier auf"
 			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
 			"ship":
 				return "E  Ablegen" if t.data.stage >= Catalog.SHIP.size() else "E  Material verbauen: %s" % Catalog.SHIP[t.data.stage].name
@@ -613,6 +624,8 @@ func _prompt(p: Player) -> String:
 				if not t.crabs.is_empty():
 					return "Brät noch %d s" % ceili(t.crabs[0][1])
 				return "Rohe Krabbe oder Fisch in die Hand nehmen und E drücken"
+	if it == "spyglass" and p.scope == 0.0:
+		return "Rechte Maustaste halten: durchs Fernglas schauen"
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
 		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""

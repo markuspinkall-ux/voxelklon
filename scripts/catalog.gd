@@ -18,7 +18,7 @@ const DAY := 1200.0   # Sekunden für Tag und Nacht
 
 ## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
 ## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
-const PLACE := {"campfire": "fire", "desk": "desk"}   # Gegenstand in der Hand → Ding auf der Insel
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock"}   # Gegenstand in der Hand → Ding auf der Insel
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
 const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
@@ -41,18 +41,21 @@ const ITEMS := {
 	"coconut": {"name": "Kokosnuss", "max": 16, "model": "coconut", "food": [8.0, 30.0]},
 	"campfire": {"name": "Lagerfeuer", "max": 8, "model": "campfire", "zoom": 0.4},
 	"desk": {"name": "Tisch", "max": 4, "model": "desk", "zoom": 0.35},
+	"hammock": {"name": "Hängematte", "max": 4, "model": "hammock", "zoom": 0.25},
+	"spyglass": {"name": "Fernglas", "max": 1, "model": "spyglass", "hold": [Vector3(0.5, 1.0, 0.45), Vector3(12, 14, 0), 0.9]},
 	"pitcher": {"name": "Krug (leer)", "max": 1, "model": "pitcher"},
 	"pitcher_full": {"name": "Krug mit Wasser", "max": 1, "model": "pitcher", "food": [0.0, 60.0], "leaves": "pitcher"},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
 }
 
-## "any": Reihenfolge egal. Sonst zählt das Muster, auch gespiegelt und verschoben.
+## "any": Reihenfolge egal. Sonst zählt das Muster, auch gespiegelt und verschoben. "each": so viel liegt auf jedem Feld.
 const RECIPES := [
 	{"out": "rope", "n": 1, "any": true, "grid": [["grass", "grass", "grass"]]},
 	{"out": "spear", "n": 1, "grid": [["", "", "stone"], ["", "rope", ""], ["bamboo", "", ""]]},
 	{"out": "pick", "n": 1, "grid": [["stone", "rope", "stone"], ["", "bamboo", ""]]},
 	{"out": "campfire", "n": 1, "any": true, "grid": [["", "flint", ""], ["wood", "wood", "wood"]]},
 	{"out": "desk", "n": 1, "grid": [["wood", "wood", "wood"], ["wood", "rope", "wood"]]},
+	{"out": "hammock", "n": 1, "each": 5, "grid": [["grass", "", "grass"]]},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -77,10 +80,11 @@ const THINGS := {
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
 	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
 	"skull": {"kind": "deco", "name": "Totenkopf", "model": "skull", "col": []},
-	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "flotsam#chest", "col": [[Vector3(0, 0.27, 0), Vector3(0.55, 0.55, 0.85)]]},
+	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
 	"hoard": {"kind": "deco", "name": "Goldhaufen", "model": "gold", "col": []},
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
+	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
 	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 1.5, 0), Vector3(2.6, 3.0, 9.6)]]},
 	# Hausbau. "slot": was sich einen Platz teilt, "mid": Höhe der Mitte zum Anvisieren
 	"h_floor": {"kind": "build", "slot": "floor", "name": "Boden", "model": "house#h_floor", "mid": 0.0, "cost": {"wood": 4}, "col": [[Vector3(0, 0, 0), Vector3(3, 0.2, 3)]]},
@@ -92,6 +96,16 @@ const THINGS := {
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
 const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs"]
+
+## Inhalt der Schatztruhen: Gold ist immer dabei, dazu ein Bündel Baumaterial und selten das Fernglas
+const LOOT := [["wood", 8, 16], ["rope", 3, 6], ["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const SPYGLASS_CHANCE := 0.25
+const CHESTS := 3
+
+## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen
+const HANG_MIN := 2.0
+const HANG_MAX := 4.5
+const HANG_H := 0.65   # tiefster Punkt über dem Boden
 
 const CRAB_HP := 40.0
 

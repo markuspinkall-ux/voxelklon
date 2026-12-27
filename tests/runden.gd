@@ -209,7 +209,8 @@ func _ready() -> void:
 			var q: Vector2 = Vector2.from_angle(k * TAU / 24) * r
 			var y := g.terrain.height(q.x, q.y) + 0.45
 			put(Vector3(q.x + 2.5, y, q.y))
-			if base == Vector3.INF and g.check_place("h_floor", Vector3(q.x, y, q.y), 0.0, 0, p.position) == "":
+			if base == Vector3.INF and g.check_place("h_floor", Vector3(q.x, y, q.y), 0.0, 0, p.position) == "" \
+					and g.terrain.height(q.x, q.y + 3.0) < y + 0.2 and g.check_place("h_floor", Vector3(q.x, g.terrain.height(q.x, q.y + 3.0) + 0.3, q.y + 3.0), 0.0, 0, p.position) == "":
 				base = Vector3(q.x, y, q.y)
 	check(base != Vector3.INF, "Bauplatz für das Haus gefunden")
 	put(base + Vector3(2.5, 0.3, 0))
@@ -229,10 +230,43 @@ func _ready() -> void:
 	var parts := all(func(o): return o.def.kind == "build")
 	check(parts.size() == 10, "Haus aus %d Teilen gebaut" % parts.size())
 	check(parts.all(func(o): return o.crew == 1), "Gebautes gehört dem Bündnis")
+	# Hängematte zwischen den Wänden bei x = 1,5 und -1,5
+	while inv().count("grass") < 10 and harvest("tuft", "grass", 10, ""):
+		pass
+	var had := inv().count("grass")
+	check(craft("hammock"), "Hängematte gemacht")
+	check(had - inv().count("grass") == 10, "kostet genau 10 Gras")
+	put(base + Vector3(0, 0.3, 2.2))
+	check(g.check_place("hammock", base + Vector3(0, 0.8, -0.3), 0.0, 0, p.position).contains("Wände"), "Hinweis, wo keine Wände gegenüberstehen")
+	g.srv_place("hammock", base + Vector3(0.3, 0.6, 3.2), 0.0, 0, hold("hammock"))
+	var nets := all(func(o): return o.type == "hammock")
+	check(nets.size() == 1 and nets[0].position.distance_to(base + Vector3(0, 0.75, 3)) < 0.1, "Hängematte hängt zwischen den Wänden")
+	g.srv_use(nets[0].id, 8)
+	put(base + Vector3(20, 3, 0))
+	g.hurt_player(1, 500.0, Vector3.ZERO)
+	await wait(8.5)
+	check(p.position.distance_to(nets[0].position) < 2.0, "wacht nach dem Tod an der Hängematte auf")
+	var side := all(func(o): return o.type == "h_wall" and o.id in nets[0].data.walls)
+	g.srv_demolish(side[0].id)
+	check(all(func(o): return o.type == "hammock").is_empty() and all(func(o): return o.type == "p_hammock").size() == 1, "ohne Wand fällt sie herunter")
+	g.hurt_player(1, 500.0, Vector3.ZERO)
+	await wait(8.5)
+	check(p.position.distance_to(g.camp) < 4.0, "ohne Hängematte wacht man wieder am Strand auf")
+	# Schatztruhen
+	var chests := all(func(o): return o.type == "chest")
+	check(chests.size() == Catalog.CHESTS, "%d Schatztruhen auf der Insel" % chests.size())
+	var money := inv().count("gold")
+	put(chests[0].position + Vector3(1.2, 0.2, 0))
+	g.srv_use(chests[0].id, 8)
+	check(inv().count("gold") > money and chests[0].data != null, "Truhe gibt Gold")
+	money = inv().count("gold")
+	g.srv_use(chests[0].id, 8)
+	check(inv().count("gold") == money, "aber nur einmal")
+	put(base + Vector3(2.5, 0.3, 0))
 	var door: Thing = all(func(o): return o.type == "h_doorway")[0]
 	g.srv_use(door.id, 8)
 	check(door.data == true, "Tür geht auf")
-	var floors := parts.filter(func(o): return o.type == "h_floor" and o.parent_id == 0)
+	var floors := all(func(o): return o.type == "h_floor" and o.parent_id == 0)
 	var wood := inv().count("wood")
 	g.srv_demolish(floors[0].id)
 	await wait(0.1)

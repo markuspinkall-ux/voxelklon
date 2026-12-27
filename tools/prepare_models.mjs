@@ -295,7 +295,6 @@ if (want('flotsam')) { // Einzelteile aus der Sammlung „Pirate Ship Assets“,
   const d = await io.read(`${src}/pirate_ship_assets.glb`), all = meshNodes(d).flatMap(n => prims(n));
   const cut = (name, f, scale) => ({ name, merge: true, scale, prims: all.map(p => ({ ...p, keep: w => w.every(v => f(v[0], v[2])) })) });
   await writeStatic(d, 'flotsam', [
-    cut('chest', (x, z) => x < -0.38 && z > -3.9 && z < -3.2, longest(0.85)),
     cut('crate', (x, z) => x < -0.33 && z > -1.41 && z < -0.54, longest(1.0)),
     cut('barrel', (x, z) => x > -1.05 && x < -0.2 && z > 1.4 && z < 2.35, height(0.95)),
     cut('rope', (x, z) => x > 0 && z > 1.2 && z < 2.6 && !(x > 0.9 && z > 2.45), longest(0.34)),
@@ -397,16 +396,17 @@ if (want('desk')) { // nur der Tisch mit Kerze und Büchern, ohne Stuhl, Kettenh
   await save(d, 'desk');
 }
 // Tiere im Wasser: Skelette fallen weg, das Schwimmen macht ein Shader. Kopf nach -Z, Ursprung in der Mitte
-for (const [file, name, turn, len, goal] of [['great_white_shark', 'shark', rotY(Math.PI), 4.2, 3700], ['fish', 'fish', rotY(Math.PI / 2), 0.55, 1200], ['tuna_fish', 'tuna', rotY(Math.PI), 1.3, 3000]]) {
+for (const [file, name, turn, len, goal] of [['great_white_shark', 'shark', rotY(Math.PI), 4.2, 3700], ['fish', 'fish', rotY(Math.PI / 2), 0.55, 1200], ['tuna_fish', 'tuna', rotY(Math.PI), 1.3, 3000],
+  ['blue_whale', 'whale', rotY(Math.PI), 22, 2500], ['common_dolphin', 'dolphin', rotY(Math.PI), 2.3, 2800]]) {
   if (!want(name)) continue;
   const d = await io.read(`${src}/${file}.glb`);
   // Netze mit Skelett liegen in ihrer Ruhehaltung vor, dafür zählt die Lage des Knotens nicht
-  const list = meshNodes(d).flatMap(n => prims(n).map(p => ({ ...p, matrix: mul(turn, n.getSkin() ? scl(1, 1, 1) : n.getWorldMatrix()) })));
+  const list = meshNodes(d).filter(n => name !== 'whale' || n.getSkin()).flatMap(n => prims(n).map(p => ({ ...p, matrix: mul(turn, n.getSkin() ? scl(1, 1, 1) : n.getWorldMatrix()) })));
   await writeStatic(d, name, [{ name, merge: true, prims: list.filter(p => name !== 'tuna' || p.prim.getIndices().getCount() > 3000), scale: longest(len) }]);
   plain(d, 0.5);
   await reduce(d, goal, 0.02);
   for (const m of d.getRoot().listMaterials()) m.setDoubleSided(true);
-  await d.transform(tex(name === 'shark' ? 1024 : 512, name === 'shark' ? 'jpeg' : 'png'), prune());
+  await d.transform(tex(['shark', 'whale'].includes(name) ? 1024 : 512, ['shark', 'whale', 'dolphin'].includes(name) ? 'jpeg' : 'png'), prune());
   await save(d, name);
 }
 if (want('skull_big')) { // feinere Fassung für den Startbildschirm
@@ -452,4 +452,24 @@ if (want('urchin')) {
   const d = await io.read(`${src}/spined_sea_coral.glb`);
   await writeStatic(d, 'urchin', [{ name: 'urchin', prims: meshNodes(d).flatMap(n => prims(n)), scale: longest(0.5) }]);
   plain(d, 0.6); await d.transform(tex(256), prune()); await save(d, 'urchin');
+}
+if (want('hammock')) { // hängt entlang X, Haken aussen, tiefster Punkt auf 0. Länge 3 m, das Spiel streckt sie auf den Wandabstand
+  const d = await io.read(`${src}/hammock.glb`);
+  await writeStatic(d, 'hammock', [{ name: 'hammock', merge: true, prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 3 / (b[0] - a[0]) }]);
+  plain(d); for (const m of d.getRoot().listMaterials()) m.setDoubleSided(true);
+  await d.transform(tex(1024), prune()); await save(d, 'hammock');
+}
+if (want('chest')) { // Truhe und Deckel getrennt, geschnitten an der Fuge zwischen den Goldbändern. Beide Teile behalten denselben Ursprung
+  const d = await io.read(`${src}/ornate_medieval_treasure_chest.glb`), seam = 0.075;
+  const all = k => ({ prims: meshNodes(d).flatMap(n => prims(n, { keep: w => ((w[0][1] + w[1][1] + w[2][1]) / 3 > seam) === k })), origin: () => [0, 0, 0], floor: -0.4777, scale: () => 0.9 });
+  await writeStatic(d, 'chest', [{ name: 'body', ...all(false) }, { name: 'lid', ...all(true) }]);
+  plain(d, 0.7); for (const m of d.getRoot().listMaterials()) m.setDoubleSided(true);
+  await reduce(d, 6000, 0.01);
+  await d.transform(tex(1024), prune()); await save(d, 'chest');
+}
+if (want('spyglass')) { // die grosse Linse zeigt nach -Z
+  const d = await io.read(`${src}/pirate_spyglass.glb`);
+  await writeStatic(d, 'spyglass', [{ name: 'spyglass', merge: true, prims: turned(d, rotY(Math.PI)), scale: longest(0.55) }]);
+  plain(d, 0.6); await reduce(d, 5000, 0.01);
+  await d.transform(tex(512), prune()); await save(d, 'spyglass');
 }

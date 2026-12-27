@@ -7,11 +7,13 @@ enum { PLAY, SAIL, WON }
 const PHASE_NAME := ["Gestrandet", "Legt ab", "Entkommen"]
 const SAVE_FORMAT := 1
 const SAIL_TIME := 17.0
+const PLACED := ["fire", "desk", "hammock"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
 signal inv_changed
 signal phase_changed
+signal slept
 signal ended(reason: String)
 
 var is_server := true
@@ -63,6 +65,9 @@ func _ready() -> void:
 	if visual:
 		env = DayNight.new()
 		add_child(env)
+		var sea := Sealife.new()
+		sea.game = self
+		add_child(sea)
 	if is_server:
 		rng.randomize()
 		if not Net.args.has("frisch"):   # Tests lassen Spielstände in Ruhe
@@ -158,6 +163,8 @@ func _populate() -> void:
 			_spawn(type, at, rng.randf() * TAU)
 			count -= 1
 	place.call("spring", 1, 2.4, 6.0, 6.0)
+	place.call("skull", 3, 0.6, 30.0, 8.0)
+	place.call("chest", Catalog.CHESTS, 1.4, 30.0, 14.0)
 	place.call("palm", 34, 0.9, 1.7, 4.5)
 	place.call("palm", 46, 1.7, 30.0, 4.5)
 	place.call("bamboo", 26, 1.5, 30.0, 4.0)
@@ -166,8 +173,6 @@ func _populate() -> void:
 	place.call("p_stone", 40, 0.5, 30.0, 2.4)
 	place.call("p_wood", 22, 0.3, 1.2, 2.6)
 	place.call("p_coconut", 16, 0.5, 5.0, 2.4)
-	place.call("skull", 3, 0.6, 30.0, 8.0)
-	place.call("chest", 2, 1.4, 30.0, 14.0)
 	place.call("p_gold", 9, 0.4, 30.0, 6.0)
 	for t in things.values():
 		if t.type == "chest":
@@ -240,7 +245,7 @@ func world_state() -> Array:
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "pos": players[id].net_pos, "skin": roster[id].skin}
+		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin}
 
 func save() -> void:
 	if save_path == "" or terrain == null or phase != PLAY:
@@ -420,7 +425,7 @@ func _kit() -> Dictionary:
 	var inv := Inv.new()
 	inv.add("pistol", 1)
 	inv.add("blueprint", 1)
-	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": owner_crew}
+	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": owner_crew, "bed": 0}
 
 func _add_player(id: int, pname: String, pid: String) -> void:
 	pname = pname.strip_edges().left(16)
@@ -432,7 +437,7 @@ func _add_player(id: int, pname: String, pid: String) -> void:
 	var old: Dictionary = known.get(pid, {})
 	var s := _kit()
 	if not old.is_empty():
-		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "crew": old.crew}, true)
+		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "crew": old.crew, "bed": old.get("bed", 0)}, true)
 	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
 	roster[id] = {"name": pname, "skin": old.get("skin", (known.size() + roster.size()) % 2)}
 	stats[id] = s
@@ -481,6 +486,17 @@ func cl_roster(r: Dictionary) -> void:
 func spawn_point(id: int) -> Vector3:
 	var p := camp + Vector3(1.6, 0, 0).rotated(Vector3.UP, maxi(0, roster.keys().find(id)) * TAU / 8)
 	return terrain.at(p.x, p.z) + Vector3.UP * 0.15
+
+## Wo man nach dem Tod aufwacht: neben der Hängematte, in der man zuletzt geschlafen hat, sonst am Strand
+func _wake_up(id: int) -> Vector3:
+	var s: Dictionary = stats[id]
+	if s.bed != 0:
+		var t: Thing = things.get(s.bed)
+		if t and t.type == "hammock":
+			return t.position + Vector3(0, 0.1 - Catalog.HANG_H, 0.75).rotated(Vector3.UP, t.rotation.y)
+		s.bed = 0
+		_tell(id, "Deine Hängematte ist weg, du wachst am Strand auf.")
+	return spawn_point(id)
 
 func _put(id: int, p: Vector3) -> void:
 	players[id].net_pos = p
@@ -571,10 +587,32 @@ func _grow() -> void:
 			_spawn(r[1], r[2], r[3])
 		else:
 			regrow.append([clock + 30.0, r[1], r[2], r[3]])
+	# Geplünderte Truhen verschwinden, irgendwo auf der Insel taucht später eine neue auf
+	var chests := 0
+	for t in things.values():
+		if t.type == "chest":
+			chests += 1
+			if t.data != null and clock - float(t.data) > 150.0:
+				_all("cl_gone", [t.id, false])
+	if chests < Catalog.CHESTS and rng.randf() < 0.003:
+		_hide_chest()
 	if crabs.size() < 11 and rng.randf() < 0.03:
 		_spawn_crab()
 	if rng.randf() < 0.01:
 		_stock()
+
+func _hide_chest() -> void:
+	for tries in 60:
+		var q := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
+		var at := terrain.at(q.x, q.y)
+		var free := at.y > 1.0 and absf(terrain.height(q.x + 1, q.y) - at.y) < 0.6 and absf(terrain.height(q.x, q.y + 1) - at.y) < 0.6
+		for t in things.values():
+			free = free and Vector2(t.position.x - at.x, t.position.z - at.z).length() > (9.0 if t.def.kind in ["build", "ship"] else 2.0)
+		for p in players.values():
+			free = free and p.net_pos.distance_to(at) > 20.0
+		if free:
+			_spawn("chest", at, rng.randf() * TAU)
+			return
 
 func _players_tick(dt: float) -> void:
 	for id in stats:
@@ -584,7 +622,7 @@ func _players_tick(dt: float) -> void:
 			s.respawn -= dt
 			if s.respawn <= 0.0:
 				s.merge({"alive": true, "hp": 70.0, "air": 100.0, "hunger": maxf(s.hunger, 40.0), "thirst": maxf(s.thirst, 40.0)}, true)
-				_put(id, spawn_point(id))
+				_put(id, _wake_up(id))
 			continue
 		# Luft reicht beim Tauchen für 35 Sekunden
 		if players[id].net_pos.y + Player.EYE < Terrain.WATER - 0.05:
@@ -976,15 +1014,29 @@ func srv_use(tid: int, sel: int) -> void:
 			_all("cl_sound", ["drink", t.position])
 		"chest":
 			if t.data == null:
-				_set_data(tid, true)
-				_give(id, "gold", 25)
-				_give(id, "rope", 4)
+				_set_data(tid, clock)
+				_all("cl_sound", ["build", t.position])
+				_give(id, "gold", rng.randi_range(8, 25))
+				var l: Array = Catalog.LOOT[rng.randi() % Catalog.LOOT.size()]
+				_give(id, l[0], rng.randi_range(l[1], l[2]))
+				if rng.randf() < Catalog.SPYGLASS_CHANCE:
+					_give(id, "spyglass", 1)
+		"hammock":
+			s.bed = tid
+			_all("cl_sound", ["rustle", t.position])
+			_one(id, "cl_sleep", [])
 		"fire":
 			_use_fire(id, t, sel, item)
 		"desk":
 			_use_desk(id, t)
 		"ship":
 			_use_ship(id, t)
+
+@rpc("authority", "reliable")
+func cl_sleep() -> void:
+	if visual:
+		slept.emit()
+	message.emit("Gut geschlafen! Hier wachst du ab jetzt wieder auf, wenn du stirbst.", Color(0.7, 1, 0.8))
 
 ## Auf dem Tisch liegt die Blaupause, ohne sie geht der Schiffsbau nicht
 func _use_desk(id: int, t: Thing) -> void:
@@ -1060,7 +1112,9 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 			if t.def.kind in ["build", "fire", "desk", "spring"] and t.position.distance_to(pos) < 8.0:
 				return "%s steht im Weg." % t.def.name
 		return ""
-	if type in ["fire", "desk"]:
+	if type == "hammock":
+		return "Zu weit weg." if pos.distance_to(who) > 6.0 else Building.hang(self, pos, yaw).why
+	if type in PLACED:
 		if pos.distance_to(who) > 6.0:
 			return "Zu weit weg."
 		if pos.y < Terrain.WATER + 0.15:
@@ -1074,7 +1128,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 @rpc("any_peer", "call_local", "reliable")
 func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) -> void:
 	var id := _acting()
-	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in ["fire", "desk", "ship"]):
+	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in PLACED + ["ship"]):
 		return
 	var inv: Inv = stats[id].inv
 	var why := ""
@@ -1084,7 +1138,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 		yaw = spot.yaw
 		if _held(id, sel) != "blueprint":
 			why = "Dafür brauchst du die Blaupause."
-	elif type in ["fire", "desk"] and Catalog.PLACE.get(_held(id, sel), "") != type:
+	elif type in PLACED and Catalog.PLACE.get(_held(id, sel), "") != type:
 		why = "Das hast du nicht in der Hand."
 	elif type in Catalog.BUILD_BAR and not inv.has_all(Catalog.THINGS[type].cost):
 		why = "Dir fehlt Holz."
@@ -1093,7 +1147,14 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	if why != "":
 		_tell(id, why)
 		return
-	if type in ["fire", "desk"]:
+	var data = {"stage": 0, "have": {}} if type == "ship" else ([] if type == "fire" else null)
+	if type == "hammock":
+		var h := Building.hang(self, pos, yaw)
+		pos = h.pos
+		yaw = h.yaw
+		parent = 0
+		data = h.data
+	if type in PLACED:
 		inv.use_slot(sel)
 	elif type != "ship":
 		inv.take("wood", Catalog.THINGS[type].cost.wood)
@@ -1103,7 +1164,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 		var flat := Vector2(t.position.x - pos.x, t.position.z - pos.z).length()
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and flat < 6.0):
 			_all("cl_gone", [t.id, false])
-	_spawn(type, pos, yaw, parent, 1.0, {"stage": 0, "have": {}} if type == "ship" else ([] if type == "fire" else null), stats[id].crew)
+	_spawn(type, pos, yaw, parent, 1.0, data, stats[id].crew)
 	if type == "ship":
 		_say("%s hat den Bauplatz für den Einmaster abgesteckt." % roster[id].name, Color(0.7, 1, 0.8))
 
@@ -1111,7 +1172,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 func srv_demolish(tid: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
-	if id == 0 or not _reach(id, t) or not (t.def.kind in ["build", "fire", "desk"]):
+	if id == 0 or not _reach(id, t) or not ((t.def.kind == "build" or t.type in PLACED)):
 		return
 	if t.def.kind != "build":
 		for e in _pack_up(t):
@@ -1130,6 +1191,11 @@ func _tear(tid: int) -> int:
 		if k.parent_id == tid:
 			kids.append(k)
 	_all("cl_gone", [tid, true])
+	if t.type == "h_wall":   # ohne die Wand fällt die Hängematte herunter
+		for k in things.values():
+			if k.type == "hammock" and tid in k.data.walls:
+				for e in _pack_up(k):
+					_spawn("p_" + e, k.position + Vector3.DOWN * (Catalog.HANG_H - 0.05), k.rotation.y)
 	if t.type == "h_floor":   # was darauf stand, liegt danach am Boden
 		for k in things.values():
 			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:

@@ -149,6 +149,14 @@ static func _flat(rows: Array) -> Array:
 
 ## Nummer des Rezepts, das im Handwerksfeld liegt, oder -1
 func recipe() -> int:
+	var i := _match()
+	if i >= 0:
+		for k in range(GRID, GRID + 9):
+			if slots[k] != null and slots[k][1] < Catalog.RECIPES[i].get("each", 1):
+				return -1
+	return i
+
+func _match() -> int:
 	var p := _pattern()
 	if p.is_empty():
 		return -1
@@ -187,7 +195,7 @@ func craft(all: bool) -> int:
 			slots[HAND] = [r.out, r.n + (0 if h == null else h[1])]
 		for k in range(GRID, GRID + 9):
 			if slots[k] != null:
-				use_slot(k)
+				use_slot(k, r.get("each", 1))
 		made += r.n
 		if not all:
 			break
@@ -207,15 +215,16 @@ func _fits(item: String, n: int) -> bool:
 func fill(i: int) -> bool:
 	if i < 0 or i >= Catalog.RECIPES.size():
 		return false
-	if recipe() != i:
+	if _match() != i:
 		clear_grid()
 	var r: Dictionary = Catalog.RECIPES[i]
+	var each: int = r.get("each", 1)
 	var need := {}
 	for v in _flat(r.grid):
-		need[v] = need.get(v, 0) + 1
+		need[v] = need.get(v, 0) + each
 	if not has_all(need):
 		return false
-	var same := recipe() == i
+	var same := _match() == i
 	var cells := []
 	if same:
 		for k in range(GRID, GRID + 9):
@@ -227,11 +236,11 @@ func fill(i: int) -> bool:
 				if r.grid[y][x] != "":
 					cells.append([GRID + y * 3 + x, r.grid[y][x]])
 	for c in cells:
-		if slots[c[0]] != null and slots[c[0]][1] >= limit(c[1]):
+		if slots[c[0]] != null and slots[c[0]][1] + each > limit(c[1]):
 			return false
 	for c in cells:
-		take(c[1], 1)
-		slots[c[0]] = [c[1], 1 + (0 if slots[c[0]] == null else slots[c[0]][1])]
+		take(c[1], each)
+		slots[c[0]] = [c[1], each + (0 if slots[c[0]] == null else slots[c[0]][1])]
 	return true
 
 func clear_grid() -> void:

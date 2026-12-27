@@ -9,10 +9,11 @@ var def := {}
 var hp := 0.0        # bei Fundstücken die Anzahl
 var parent_id := 0
 var crew := 0        # Bündnis, dem es gehört. 0: niemandem
-var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: leer
+var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände
 var model: Node3D
 var door: Node3D
 var door_shape: CollisionShape3D
+var lid: Node3D
 var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
 var light: OmniLight3D
@@ -35,6 +36,8 @@ func setup(d: Array, visual: bool) -> void:
 			var s := SphereShape3D.new()
 			s.radius = 0.35
 			_shape(s, Vector3(0, 0.15, 0))
+		"hammock":   # man stösst nicht dagegen
+			collision_layer = Catalog.L_PICKUP
 		"build":
 			collision_layer = Catalog.L_STRUCT
 		_:
@@ -119,6 +122,14 @@ func _visual() -> void:
 	elif def.kind == "fire":
 		_flames()
 	door = model.find_child("Door", true, false)
+	if type == "chest":   # der Deckel klappt um die hintere Kante
+		var top: Node3D = model.find_child("lid", true, false)
+		lid = Node3D.new()
+		lid.position = Vector3(0, 0.5, -0.32)
+		model.add_child(lid)
+		top.owner = null
+		top.reparent(lid, false)
+		top.position = -lid.position
 
 func _flames() -> void:
 	light = OmniLight3D.new()
@@ -181,6 +192,9 @@ func set_data(v) -> void:
 					m.rotation.y = i * PI / 2 + PI / 2
 					add_child(m)
 				crabs.append([m, v[i][1], v[i][0]])
+		"hammock":
+			if model and v is Dictionary:
+				model.scale.x = v.len / 3.0
 		"ship":
 			if model:
 				_show_ship()
@@ -231,5 +245,7 @@ func _process(dt: float) -> void:
 		model.rotation.z = sin(shake * 60.0) * 0.05 * maxf(shake, 0.0) / 0.22
 	if door:
 		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if data == true else 0.0, minf(1, dt * 8))
+	if lid:
+		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if data != null else 0.0, minf(1, dt * 5))
 	if light:
 		light.light_energy = 2.2 + sin(Time.get_ticks_msec() * 0.011) * 0.25 + sin(Time.get_ticks_msec() * 0.027) * 0.2

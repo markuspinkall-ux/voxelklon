@@ -67,6 +67,41 @@ static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vect
 		out = {"pos": p, "yaw": yaw, "parent": 0}
 	return out
 
+## Platz für eine Hängematte: zwischen zwei parallelen Wänden, die sich gegenüberstehen. Nimmt das Paar, dessen Mitte near am nächsten ist.
+static func hang(game: Game, near: Vector3, yaw: float) -> Dictionary:
+	var walls := []
+	for t in game.things.values():
+		if t.type == "h_wall" and t.position.distance_to(near) < 9.0:
+			walls.append(t)
+	var best := 3.0
+	var out := {"pos": near, "yaw": yaw, "parent": 0, "why": "Eine Hängematte braucht zwei Wände, die sich gegenüberstehen."}
+	for i in walls.size():
+		for k in range(i + 1, walls.size()):
+			var a: Vector3 = walls[i].position
+			var d: Vector3 = walls[k].position - a
+			var n := Vector3(sin(walls[i].rotation.y), 0, cos(walls[i].rotation.y))
+			var gap := absf(d.dot(n))
+			if absf(d.y) > 0.1 or (d - n * d.dot(n)).length() > 0.4 or gap < Catalog.HANG_MIN \
+					or absf(sin(walls[i].rotation.y - walls[k].rotation.y)) > 0.05:
+				continue
+			var mid := a + d / 2.0
+			var far := Vector2(mid.x - near.x, mid.z - near.z).length() + absf(mid.y + 0.9 - near.y) * 0.4
+			if far > best:
+				continue
+			if gap > Catalog.HANG_MAX:
+				if out.parent == 0:
+					out.why = "Die Wände stehen zu weit auseinander."
+				continue
+			best = far
+			out = {"pos": mid + Vector3.UP * Catalog.HANG_H, "yaw": atan2(-d.z, d.x), "parent": walls[i].id, "why": "",
+				"data": {"len": gap - 0.16, "walls": [walls[i].id, walls[k].id]}}
+	if out.why == "":
+		for t in game.things.values():
+			var q: Vector3 = t.position - out.pos
+			if Vector2(q.x, q.z).length() < 1.3 and absf(q.y + 0.6) < 1.0 and (t.def.kind in ["fire", "desk", "hammock"] or t.type == "h_stairs"):
+				out.why = "%s ist im Weg." % t.def.name
+	return out
+
 static func _ground(game: Game, p: Vector3, yaw: float) -> Array:
 	var lo := 1e9
 	var hi := -1e9

@@ -41,6 +41,8 @@ var send_t := 0.0
 var pitch := 0.0
 var look: Node = null
 var building := false
+var scope := 0.0          # wie weit das Fernglas am Auge ist, 0 bis 1
+var scope_wish := false
 var piece := 0
 var turn := 0.0
 var ghost: Node3D
@@ -195,7 +197,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not local or frozen or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if e is InputEventMouseMotion:
-		var k := 0.0022 * Cfg.sensitivity
+		var k := 0.0022 * Cfg.sensitivity * lerpf(1.0, 0.16, scope)
 		rotation.y -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.5, 1.5)
 	elif e is InputEventMouseButton and e.pressed:
@@ -223,7 +225,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R: turn += PI / 2
 			KEY_E: use()
 			KEY_X:
-				if is_instance_valid(look) and look is Thing and look.def.kind in ["build", "fire", "desk"] and alive():
+				if is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
 					game.srv_demolish.rpc_id(1, look.id)
 			KEY_Q:
 				if item() != "" and alive():
@@ -419,7 +421,9 @@ func find_spot(type: String) -> Dictionary:
 	var dir := -cam.global_basis.z
 	var h := _ray(6.5, Catalog.SOLID)
 	var p: Vector3 = h.position if not h.is_empty() else from + dir * 4.5
-	if type in ["fire", "desk"]:
+	if type == "hammock":
+		return Building.hang(game, h.position if not h.is_empty() else from + dir * 2.5, rotation.y)
+	if type in Game.PLACED:
 		if h.is_empty() or h.normal.y < 0.6:
 			p = game.terrain.at(p.x, p.z)
 		return {"pos": p, "yaw": rotation.y + turn, "parent": 0}
@@ -442,11 +446,14 @@ func _update_ghost() -> void:
 	if type == "":
 		return
 	spot = find_spot(type)
-	spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position)
+	if type != "hammock" or spot.why == "":
+		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position)
 	if spot.why == "" and building and not game.bag.has_all(Catalog.THINGS[type].cost):
 		spot.why = "Dir fehlt Holz."
 	ghost.position = spot.pos
 	ghost.rotation.y = spot.yaw
+	if type == "hammock":
+		ghost.scale.x = spot.data.len / 3.0 if spot.has("data") else 1.0
 	ghost.visible = type != "ship" or spot.why == ""
 	ghost_mat.albedo_color = Color(0.45, 1, 0.6, 0.4) if spot.why == "" else Color(1, 0.35, 0.25, 0.35)
 	if type == "ship":
@@ -504,6 +511,9 @@ func _show_held(dt: float) -> void:
 		var k := sin(clampf(eating / 0.9, 0.0, 1.0) * PI)
 		pos = pos.lerp(Vector3(0.02, -0.42 * h, -o.z), k)
 		pos.y += sin(eating * 28.0) * 0.012 * k
+	if scope > 0.0:   # ans Auge heben
+		pos = pos.lerp(Vector3(0.0, -0.02, -0.3), smoothstep(0.0, 0.6, scope))
+		r = r.lerp(Vector3.ZERO, smoothstep(0.0, 0.6, scope))
 	held_node.position = pos + Vector3(0, -raise * 0.35, 0)
 	held_node.rotation_degrees = r
 
@@ -526,7 +536,11 @@ func _process(dt: float) -> void:
 	eating = maxf(0, eating - dt)
 	lift = lerpf(lift, 0.0, minf(1.0, dt * 12.0))
 	var down := 0.0 if alive() else 1.0
-	cam.fov = Cfg.fov
+	var spy := alive() and not building and item() == "spyglass" and game.phase == Game.PLAY and raise <= 0.0 \
+		and (scope_wish or (not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)))
+	scope = move_toward(scope, 1.0 if spy else 0.0, dt * 5.0)
+	hand.visible = scope < 0.6
+	cam.fov = lerpf(Cfg.fov, 11.0, smoothstep(0.4, 1.0, scope))
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
 	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3, minf(1, dt * 6)) + lift
 	_lift_was = lift
