@@ -1,0 +1,82 @@
+name: Testen und bauen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot und Exportvorlagen installieren
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot" && cd "$RUNNER_TEMP/godot"
+          v="${GODOT_VERSION}-stable"
+          base="https://github.com/godotengine/godot/releases/download/$v"
+          for f in "Godot_v${v}_linux.x86_64.zip" "Godot_v${v}_export_templates.tpz" SHA512-SUMS.txt; do curl -fsSLO --retry 3 "$base/$f"; done
+          sha512sum -c SHA512-SUMS.txt --ignore-missing
+          unzip -q "Godot_v${v}_linux.x86_64.zip"
+          sudo install -m755 "Godot_v${v}_linux.x86_64" /usr/local/bin/godot
+          t="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$t"
+          unzip -qj "Godot_v${v}_export_templates.tpz" -d "$t"
+
+      - name: Projekt importieren
+        run: godot --headless --path . --import
+
+      - name: Spielablauf prüfen
+        run: |
+          set -o pipefail
+          godot --headless --path . --fixed-fps 60 -- --solo --bot=res://tests/runden.gd | tee lauf.txt
+          ! grep "SCRIPT ERROR" lauf.txt
+
+      - name: Tastatur und Maus prüfen
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --bot=res://tests/bedienung.gd
+
+      - name: Zwei Spieler auf einem Server
+        run: sh tests/netz.sh
+
+      - name: Pakete bauen
+        run: ./tools/paket.sh
+
+      - name: Server-Updates prüfen
+        run: node tests/server_update.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hofwacht
+          path: build/paket/
+
+  veroeffentlichen:
+    # Legt für jede neue Versionsnummer in project.godot ein eigenes Release an. Vorhandene bleiben unberührt.
+    needs: bauen
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hofwacht
+          path: paket
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v gibt es schon."; exit 0; fi
+          gh release create "$v" paket/* --target "$GITHUB_SHA" --title "Hofwacht $v" --notes "Windows: hofwacht-windows.zip entpacken und Hofwacht.exe starten. Linux: hofwacht-linux.tar.gz entpacken und Hofwacht.x86_64 starten. Der Spielserver holt sich diese Version selbst."

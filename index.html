@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hofwacht Server</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; background: #15191c; color: #ecebe4; font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 56px 20px; }
+  h1 { margin: 0; font-size: 42px; color: #f2ad40; }
+  #lage { font-size: 20px; margin: 4px 0 28px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0 0 32px; }
+  dt { color: #a5a8a6; } dd { margin: 0; overflow-wrap: anywhere; }
+  code { background: #23282c; padding: 2px 7px; border-radius: 4px; user-select: all; }
+  a { display: inline-block; margin: 0 8px 8px 0; padding: 10px 18px; border-radius: 6px; background: #f2ad40; color: #1a1408; text-decoration: none; font-weight: 600; }
+  a:focus-visible { outline: 3px solid #fff; }
+</style>
+<main>
+  <h1>Hofwacht</h1>
+  <p id="lage" role="status">Wird geladen …</p>
+  <dl id="daten"></dl>
+  <div id="laden"></div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  function zeile(name, wert, code) {
+    const t = document.createElement('dt'), d = document.createElement('dd');
+    t.textContent = name;
+    if (code) { const c = document.createElement('code'); c.textContent = wert; d.append(c); } else d.textContent = wert;
+    $('daten').append(t, d);
+  }
+  let knoepfe = '';
+  async function zeige() {
+    try {
+      const s = await (await fetch('status')).json(), g = s.spiel || {}, leute = g.spieler || [];
+      $('lage').textContent = s.laeuft ? (leute.length ? `${g.phase}, ${leute.length} von ${g.max} Spielern` : 'Bereit, gerade spielt niemand') : s.meldung;
+      $('daten').replaceChildren();
+      zeile('Adresse im Spiel', `${location.hostname}:${s.port}`, true);
+      if (leute.length) zeile('Spieler', leute.join(', '));
+      if (g.welle) zeile('Welle', `${g.welle} von ${g.wellen}`);
+      zeile('Version', s.version ? s.version + (s.neueste && s.neueste !== s.version ? ` (${s.neueste} folgt, sobald niemand spielt)` : '') : 'noch keine');
+      if (s.laden && knoepfe !== s.version) {
+        knoepfe = s.version;
+        $('laden').replaceChildren(...[['windows', 'Spiel für Windows'], ['linux', 'Spiel für Linux']].map(([k, t]) => { const a = document.createElement('a'); a.href = s.laden[k]; a.textContent = t; return a; }));
+      }
+    } catch { $('lage').textContent = 'Server nicht erreichbar'; }
+  }
+  zeige(); setInterval(zeige, 5000);
+</script>
+</html>

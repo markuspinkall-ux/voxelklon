@@ -1,0 +1,22 @@
+Modelle von Sketchfab, für das Spiel bearbeitet (vereinfacht, zugeschnitten, neu ausgerichtet):
+
+„Stone“ von Xephira, CC BY 4.0
+sketchfab.com/3d-models/stone-2e966dce9db34fecad1290452bdab165
+„Dirty stones pile“ von matousekfoto, CC BY 4.0
+sketchfab.com/3d-models/dirty-stones-pile-893e64e62f414b439672a8770dd2869d
+„Wood walls“ von DJMaesen, CC BY 4.0
+sketchfab.com/3d-models/wood-walls-597732332ee54076898345de1d82530d
+„Tree Animate“ von RandyGF, CC BY 4.0
+sketchfab.com/3d-models/tree-animate-f0f9eb5e6c104bbb8e1f41c97019e6f2
+„Monster Human“ von LK Studio, CC BY 4.0
+sketchfab.com/3d-models/monster-human-dcf6329cb23f45f2a4cee0ecce734a13
+„Boxer 3D - Human Riged Model“ von jerlymans, CC BY-SA 4.0. Die bearbeitete Fassung steht unter derselben Lizenz.
+sketchfab.com/3d-models/boxer-3d-human-riged-model-51edfec934004084b0ec3ec13e0b87bc
+„Church-Ruins-X-'St.AnnA'“ von -X-ScornGames, CC BY 4.0
+sketchfab.com/3d-models/church-ruins-x-stanna-322377c0c5c14e3396a7cac184fe810a
+„Kiltenanlea Church (CL054-010001-)“ von Archaeological Survey of Ireland, CC BY 4.0
+sketchfab.com/3d-models/kiltenanlea-church-cl054-010001-954f74de69754f2abb11e3b142348527
+
+Lizenztexte: creativecommons.org/licenses/by/4.0 und creativecommons.org/licenses/by-sa/4.0
+
+Erstellt mit der Godot Engine (MIT-Lizenz), godotengine.org/license

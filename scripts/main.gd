@@ -1,0 +1,85 @@
+extends Node
+## Startpunkt: Menü zeigen, Spiel anlegen, Server ohne Grafik starten.
+
+var game: Game
+var hud: Hud
+var menu: Menu
+
+func _ready() -> void:
+	Net.joined.connect(_begin)
+	Net.failed.connect(_to_menu)
+	Net.lost.connect(_to_menu)
+	if Net.dedicated:
+		# Halbe Schrittzahl genügt für die Gegner und schont kleine Server
+		Engine.physics_ticks_per_second = 30
+		Engine.max_fps = 30
+		var err := Net.host(Net.port)
+		if err != OK:
+			printerr("UDP-Port %d lässt sich nicht öffnen: %s" % [Net.port, error_string(err)])
+			get_tree().quit(1)
+			return
+		_begin()
+		return
+	if Net.args.has("name"):
+		Cfg.player_name = Net.args["name"]
+	_to_menu("")
+	if Net.args.has("solo"):
+		play_solo()
+	elif Net.args.has("host"):
+		play_host(Net.port)
+	elif Net.args.has("join"):
+		join(Net.args["join"], Net.password)
+	if Net.args.has("bot") and ResourceLoader.exists(Net.args["bot"]):
+		add_child(load(Net.args["bot"]).new())
+
+func play_solo() -> void:
+	Net.solo()
+	_begin()
+
+func play_host(p: int) -> void:
+	var err := Net.host(p)
+	if err != OK:
+		_to_menu("Port %d ist belegt oder nicht erlaubt." % p)
+		return
+	_begin()
+
+func join(address: String, password: String) -> void:
+	Net.password = password
+	var err := Net.join(address)
+	if err != OK:
+		_to_menu("Die Adresse ist ungültig.")
+	elif menu:
+		menu.busy("Verbinde mit %s …" % address)
+
+func _begin() -> void:
+	if menu:
+		menu.queue_free()
+		menu = null
+	game = Game.new()
+	game.name = "Game"
+	add_child(game)
+	if game.visual:
+		game.ended.connect(func(why): leave(why))
+		hud = Hud.new()
+		hud.game = game
+		hud.main = self
+		add_child(hud)
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func leave(why := "") -> void:
+	Net.leave()
+	_to_menu(why)
+
+func _to_menu(why: String) -> void:
+	for n in [game, hud, menu]:
+		if n:
+			n.queue_free()
+			if n == game:
+				remove_child(n)
+	game = null
+	hud = null
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu = Menu.new()
+	menu.main = self
+	menu.notice = why
+	add_child(menu)
