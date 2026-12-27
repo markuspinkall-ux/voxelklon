@@ -1,24 +1,26 @@
 #!/bin/sh
-# Startet einen Server und Mitspieler ohne Grafik und spielt eine kurze Partie.
+# Startet einen Server und Mitspieler ohne Grafik: sammeln, bauen, jagen, Serverneustart mit Spielstand.
 # Daneben prüft ein weiterer Mitspieler, ob er einen Serverausfall von selbst übersteht.
 cd "$(dirname "$0")/.." || exit 1
-P="${1:-25001}"; Q=$((P + 1)); T="$(mktemp -d)"
-spieler() { timeout 150 godot --headless --path . -- --join="127.0.0.1:$2" --name="$1" "$3" --bot="res://tests/$4.gd" > "$T/$1" 2>&1; }
-server() { godot --headless --path . -- --server --port="$Q" > "$T/server2" 2>&1 & S2=$!; }
+P="${1:-25001}"; Q=$((P + 1)); T="${T:-$(mktemp -d)}"
+export XDG_DATA_HOME="$T/daten"   # eigene Spielstände, die echten bleiben unberührt
+spieler() { n=$1; q=$2; b=$3; shift 3; XDG_DATA_HOME="$T/$n.d" timeout 100 godot --headless --path . -- --join="127.0.0.1:$q" --name="$n" "$@" --bot="res://tests/$b.gd" > "$T/$n$X" 2>&1; }
+haupt() { godot --headless --path . -- --server --port="$P" --password=geheim >> "$T/server" 2>&1 & S=$!; }
+server() { XDG_DATA_HOME="$T/daten2" godot --headless --path . -- --server --port="$Q" > "$T/server2" 2>&1 & S2=$!; }
 warte() { i=0; while [ "$(grep -c "^SERVER" "$T/V" 2>/dev/null)" -lt "$1" ] && [ $i -lt 700 ]; do sleep 0.1; i=$((i + 1)); done; }
-godot --headless --path . -- --server --port="$P" --prep=60 --pause=5 --waves=1 --password=geheim > "$T/server" 2>&1 & S=$!
-sleep 3
-spieler A "$P" --password=geheim netz & a=$!
-spieler B "$P" --password=geheim netz & b=$!
-timeout 60 godot --headless --path . -- --join="127.0.0.1:$P" --password=falsch --name=C --expect=Passwort --bot=res://tests/netz.gd > "$T/C" 2>&1 & c=$!
-spieler V "$Q" --ohne verbindung & v=$!
-warte 1; server
-warte 2; kill -9 "$S2"
-warte 3; server
+haupt; sleep 3
+spieler A "$P" netz --password=geheim & a=$!
+spieler B "$P" netz --password=geheim & b=$!
+spieler C "$P" netz --password=falsch --expect=Passwort & c=$!
+spieler V "$Q" verbindung --ohne & v=$!
 r=0
+( : ) ; warte 1; server; warte 2; kill -9 "$S2"; warte 3; server
 for n in $a $b $c $v; do wait "$n" || r=1; done
+# Neustart wie beim Update: der Stand muss danach noch da sein
+kill "$S"; wait "$S" 2>/dev/null; haupt; sleep 3
+X=2 spieler A "$P" netz --password=geheim --zurueck || r=1
 kill "$S" "$S2"
-grep -hE "^ok|^FEHLER|^ERGEBNIS|SCRIPT ERROR" "$T/A" "$T/B" "$T/C" "$T/V" "$T/server" "$T/server2"
-# Beide müssen dieselbe Karte sehen
-[ "$(grep PRUEFSUMME "$T/A")" = "$(grep PRUEFSUMME "$T/B")" ] || { echo "FEHLER  Karten unterscheiden sich"; exit 1; }
-! grep -q "SCRIPT ERROR" "$T/A" "$T/B" "$T/C" "$T/V" "$T/server" "$T/server2" && [ $r -eq 0 ]
+grep -hE "^ok|^FEHLER|^ERGEBNIS|SCRIPT ERROR" "$T"/A "$T"/A2 "$T"/B "$T"/C "$T"/V "$T"/server "$T"/server2
+# Beide müssen dieselbe Insel sehen
+[ "$(grep PRUEFSUMME "$T/A")" = "$(grep PRUEFSUMME "$T/B")" ] || { echo "FEHLER  Inseln unterscheiden sich"; exit 1; }
+! grep -q "SCRIPT ERROR" "$T"/A "$T"/A2 "$T"/B "$T"/C "$T"/V "$T"/server "$T"/server2 && [ $r -eq 0 ]

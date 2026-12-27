@@ -41,8 +41,10 @@ func _ready() -> void:
 	if Net.args.has("bot") and ResourceLoader.exists(Net.args["bot"]):
 		add_child(load(Net.args["bot"]).new())
 
-func play_solo() -> void:
+func play_solo(fresh := false) -> void:
 	Net.solo()
+	if fresh and FileAccess.file_exists("user://insel_allein.dat"):
+		DirAccess.remove_absolute("user://insel_allein.dat")
 	_begin()
 
 func play_host(p: int) -> void:
@@ -66,6 +68,8 @@ func _begin() -> void:
 		hud.main = self
 		add_child(hud)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Sfx.music(false)
+		Sfx.surf(true)
 
 func leave(why := "") -> void:
 	Net.leave()
@@ -84,4 +88,7 @@ func _to_menu(why: String) -> void:
 	menu.main = self
 	menu.notice = why
 	add_child(menu)
+	Sfx.surf(false)
+	Sfx.muffle(false)
+	Sfx.music(true)
 	Net.seek()

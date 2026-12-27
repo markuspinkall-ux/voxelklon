@@ -1,8 +1,9 @@
 extends Node
 ## Bedient das Spiel über echte Tastatur- und Mausereignisse (braucht ein Fenster, z. B. xvfb-run).
-## xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --bot=res://tests/bedienung.gd
+## xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --bot=res://tests/bedienung.gd
 var g: Game
 var p: Player
+var hud: Hud
 var fails := 0
 
 func check(ok: bool, what: String) -> void:
@@ -22,13 +23,26 @@ func key(k: Key, hold := 2) -> void:
 		Input.parse_input_event(e)
 		await frames(hold if down else 2)
 
-func mouse(b: MouseButton, hold := 2) -> void:
+func mouse(b: MouseButton, hold := 2, at := Vector2.ZERO) -> void:
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = b
 		e.pressed = down
+		e.position = at
+		e.global_position = at
 		Input.parse_input_event(e)
 		await frames(hold if down else 2)
+
+## Klick auf ein Feld der Anzeige
+func click(c: Control, b := MOUSE_BUTTON_LEFT) -> void:
+	var at := get_viewport().get_screen_transform() * c.get_global_rect().get_center()
+	var m := InputEventMouseMotion.new()
+	m.position = at
+	m.global_position = at
+	Input.parse_input_event(m)
+	await frames(2)
+	await mouse(b, 2, at)
+	await frames(2)
 
 func aim(at: Vector3) -> void:
 	var d := at - p.cam.global_position
@@ -41,15 +55,17 @@ func go(at: Vector3, off: Vector3) -> void:
 	p.position = g.terrain.at(q.x, q.z) + Vector3.UP * 0.15
 	await frames(20)
 
+func first(type: String) -> Thing:
+	return g.things.values().filter(func(o): return o.type == type)[0]
+
 func _ready() -> void:
 	# Kein GPU-Partikel im Spiel, Zeichnen ist hier unnötig (nur mit --fixed-fps 60)
 	RenderingServer.render_loop_enabled = false
 	await frames(30)
 	g = get_node("/root/Main").game
+	hud = get_node("/root/Main").hud
 	p = g.players[1]
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	await key(KEY_G)
-	check(g.phase == Game.BUILD, "G startet die Vorbereitung")
 	var a := p.position
 	await key(KEY_W, 30)
 	check(p.position.distance_to(a) > 0.5, "W läuft")
@@ -59,82 +75,122 @@ func _ready() -> void:
 	Input.parse_input_event(e)
 	await frames(3)
 	check(p.rotation.y < y, "Maus dreht")
-	for t in ["p_pistol", "p_stone"]:
-		var it: Thing = g.things.values().filter(func(o): return o.type == t).back()
-		var had: int = g.stash.stone
+	# Aufheben und ernten
+	for i in 3:
+		var it := first("p_stone")
+		var had := g.bag.count("stone")
 		await go(it.position, Vector3(1.0, 0, 0))
-		await aim(it.position + Vector3.UP * 0.3)
+		await aim(it.position + Vector3.UP * 0.15)
 		await key(KEY_E)
-		check(p.owned.has("pistol") if t == "p_pistol" else g.stash.stone > had, "E hebt %s auf" % t)
-	check(p.weapon() == "pistol", "Neue Waffe liegt in der Hand")
+		if i == 0:
+			check(g.bag.count("stone") > had, "E hebt einen Stein auf")
+	await key(KEY_9)
+	check(p.sel == 8, "Zahlentaste wählt den Platz")
+	for t in [["tuft", "grass", 0.4, 4], ["bamboo", "bamboo", 1.2, 1]]:
+		for i in t[3]:
+			if g.bag.count(t[1]) >= t[3] * (2 if t[0] == "tuft" else 1) and t[0] == "bamboo":
+				break
+			var o := first(t[0])
+			await go(o.position, Vector3(1.3, 0, 0))
+			await aim(o.position + Vector3.UP * t[2])
+			await mouse(MOUSE_BUTTON_LEFT, 50)
+		check(g.bag.count(t[1]) > 0, "Linke Maustaste erntet: %d %s" % [g.bag.count(t[1]), Catalog.ITEMS[t[1]].name])
+	# Handwerk mit der Maus
+	await key(KEY_TAB)
+	check(hud.bag.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Tab öffnet den Rucksack")
+	await frames(3)
+	await click(hud.recipe_btns[0][0])
+	check(g.bag.slots[Inv.GRID] != null or g.bag.recipe() == 0, "Rezept angeklickt, Gras liegt im Feld")
+	await click(hud.out_cell)
+	check(g.bag.item_at(Inv.HAND) == "rope", "Klick auf das Ergebnis macht ein Seil")
+	await key(KEY_TAB)
+	check(g.bag.count("rope") >= 1 and g.bag.slots[Inv.HAND] == null, "Schließen räumt es in den Rucksack")
+	await key(KEY_TAB)
+	await frames(3)
+	# Speer von Hand legen: jede Zutat mit Links nehmen, mit Rechts ein Stück ablegen, Rest zurück
+	for q in [["stone", 2], ["rope", 4], ["bamboo", 6]]:
+		var from := -1
+		for i in Inv.PACK:
+			if g.bag.item_at(i) == q[0]:
+				from = i
+		if from < 0:
+			check(false, "%s fehlt" % q[0])
+			continue
+		await click(hud.cells[from])
+		await click(hud.cells[Inv.GRID + q[1]], MOUSE_BUTTON_RIGHT)
+		await click(hud.cells[from])
+	check(hud.out_cell.item == "spear", "Muster von Hand gelegt: Speer")
+	await click(hud.out_cell)
+	check(g.bag.slots[Inv.HAND] != null, "Der Speer hängt am Mauszeiger")
+	await click(hud.cells[8])
+	check(g.bag.item_at(8) == "spear", "und liegt in der Schnellleiste")
+	await key(KEY_ESCAPE)
+	check(not hud.bag.visible and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "Esc schließt den Rucksack")
+	await frames(20)
+	check(p.held == "spear" and p.held_node != null, "Der Speer ist in der Hand zu sehen")
+	# Krabbe stechen
+	var c: Crab = g.crabs.values()[0]
+	var cid := c.id
+	for i in 12:
+		if not g.crabs.has(cid):
+			break
+		await go(c.position, Vector3(1.8, 0, 0))
+		await aim(c.position + Vector3.UP * 0.2)
+		await mouse(MOUSE_BUTTON_LEFT)
+		await frames(30)
+	check(not g.crabs.has(cid), "Krabbe mit dem Speer erlegt")
+	# Schuss
 	await key(KEY_1)
-	var tree: Thing = g.things.values().filter(func(o): return o.type == "tree_c" and o.position.length() < 70)[0]
-	await go(tree.position, Vector3(1.4, 0, 0))
-	await aim(tree.position + Vector3.UP * 1.4)
-	var wood: int = g.stash.wood
-	await mouse(MOUSE_BUTTON_LEFT, 90)
-	check(g.stash.wood > wood, "Spitzhacke fällt Holz (%d)" % (g.stash.wood - wood))
-	# Bauen auf freiem Platz
-	g._give("stone", 20)
+	await mouse(MOUSE_BUTTON_LEFT)
+	await frames(45)
+	check(not g.loaded, "Pistole hat ihren einen Schuss abgegeben")
+	# Bauen
+	g._give(1, "wood", 40)
+	await key(KEY_B)
+	check(p.building, "B öffnet den Bau")
 	for i in 30:
 		var q := Vector2.from_angle(i * 0.7) * (14 + i)
 		p.position = g.terrain.at(q.x, q.y) + Vector3.UP * 0.15
 		p.pitch = -0.4
-		await frames(3)
-		p.set_building(false)
-		await key(KEY_B)
-		if p.building and p.spot.get("why", "x") == "":
+		await frames(6)
+		if p.spot.get("why", "x") == "":
 			break
-	check(p.building, "B öffnet den Baumodus")
-	var n := g.things.size()
 	await mouse(MOUSE_BUTTON_LEFT)
-	check(g.things.size() == n + 1, "Klick setzt eine Steinwand")
+	var floors := g.things.values().filter(func(o): return o.type == "h_floor")
+	check(floors.size() == 1 and g.bag.count("wood") == 36, "Klick setzt einen Boden für 4 Holz")
 	await mouse(MOUSE_BUTTON_WHEEL_DOWN)
-	check(p.piece_type() == "slit_wall", "Mausrad wechselt das Bauteil")
-	await key(KEY_B)
-	var wall: Thing = g.things.values().back()
-	await go(wall.position, (p.position - wall.position).normalized() * 2.5)
-	await aim(wall.position + Vector3.UP * 1.3)
-	check(p.look == wall, "Die neue Wand steht vor der Figur")
-	await key(KEY_X)
-	check(g.things.size() == n, "X reisst sie wieder ab")
-	# Kampf
-	await key(KEY_2)
-	g._start_wave()
-	g.queue = []
-	# Freie Schusslinie suchen, damit keine Mauer und kein Baum dazwischen steht
-	var spawn := Vector3.INF
-	for i in 24:
-		var d := Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 24)
-		var at := g.terrain.at(p.position.x + d.x * 8, p.position.z + d.z * 8)
-		await aim(at + Vector3.UP * 0.9)
-		if p._ray(7.5, Catalog.SOLID).is_empty():
-			spawn = at
-			break
-	check(spawn != Vector3.INF, "Freie Schusslinie gefunden")
-	g._spawn_alien("runner", spawn + Vector3.UP * 0.2)
-	var id: int = g.aliens.keys()[0]
-	# Fünf Meldungen auf einmal, wie nach einem Aussetzer im Netz: der Server darf höchstens vier annehmen
-	var took := 0
-	for i in 5:
-		took += int(g._cooldown(1, 140))
-	check(took == 4, "Gebündelte Schüsse zählen, Dauerfeuer bleibt begrenzt (%d von 5)" % took)
-	await frames(10)
-	var hit_log := []
-	for i in 30:
-		if not g.aliens.has(id):
-			break
-		await aim(g.aliens[id].center())
-		var h := p._ray(80, Catalog.SOLID | Catalog.L_ALIEN)
-		hit_log.append(h.collider.get("type") if h else "nichts")
+	check(Catalog.BUILD_BAR[p.piece] == "h_wall", "Mausrad wechselt das Teil")
+	if floors.size() == 1:
+		await go(floors[0].position, Vector3(0, 0, 4.2))
+		await aim(floors[0].position + Vector3(0, 0.1, 1.2))
+		await frames(4)
 		await mouse(MOUSE_BUTTON_LEFT)
-		await frames(12)
-	check(not g.aliens.has(id) and g.roster[1].kills == 1, "Pistole erledigt einen Gegner, %d Schuss übrig" % p.mag.pistol)
-	if g.aliens.has(id):
-		print("Im Visier: ", hit_log, " Gegner ", g.aliens[id].position - p.position, " hp ", g.aliens[id].hp, " Spieler lebt ", p.alive())
-	var m: int = p.mag.pistol
-	await key(KEY_R)
-	await frames(90)
-	check(p.mag.pistol == 12 and m < 12, "R lädt nach")
+		check(g.things.values().any(func(o): return o.type == "h_wall"), "Wand steht am Boden")
+		# Der Boden liegt höher als der Sand: hinauflaufen ohne Sprung
+		await go(floors[0].position, Vector3(-3.4, 0, 0))
+		await aim(floors[0].position + Vector3.UP * 1.6)
+		await key(KEY_W, 60)
+		await frames(5)
+		print("        Füße ", snappedf(p.position.y - floors[0].position.y, 0.01), " über dem Boden, Höhe des Bodens über dem Sand ", snappedf(floors[0].position.y - g.terrain.height(floors[0].position.x - 1.6, floors[0].position.z), 0.01))
+		await go(floors[0].position, Vector3(0, 0, -3.0))
+		await aim(floors[0].position + Vector3(0, 0, -1.3))
+		await key(KEY_X)
+		check(not g.things.values().any(func(o): return o.def.kind == "build"), "X reißt ab, die Wand fällt mit")
+	await key(KEY_B)
+	# Tauchen
+	var out := Vector2.from_angle(0.4) * (g.terrain.shore(0.4) + 20.0)
+	for f in g.fishes.values():
+		f.tired = 500.0
+	p.position = Vector3(out.x, -1.2, out.y)
+	p.pitch = 0.0
+	await frames(60)
+	check(p.position.y > -1.6 and p.position.y < -1.0, "Schwimmt an der Oberfläche (%.2f)" % p.position.y)
+	await key(KEY_CTRL, 60)
+	check(p.position.y < -2.2, "Strg taucht ab (%.2f)" % p.position.y)
+	await key(KEY_SPACE, 90)
+	await frames(30)
+	check(p.position.y > -1.6, "Leertaste taucht auf (%.2f)" % p.position.y)
+	await key(KEY_ESCAPE)
+	check(hud.pause.visible, "Esc öffnet die Pause")
 	print("ERGEBNIS: %d Fehler" % fails)
 	get_tree().quit(mini(fails, 1))

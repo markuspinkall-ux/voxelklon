@@ -3,38 +3,76 @@ extends Node
 
 const RATE := 22050
 var streams := {}
-var ui: AudioStreamPlayer
 
 func _ready() -> void:
 	seed(7)
-	ui = AudioStreamPlayer.new()
-	ui.max_polyphony = 6
-	add_child(ui)
-	streams["pistol"] = make(0.28, func(t): return noise() * exp(-t * 26) + sin(t * 900 * exp(-t * 14)) * exp(-t * 20) * 0.7)
-	streams["shotgun"] = make(0.55, func(t): return noise() * exp(-t * 11) * 1.1 + sin(t * 420 * exp(-t * 8)) * exp(-t * 10))
-	streams["rifle"] = make(0.2, func(t): return noise() * exp(-t * 32) + sin(t * 1300 * exp(-t * 20)) * exp(-t * 28) * 0.6)
-	streams["industrial"] = make(0.4, func(t): return noise() * exp(-t * 18) + sin(t * 620 * exp(-t * 10)) * exp(-t * 13) * 0.9)
-	streams["cyborg"] = make(0.24, func(t): return noise() * exp(-t * 30) * 0.6 + signf(sin(t * 900 * exp(-t * 8))) * exp(-t * 18) * 0.35)
-	streams["scifi"] = make(0.7, func(t): return sin(t * 6500 * exp(-t * 5)) * exp(-t * 6) * 0.55 + sin(t * 380) * exp(-t * 9) * 0.5)
-	streams["rocket"] = make(0.9, func(t): return noise() * minf(1.0, t * 12) * exp(-t * 3.5) * 0.55)
-	streams["boom"] = make(1.1, func(t): return noise() * exp(-t * 5) + sin(t * 260 * exp(-t * 3)) * exp(-t * 4) * 0.9)
-	streams["turret"] = make(0.14, func(t): return noise() * exp(-t * 45) * 0.6 + sin(t * 1900 * exp(-t * 25)) * exp(-t * 40) * 0.5)
-	streams["bolt"] = make(0.35, func(t): return sin(t * 5200 * exp(-t * 6)) * exp(-t * 9) * 0.5)
-	streams["hit"] = make(0.07, func(t): return sin(t * 7000) * exp(-t * 60) * 0.5)
+	streams["shot"] = make(0.9, func(t): return noise() * exp(-t * 7) * 1.1 + sin(t * 380 * exp(-t * 7)) * exp(-t * 8))
 	streams["swing"] = make(0.18, func(t): return noise() * sin(PI * t / 0.18) * 0.12)
 	streams["chop"] = make(0.16, func(t): return noise() * exp(-t * 60) * 0.7 + sin(t * 900) * exp(-t * 35) * 0.5)
+	streams["stone"] = make(0.2, func(t): return noise() * exp(-t * 70) * 0.6 + sin(t * 9500) * exp(-t * 40) * 0.25 + sin(t * 2300) * exp(-t * 50) * 0.4)
+	streams["crack"] = make(0.15, func(t): return noise() * exp(-fmod(t, 0.05) * 90) * exp(-t * 18) * 0.8)
+	streams["rustle"] = make(0.35, func(t): return noise() * sin(PI * t / 0.35) * (0.5 + 0.5 * sin(t * 90)) * 0.35)
 	streams["break"] = make(0.7, func(t): return noise() * exp(-t * 6) * (0.4 + 0.6 * float(int(t * 40) % 3 == 0)))
-	streams["pickup"] = make(0.16, func(t): return sin(t * TAU * (620.0 if t < 0.06 else 930.0)) * exp(-t * 14) * 0.4)
+	streams["pickup"] = make(0.16, func(t): return sin(t * TAU * (620.0 if t < 0.06 else 930.0)) * exp(-t * 14) * 0.3)
+	streams["craft"] = make(0.4, func(t): return (noise() * 0.5 + sin(t * 1100)) * exp(-fmod(t, 0.13) * 50) * 0.45)
 	streams["build"] = make(0.25, func(t): return (noise() * 0.6 + sin(t * 700)) * exp(-fmod(t, 0.12) * 45) * 0.6)
 	streams["deny"] = make(0.18, func(t): return signf(sin(t * TAU * 130)) * exp(-t * 12) * 0.2)
-	streams["reload"] = make(0.4, func(t): return noise() * (exp(-t * 70) + (exp(-(t - 0.25) * 70) if t > 0.25 else 0.0)) * 0.5)
 	streams["empty"] = make(0.05, func(t): return noise() * exp(-t * 120) * 0.4)
 	streams["hurt"] = make(0.3, func(t): return sin(t * 700 * exp(-t * 4)) * exp(-t * 11) * 0.7 + noise() * exp(-t * 30) * 0.4)
-	streams["growl"] = make(0.7, func(t): return sin(t * 420 + sin(t * 190) * 4.0) * sin(PI * t / 0.7) * 0.4 + noise() * sin(PI * t / 0.7) * 0.12)
-	streams["die"] = make(0.6, func(t): return sin(t * 1500 * exp(-t * 3) + sin(t * 230) * 3.0) * exp(-t * 5) * 0.5)
-	streams["alarm"] = make(2.4, func(t): return sin(t * TAU * (330.0 + 130.0 * sin(t * 5.2))) * minf(1.0, (2.4 - t) * 2) * 0.35)
+	streams["eat"] = make(0.8, func(t): return noise() * exp(-fmod(t, 0.2) * 32) * 0.4)
+	streams["drink"] = make(0.8, func(t): return sin(t * TAU * (260.0 + 160.0 * fmod(t, 0.2) * 5.0)) * exp(-fmod(t, 0.2) * 16) * 0.4)
+	streams["sizzle"] = make(1.6, func(t): return noise() * (0.6 + 0.4 * sin(t * 71)) * minf(1.0, (1.6 - t) * 1.5) * 0.22)
+	streams["done"] = make(0.5, func(t): return sin(t * TAU * (780.0 if t < 0.14 else 1040.0)) * exp(-fmod(t, 0.14 if t < 0.14 else 2.0) * 9) * 0.35)
+	streams["splash"] = make(0.6, func(t): return noise() * exp(-t * 7) * minf(1.0, t * 30) * 0.35)
+	streams["shark"] = make(1.4, func(t): return sin(t * TAU * (82.0 if fmod(t, 0.7) < 0.35 else 87.0)) * exp(-fmod(t, 0.35) * 5) * 0.7)
+	streams["step"] = make(0.09, func(t): return noise() * sin(PI * t / 0.09) * 0.07)
+	streams["stage"] = make(1.0, func(t): return sin(t * TAU * [392.0, 523.0, 659.0][mini(int(t * 6), 2)]) * exp(-fmod(t, 0.166 if t < 0.33 else 2.0) * 4) * 0.4)
 	streams["win"] = make(1.6, func(t): return sin(t * TAU * [392.0, 494.0, 587.0, 784.0][mini(int(t * 5), 3)]) * exp(-fmod(t, 0.2 if t < 0.6 else 2.0) * 3) * 0.4)
-	streams["lose"] = make(1.8, func(t): return sin(t * TAU * [294.0, 262.0, 220.0, 175.0][mini(int(t * 3), 3)]) * exp(-fmod(t, 0.333 if t < 1.0 else 2.0) * 2.5) * 0.4)
+
+var sea: AudioStreamPlayer
+var song: AudioStreamPlayer
+var fade: Tween
+
+## Lied im Startbildschirm, blendet beim Wechsel ins Spiel aus
+func music(on: bool) -> void:
+	if song == null:
+		if not on or DisplayServer.get_name() == "headless":
+			return
+		song = AudioStreamPlayer.new()
+		song.stream = load("res://ui/musik.mp3")
+		song.stream.loop = true
+		song.bus = "Musik"
+		add_child(song)
+	if fade:
+		fade.kill()
+	if on:
+		song.volume_db = 0.0
+		if not song.playing:
+			song.play()
+	elif song.playing:
+		fade = create_tween()
+		fade.tween_property(song, "volume_db", -50.0, 2.0)
+		fade.tween_callback(song.stop)
+
+## Brandung: gefiltertes Rauschen, das in Wellen an- und abschwillt. Läuft als Schleife.
+func surf(on: bool) -> void:
+	if sea == null:
+		if not on or DisplayServer.get_name() == "headless":
+			return
+		var low := [0.0]
+		var length := 8.0
+		var s := make(length, func(t):
+			low[0] = lerpf(low[0], noise(), 0.07 + 0.09 * pow(sin(PI * t / 4.0), 2.0))
+			return low[0] * (0.25 + 0.75 * pow(sin(PI * t / 4.0), 2.0)) * 0.9)
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		s.loop_end = int(length * RATE)
+		sea = AudioStreamPlayer.new()
+		sea.stream = s
+		sea.volume_db = -8.0
+		sea.bus = "Ton"
+		add_child(sea)
+	if on != sea.playing:
+		sea.playing = on
 
 func noise() -> float:
 	return randf_range(-1, 1)
@@ -55,6 +93,7 @@ func make(length: float, f: Callable) -> AudioStreamWAV:
 
 func play(n: String, pitch := 0.0) -> void:
 	var p := AudioStreamPlayer.new()
+	p.bus = "Ton"
 	p.stream = streams[n]
 	p.pitch_scale = 1.0 + randf_range(-pitch, pitch)
 	p.finished.connect(p.queue_free)
@@ -63,6 +102,7 @@ func play(n: String, pitch := 0.0) -> void:
 
 func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
+	p.bus = "Ton"
 	p.stream = streams[n]
 	p.unit_size = 14.0
 	p.max_distance = 130.0
@@ -72,3 +112,17 @@ func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	parent.add_child(p)
 	p.global_position = pos
 	p.play()
+
+## Unter Wasser klingt alles dumpf
+func muffle(on: bool) -> void:
+	var b := AudioServer.get_bus_index("Ton")
+	if AudioServer.get_bus_effect_count(b) == 0:
+		var f := AudioEffectLowPassFilter.new()
+		f.cutoff_hz = 480.0
+		AudioServer.add_bus_effect(b, f)
+	AudioServer.set_bus_effect_enabled(b, 0, on)
+
+## Abstand zum Wasser in Metern: am Strand laut, im Inselinneren leise
+func surf_at(dist: float) -> void:
+	if sea:
+		sea.volume_db = lerpf(sea.volume_db, lerpf(-6.0, -22.0, clampf(dist / 40.0, 0.0, 1.0)), 0.05)

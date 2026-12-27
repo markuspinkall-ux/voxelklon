@@ -1,135 +1,129 @@
 class_name Catalog
-## Alle Spielwerte an einer Stelle: Bauteile, Fundsachen, Waffen, Gegner.
+## Alle Spielwerte an einer Stelle: Gegenstände, Rezepte, Dinge auf der Insel, Bauteile, Schiff.
 ## "model" ist eine Datei in models/, wahlweise mit "#Knoten" für ein Teil daraus.
-## Modelle werden auf "size" skaliert, ein Tausch der GLB-Datei genügt also.
 
 const L_PROP := 1
 const L_STRUCT := 2
 const L_PLAYER := 4
-const L_ALIEN := 8
+const L_CRAB := 8
 const L_PICKUP := 16
 const L_TERRAIN := 32
 const SOLID := L_PROP | L_STRUCT | L_TERRAIN
 
-const RES := {"stone": "Stein", "wood": "Holz", "scrap": "Schrott",
-	"wall_a": "Wandteil schmal", "wall_b": "Wandteil breit", "wall_c": "Wandteil hoch", "wall_d": "Wandteil mittel", "rocket": "Raketenturm"}
+const WALL_H := 2.7   # Stockwerkhöhe
+const ROOF_H := 2.1
+const CELL := 3.0
+const COOK_TIME := 10.0
+const DAY := 1200.0   # Sekunden für Tag und Nacht
 
-const FULL_WALL := [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.5)]]
+## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
+## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat"}   # Gegenstand in der Hand → Ding auf der Insel
+const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
+const ITEMS := {
+	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
+	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "blueprint", "hold": [Vector3(0.42, 1.12, 0.5), Vector3(-14, -12, 0), 0.75]},
+	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
+	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
+	"grass": {"name": "Gras", "max": 64, "model": "grass", "zoom": 0.4},
+	"rope": {"name": "Seil", "max": 64, "model": "flotsam#rope"},
+	"bamboo": {"name": "Bambus", "max": 64, "model": "bamboo_pole", "hold": [Vector3(0.55, 1.4, 0.45), Vector3(-25, 0, 12), 0.7]},
+	"stone": {"name": "Stein", "max": 64, "model": "stone"},
+	"flint": {"name": "Feuerstein", "max": 64, "model": "flint"},
+	"wood": {"name": "Holz", "max": 64, "model": "log", "hold": [Vector3(0.6, 1.0, 0.6), Vector3(15, 60, 0), 0.7]},
+	"leaf": {"name": "Palmblatt", "max": 64, "model": "leaf", "zoom": 0.7},
+	"crab_raw": {"name": "Rohe Krabbe", "max": 16, "model": "crab", "cooks": "crab_cooked"},
+	"crab_cooked": {"name": "Gebratene Krabbe", "max": 16, "model": "crab", "red": true, "food": [45.0, 30.0]},
+	"fish_raw": {"name": "Roher Fisch", "max": 16, "model": "fish", "cooks": "fish_cooked"},
+	"fish_cooked": {"name": "Gebratener Fisch", "max": 16, "model": "fish", "tint": Color(0.75, 0.5, 0.3), "food": [40.0, 20.0]},
+	"tuna_raw": {"name": "Roher Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "cooks": "tuna_cooked"},
+	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
+	"coconut": {"name": "Kokosnuss", "max": 16, "model": "coconut", "food": [8.0, 30.0]},
+	"campfire": {"name": "Lagerfeuer", "max": 8, "model": "campfire", "zoom": 0.4},
+	"desk": {"name": "Tisch", "max": 4, "model": "desk", "zoom": 0.35},
+	"boat": {"name": "Fischerboot", "max": 1, "model": "boat", "zoom": 0.16},
+	"hammock": {"name": "Hängematte", "max": 4, "model": "hammock", "zoom": 0.25},
+	"spyglass": {"name": "Fernglas", "max": 1, "model": "spyglass", "hold": [Vector3(0.5, 1.0, 0.45), Vector3(12, 14, 0), 0.9]},
+	"pitcher": {"name": "Krug (leer)", "max": 1, "model": "pitcher"},
+	"pitcher_full": {"name": "Krug mit Wasser", "max": 1, "model": "pitcher", "food": [0.0, 60.0], "leaves": "pitcher"},
+	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
+}
 
+## "any": Reihenfolge egal. Sonst zählt das Muster, auch gespiegelt und verschoben. "each": so viel liegt auf jedem Feld.
+const RECIPES := [
+	{"out": "rope", "n": 1, "any": true, "grid": [["grass", "grass", "grass"]]},
+	{"out": "spear", "n": 1, "grid": [["", "", "stone"], ["", "rope", ""], ["bamboo", "", ""]]},
+	{"out": "boat", "n": 1, "grid": [["wood", "rope", "wood"], ["wood", "wood", "wood"]]},
+	{"out": "pick", "n": 1, "grid": [["stone", "rope", "stone"], ["", "bamboo", ""]]},
+	{"out": "campfire", "n": 1, "any": true, "grid": [["", "flint", ""], ["wood", "wood", "wood"]]},
+	{"out": "desk", "n": 1, "grid": [["wood", "wood", "wood"], ["wood", "rope", "wood"]]},
+	{"out": "hammock", "n": 1, "each": 5, "grid": [["grass", "", "grass"]]},
+]
+
+## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
+const SHIP := [
+	{"name": "Kiel", "part": "keel", "cost": {"wood": 16, "rope": 4}},
+	{"name": "Rumpf", "part": "hull", "cost": {"wood": 40, "rope": 8}},
+	{"name": "Deck", "part": "deck", "cost": {"wood": 28, "rope": 4}},
+	{"name": "Mast", "part": "mast", "cost": {"wood": 20, "rope": 8}},
+	{"name": "Segel", "part": "sail", "cost": {"leaf": 30, "rope": 12}},
+]
+
+const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(0, 2.36, 0), Vector3(1.4, 0.48, 0.2)]]
 const THINGS := {
-	# Rohstoffquellen, mit der Spitzhacke abbauen
-	"tree_a": {"kind": "node", "name": "Baum", "model": "trees#tree_a", "hp": 7, "gives": "wood", "amount": 2, "col": [[Vector3(0, 1.5, 0), Vector3(0.7, 3, 0.7)]]},
-	"tree_b": {"kind": "node", "name": "Baum", "model": "trees#tree_b", "hp": 5, "gives": "wood", "amount": 2, "col": [[Vector3(0, 1.5, 0), Vector3(0.45, 3, 0.45)]]},
-	"tree_c": {"kind": "node", "name": "Baum", "model": "trees#tree_c", "hp": 4, "gives": "wood", "amount": 2, "col": [[Vector3(0, 1.5, 0), Vector3(0.4, 3, 0.4)]]},
-	"rock": {"kind": "node", "name": "Steinhaufen", "model": "rock", "hp": 7, "gives": "stone", "amount": 3, "col": [[Vector3(0, 0.42, 0), Vector3(2.1, 0.85, 1.9)]]},
-	# Autowracks: Deckung und Schrott. "area" ist die belegte Fläche
-	"car_a": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_a", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.4, 4.3), "col": [[Vector3(0, 0.5, 0), Vector3(1.8, 0.9, 4.2)], [Vector3(0, 1.1, 0.2), Vector3(1.5, 0.5, 2.1)]]},
-	"car_b": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_b", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.8, 1.4, 3.9), "col": [[Vector3(0, 0.5, 0), Vector3(1.7, 0.9, 3.8)], [Vector3(0, 1.1, 0.4), Vector3(1.4, 0.5, 2.4)]]},
-	"car_c": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_c", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.8, 4.6), "col": [[Vector3(0, 0.55, 0), Vector3(1.8, 1.0, 4.5)], [Vector3(0, 1.4, 0.45), Vector3(1.6, 0.75, 3.2)]]},
-	"car_d": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_d", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(2.0, 1.7, 5.1), "col": [[Vector3(0, 0.55, 0), Vector3(1.9, 1.0, 5.0)], [Vector3(0, 1.35, -0.3), Vector3(1.6, 0.6, 1.8)]]},
-	"car_e": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_e", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.6, 3.9), "col": [[Vector3(0, 0.55, 0), Vector3(1.8, 0.9, 3.8)], [Vector3(0, 1.25, 0.4), Vector3(1.5, 0.65, 2.0)]]},
-	"car_f": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_f", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.4, 4.4), "col": [[Vector3(0, 0.5, 0), Vector3(1.8, 0.9, 4.3)], [Vector3(0, 1.1, 0.5), Vector3(1.5, 0.5, 2.9)]]},
-	# Fundsachen
-	"p_stone": {"kind": "pickup", "name": "Stein", "model": "stone", "size": Vector3(0.42, 0.28, 0.4), "gives": "stone", "amount": 2},
-	"p_wood": {"kind": "pickup", "name": "Holz", "model": "log", "gives": "wood", "amount": 3},
-	"p_scrap": {"kind": "pickup", "name": "Schrott", "model": "scrap", "gives": "scrap", "amount": 3},
-	"p_ammo": {"kind": "pickup", "name": "Munition", "model": "ammo", "gives": "ammo", "amount": 1},
-	"p_medkit": {"kind": "pickup", "name": "Verbandskasten", "model": "medkit", "gives": "heal", "amount": 60},
-	"p_pistol": {"kind": "pickup", "name": "Pistole", "model": "pistol", "gives": "pistol", "amount": 1, "lift": 0.25, "zoom": 1.5},
-	"p_shotgun": {"kind": "pickup", "name": "Schrotflinte", "model": "shotgun", "gives": "shotgun", "amount": 1, "lift": 0.25, "zoom": 1.3},
-	"p_rifle": {"kind": "pickup", "name": "Sturmgewehr", "model": "rifle", "gives": "rifle", "amount": 1, "lift": 0.25, "zoom": 1.3},
-	"p_industrial": {"kind": "pickup", "name": "Industriepistole", "model": "industrial", "gives": "industrial", "amount": 1, "lift": 0.3, "zoom": 1.5},
-	"p_cyborg": {"kind": "pickup", "name": "Cyborg-Gewehr", "model": "cyborg", "gives": "cyborg", "amount": 1, "lift": 0.35, "zoom": 1.2},
-	"p_scifi": {"kind": "pickup", "name": "Strahlengewehr", "model": "scifi", "gives": "scifi", "amount": 1, "lift": 0.3, "zoom": 1.2},
-	"p_missile_turret": {"kind": "pickup", "name": "Raketenturm", "model": "missile_turret", "size": Vector3(0.92, 0.755, 0.95), "gives": "rocket", "amount": 1},
-	"p_wall_a": {"kind": "pickup", "name": "Wandteil schmal", "model": "found_walls#wall_a", "gives": "wall_a", "amount": 1, "lean": true},
-	"p_wall_b": {"kind": "pickup", "name": "Wandteil breit", "model": "found_walls#wall_b", "gives": "wall_b", "amount": 1, "lean": true},
-	"p_wall_c": {"kind": "pickup", "name": "Wandteil hoch", "model": "found_walls#wall_c", "gives": "wall_c", "amount": 1, "lean": true},
-	"p_wall_d": {"kind": "pickup", "name": "Wandteil mittel", "model": "found_walls#wall_d", "gives": "wall_d", "amount": 1, "lean": true},
-	# Bauteile. "wall": Enden rasten aneinander ein, Stapeln und Anbringen möglich
-	"stone_wall": {"kind": "build", "name": "Steinwand", "model": "stone_wall", "size": Vector3(3, 2.6, 0.5), "hp": 500, "cost": {"stone": 6}, "wall": true, "textured": true, "col": FULL_WALL},
-	"slit_wall": {"kind": "build", "name": "Schießscharte", "model": "slit_wall", "size": Vector3(3, 2.6, 0.5), "hp": 420, "cost": {"stone": 5}, "wall": true, "textured": true, "col": [
-		[Vector3(0, 0.6, 0), Vector3(3, 1.2, 0.5)], [Vector3(0, 2.3, 0), Vector3(3, 0.6, 0.5)],
-		[Vector3(-1.05, 1.6, 0), Vector3(0.9, 0.8, 0.5)], [Vector3(1.05, 1.6, 0), Vector3(0.9, 0.8, 0.5)]]},
-	"wood_wall": {"kind": "build", "name": "Holzwand", "model": "wood_wall", "size": Vector3(3, 2.6, 0.2), "hp": 220, "cost": {"wood": 4}, "wall": true, "col": [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.2)]]},
-	"gate": {"kind": "build", "name": "Tor", "model": "gate", "size": Vector3(3, 2.6, 0.3), "hp": 320, "cost": {"wood": 6, "scrap": 2}, "wall": true, "door": true, "col": [
-		[Vector3(-1.4, 1.3, 0), Vector3(0.2, 2.6, 0.3)], [Vector3(1.4, 1.3, 0), Vector3(0.2, 2.6, 0.3)],
-		[Vector3(0, 2.5, 0), Vector3(3, 0.2, 0.3)], [Vector3(0, 1.2, 0), Vector3(2.6, 2.4, 0.16)]]},
-	"ramp": {"kind": "build", "name": "Schützenpodest", "model": "ramp", "size": Vector3(1.8, 1.4, 3.4), "hp": 200, "cost": {"wood": 6}, "ramp": true},
-	"spikes": {"kind": "build", "name": "Stachelfalle", "model": "spikes", "size": Vector3(2, 0.6, 2), "hp": 200, "cost": {"wood": 3, "scrap": 2}, "trap": true},
-	"turret": {"kind": "build", "name": "Geschützturm", "model": "turret", "size": Vector3(1, 1.7, 1), "hp": 260, "cost": {"scrap": 12, "stone": 4}, "shot": {"range": 24.0, "cool": 0.4, "dmg": 13.0, "eye": 1.4}, "col": [[Vector3(0, 0.25, 0), Vector3(1, 0.5, 1)], [Vector3(0, 1.0, 0), Vector3(0.5, 1.2, 0.6)]]},
-	"missile_turret": {"kind": "build", "name": "Raketenturm", "model": "missile_turret", "size": Vector3(1.83, 1.51, 1.9), "hp": 420, "cost": {"rocket": 1}, "found": true, "shot": {"range": 50.0, "cool": 2.6, "dmg": 85.0, "eye": 1.2, "radius": 3.5}, "col": [[Vector3(0, 0.3, 0), Vector3(1.5, 0.6, 1.5)], [Vector3(0, 1.0, 0), Vector3(1.5, 0.9, 1.2)]]},
-	"wall_a": {"kind": "build", "name": "Wandteil schmal", "model": "found_walls#wall_a", "size": Vector3(1.59, 2.1, 0.2), "hp": 260, "cost": {"wall_a": 1}, "wall": true, "found": true, "col": [[Vector3(0, 1.05, 0), Vector3(1.59, 2.1, 0.2)]]},
-	"wall_b": {"kind": "build", "name": "Wandteil breit", "model": "found_walls#wall_b", "size": Vector3(4.18, 2.58, 0.22), "hp": 480, "cost": {"wall_b": 1}, "wall": true, "found": true, "col": [[Vector3(0, 1.05, 0), Vector3(4.18, 2.1, 0.22)]]},
-	"wall_c": {"kind": "build", "name": "Wandteil hoch", "model": "found_walls#wall_c", "size": Vector3(2.13, 2.86, 0.2), "hp": 360, "cost": {"wall_c": 1}, "wall": true, "found": true, "col": [[Vector3(0, 1.25, 0), Vector3(2.13, 2.5, 0.2)]]},
-	"wall_d": {"kind": "build", "name": "Wandteil mittel", "model": "found_walls#wall_d", "size": Vector3(3.02, 2.2, 0.2), "hp": 360, "cost": {"wall_d": 1}, "wall": true, "found": true, "col": [[Vector3(0, 0.95, 0), Vector3(3.02, 1.9, 0.2)]]},
+	# Zum Ernten
+	"palm": {"kind": "node", "name": "Palme", "model": "palm", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 2, 0), Vector3(0.55, 4, 0.55)]]},
+	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
+	"tuft": {"kind": "node", "name": "Hohes Gras", "model": "grass", "hp": 1, "regrow": 150.0, "soft": true, "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.6)]]},
+	"pile": {"kind": "node", "name": "Steinhaufen", "model": "stone_pile", "hp": 9, "regrow": 300.0, "col": [[Vector3(0, 0.22, 0), Vector3(1.6, 0.44, 2.0)], [Vector3(0, 0.42, 0), Vector3(0.8, 0.3, 0.9)]]},
+	# Feste Dinge
+	"spring": {"kind": "spring", "name": "Quelle", "model": "spring", "col": [[Vector3(0, 0.1, 0), Vector3(2.7, 0.3, 2.7)]]},
+	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
+	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
+	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
+	"skull": {"kind": "deco", "name": "Totenkopf", "model": "skull", "col": []},
+	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
+	"hoard": {"kind": "deco", "name": "Goldhaufen", "model": "gold", "col": []},
+	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
+	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
+	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
+	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
+	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 1.5, 0), Vector3(2.6, 3.0, 9.6)]]},
+	# Hausbau. "slot": was sich einen Platz teilt, "mid": Höhe der Mitte zum Anvisieren
+	"h_floor": {"kind": "build", "slot": "floor", "name": "Boden", "model": "house#h_floor", "mid": 0.0, "cost": {"wood": 4}, "col": [[Vector3(0, 0, 0), Vector3(3, 0.2, 3)]]},
+	"h_wall": {"kind": "build", "slot": "wall", "name": "Wand", "model": "house#h_wall", "mid": 1.3, "cost": {"wood": 4}, "col": [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.2)]]},
+	"h_doorway": {"kind": "build", "slot": "wall", "name": "Wand mit Tür", "model": "house#h_doorway", "door": true, "mid": 1.3, "cost": {"wood": 5}, "col": [HALF[0], HALF[1], HALF[2], [Vector3(0, 1.05, 0), Vector3(1.36, 2.1, 0.12)]]},
+	"h_window": {"kind": "build", "slot": "wall", "name": "Wand mit Fenster", "model": "house#h_window", "mid": 1.3, "cost": {"wood": 5}, "col": [HALF[0], HALF[1], HALF[2], [Vector3(0, 0.48, 0), Vector3(1.4, 0.96, 0.2)], [Vector3(0, 1.5, 0), Vector3(1.4, 1.1, 0.1)]]},
+	"h_roof": {"kind": "build", "slot": "roof", "name": "Dach", "model": "house#h_roof", "mid": 1.0, "cost": {"wood": 5}, "hull": [Vector3(1.5, -0.15, 1.74), Vector3(1.5, 0.02, 1.74), Vector3(1.5, 2.1, -1.5), Vector3(1.5, 2.27, -1.5)]},
+	"h_gable": {"kind": "build", "slot": "gable", "name": "Giebel", "model": "house#h_gable", "mid": 0.7, "cost": {"wood": 3}, "hull_z": [Vector3(-1.5, 0, 0.1), Vector3(1.5, 0, 0.1), Vector3(-1.5, 2.1, 0.1)]},
+	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
+const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs"]
 
-const BUILD_BAR := ["stone_wall", "slit_wall", "wood_wall", "gate", "ramp", "spikes", "turret", "missile_turret", "wall_a", "wall_b", "wall_c", "wall_d"]
+## Inhalt der Schatztruhen: Gold ist immer dabei, dazu ein Bündel Baumaterial und selten das Fernglas
+const LOOT := [["wood", 8, 16], ["rope", 3, 6], ["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const SPYGLASS_CHANCE := 0.25
+const CHESTS := 3
 
-const WEAPON_ORDER := ["pick", "pistol", "shotgun", "rifle", "industrial", "cyborg", "scifi"]
-const WEAPONS := {
-	"pick": {"name": "Spitzhacke", "dmg": 34.0, "rate": 0.5, "range": 3.4},
-	"pistol": {"name": "Pistole", "dmg": 32.0, "rate": 0.2, "range": 90.0, "mag": 12, "reload": 1.2, "pellets": 1, "spread": 0.006, "kick": 0.02, "pack": 24, "pos": Vector3(0.2, -0.19, -0.5), "muzzle": Vector3(0, 0.05, -0.2)},
-	"shotgun": {"name": "Schrotflinte", "dmg": 14.0, "rate": 0.8, "range": 40.0, "mag": 6, "reload": 2.2, "pellets": 9, "spread": 0.05, "kick": 0.06, "pack": 12, "pos": Vector3(0.2, -0.22, -0.56), "muzzle": Vector3(0, 0.05, -0.68)},
-	"rifle": {"name": "Sturmgewehr", "dmg": 24.0, "rate": 0.1, "range": 110.0, "mag": 30, "reload": 1.9, "pellets": 1, "spread": 0.014, "kick": 0.012, "pack": 60, "auto": true, "pos": Vector3(0.2, -0.22, -0.56), "muzzle": Vector3(0, 0.045, -0.6)},
-	"industrial": {"name": "Industriepistole", "dmg": 62.0, "rate": 0.38, "range": 90.0, "mag": 8, "reload": 1.5, "pellets": 1, "spread": 0.005, "kick": 0.045, "pack": 16, "pos": Vector3(0.21, -0.18, -0.58), "muzzle": Vector3(0, 0.06, -0.22)},
-	"cyborg": {"name": "Cyborg-Gewehr", "dmg": 15.0, "rate": 0.24, "range": 55.0, "mag": 18, "reload": 2.3, "pellets": 3, "spread": 0.022, "kick": 0.02, "pack": 36, "auto": true, "trace": Color(1, 0.55, 0.15), "pos": Vector3(0.27, -0.27, -0.85), "muzzle": Vector3(0, 0.06, -0.6)},
-	"scifi": {"name": "Strahlengewehr", "dmg": 130.0, "rate": 1.0, "range": 160.0, "mag": 5, "reload": 2.4, "pellets": 1, "spread": 0.001, "kick": 0.05, "pack": 10, "trace": Color(0.35, 0.95, 1), "pos": Vector3(0.24, -0.25, -0.82), "muzzle": Vector3(0, 0.08, -0.62)},
-}
+## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen
+const HANG_MIN := 2.0
+const HANG_MAX := 4.5
+const HANG_H := 0.65   # tiefster Punkt über dem Boden
 
-const ALIEN_ORDER := ["runner", "shooter", "brute"]
-const ALIENS := {
-	"runner": {"model": "monster", "hp": 95.0, "speed": 4.7, "dmg": 11.0, "wall_dmg": 15.0, "rate": 0.9, "reach": 1.3, "radius": 0.4, "height": 1.7, "tint": Color(1, 1, 1)},
-	"shooter": {"model": "alien_shooter", "hp": 75.0, "speed": 3.1, "dmg": 11.0, "wall_dmg": 16.0, "rate": 1.9, "reach": 20.0, "radius": 0.4, "height": 1.8, "ranged": true, "tint": Color(1, 1, 1)},
-	"brute": {"model": "monster", "hp": 560.0, "speed": 2.5, "dmg": 34.0, "wall_dmg": 75.0, "rate": 1.4, "reach": 1.9, "radius": 0.75, "height": 2.9, "tint": Color(1.0, 0.45, 0.38)},
-}
+## Fischerboot: für Fahrten vor der Küste. Der erste Platz rudert, Orte im Boot gemessen
+const SEATS := [Vector3(0, 0.14, 1.15), Vector3(0, 0.14, -0.1), Vector3(0, 0.14, -1.1)]
+const BOAT_Y := -0.1     # Höhe des Bodens im Wasser
+const BOAT_SPEED := 5.5
+const BOAT_LIMIT := 90.0
 
-const CORE_HP := 2500.0
-const PLAYER_HP := 100.0
-## Steht in der Basis und muss überleben
-const CORE_SIZE := Vector3(2.0, 1.5, 1.2)
+const CRAB_HP := 40.0
 
-## Kleine Ruinen aus Mauerstücken: [von, bis, Höhe am Anfang, Höhe am Ende].
-## Dieselben Daten bauen Modell und Kollision.
-const RUIN_THICK := 0.5
-const RUINS := {
-	"ruin_s": [
-		[Vector2(-3, -2.5), Vector2(3, -2.5), 2.6, 1.6], [Vector2(-3, -2.5), Vector2(-3, 2.5), 2.6, 1.0],
-		[Vector2(3, -2.5), Vector2(3, 0), 1.6, 0.8]],
-}
-## Gebäude, in denen eine Partie starten kann. Kollision kommt aus dem Knoten
-## "col-colonly" der GLB, siehe tools/prepare_models.mjs.
-## Eingang: [aussen, innen] vor der Drehung. Entlang dieser Linie bleibt der Weg frei.
-const BASES := {
-	"ruin_church": [Vector2(11.5, 0.5), Vector2(4.5, 0.5)],
-	"ruin_kiltenanlea": [Vector2(0.5, 8.5), Vector2(0.5, 2.5)],
-}
-
-## Kollisionskästen [Mitte, Grösse] fester Gebäude
-static func prop_boxes(kind: String) -> Array:
-	match kind:
-		"hut":
-			return [[Vector3(0, 1.25, -1.9), Vector3(4.2, 2.6, 0.2)], [Vector3(-2.05, 1.25, 0), Vector3(0.2, 2.6, 4)],
-				[Vector3(2.05, 1.25, -0.8), Vector3(0.2, 2.6, 2.4)], [Vector3(0, 2.65, 0), Vector3(4.8, 0.2, 4.6)]]
-		"generator":
-			return [[Vector3(0, 0.75, 0), CORE_SIZE]]
-		"well":
-			return [[Vector3(0, 0.45, 0), Vector3(2, 0.9, 2)]]
-		"tractor":
-			return [[Vector3(0, 0.9, -0.3), Vector3(1.8, 1.8, 3)]]
-	var out := []
-	for w in RUINS[kind]:
-		# In Stücken von rund einem Meter, damit die schräge Mauerkrone passt
-		var a: Vector2 = w[0]
-		var b: Vector2 = w[1]
-		var n := maxi(1, roundi(a.distance_to(b)))
-		for i in n:
-			var c := a.lerp(b, (i + 0.5) / n)
-			var h := lerpf(w[2], w[3], (i + 0.5) / n)
-			var l := a.distance_to(b) / n
-			out.append([Vector3(c.x, h / 2, c.y), Vector3(l, h, RUIN_THICK) if absf(b.x - a.x) > 0.01 else Vector3(RUIN_THICK, h, l)])
-	return out
+## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
+static func thing(type: String) -> Dictionary:
+	if type.begins_with("p_"):
+		var item := type.substr(2)
+		return {"kind": "pickup", "item": item, "name": ITEMS[item].name, "model": ITEMS[item].model}
+	return THINGS[type]
 
 static func scene(model: String) -> Node3D:
 	var parts := model.split("#")
@@ -138,7 +132,7 @@ static func scene(model: String) -> Node3D:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(i) as BaseMaterial3D
-			# Selbst gebaute Modelle tragen ihre Farben in den Eckpunkten
+			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
 	if parts.size() == 1:
@@ -148,47 +142,39 @@ static func scene(model: String) -> Node3D:
 		push_error("Teil %s fehlt in %s" % [parts[1], path])
 		return root
 	part.owner = null
-	for c in part.find_children("*", "", true, false):
-		c.owner = null
 	part.get_parent().remove_child(part)
 	root.free()
+	part.position = Vector3.ZERO
 	var holder := Node3D.new()
 	holder.add_child(part)
 	return holder
 
-static func bounds(n: Node, xf := Transform3D.IDENTITY) -> AABB:
-	var out := AABB()
-	var first := true
-	if n is MeshInstance3D:
-		out = xf * n.get_aabb()
-		first = false
-	for c in n.get_children():
-		if c is Node3D:
-			var b := bounds(c, xf * c.transform)
-			if b.size != Vector3.ZERO:
-				out = b if first else out.merge(b)
-				first = false
-	return out
+static var red_mat: StandardMaterial3D
 
-## Modell auf Zielgrösse bringen, Unterkante auf 0, mittig.
-static func fitted(model: String, size: Vector3) -> Node3D:
-	var n := scene(model)
-	var b := bounds(n)
-	var s := size / b.size
-	# Kleine Abweichungen nicht verzerren
-	for i in 3:
-		if absf(s[i] - 1.0) < 0.35 and size.length() > 1.0:
-			s[i] = 1.0
-	var c := b.get_center()
-	var holder := Node3D.new()
-	holder.add_child(n)
-	n.scale = s
-	if not s.is_equal_approx(Vector3.ONE):
-		n.position = -Vector3(c.x, b.position.y, c.z) * s
-	return holder
+static func item_model(item: String) -> Node3D:
+	var d: Dictionary = ITEMS[item]
+	var m := scene(d.model)
+	if d.has("red"):
+		if red_mat == null:
+			red_mat = StandardMaterial3D.new()
+			red_mat.vertex_color_use_as_albedo = true
+			red_mat.albedo_color = Color(2.6, 0.75, 0.4)
+			red_mat.roughness = 0.5
+			red_mat.emission_enabled = true
+			red_mat.emission = Color(0.35, 0.06, 0.01)
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			mi.material_override = red_mat
+	if d.has("tint"):
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			for i in mi.mesh.get_surface_count():
+				var mat: BaseMaterial3D = mi.mesh.surface_get_material(i).duplicate()
+				mat.albedo_color = d.tint
+				mi.set_surface_override_material(i, mat)
+	m.scale = Vector3.ONE * d.get("zoom", 1.0)
+	return m
 
-static func cost_text(cost: Dictionary) -> String:
+static func cost_text(cost: Dictionary, have := {}) -> String:
 	var p := []
 	for k in cost:
-		p.append("%d %s" % [cost[k], RES[k]])
+		p.append("%d/%d %s" % [have.get(k, 0), cost[k], ITEMS[k].name] if not have.is_empty() else "%d %s" % [cost[k], ITEMS[k].name])
 	return ", ".join(p)

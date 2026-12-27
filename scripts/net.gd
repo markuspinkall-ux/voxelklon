@@ -9,11 +9,10 @@ signal lost(reason: String)
 
 var version: String = ProjectSettings.get_setting("application/config/version")
 var args := {}
-var settings := {"prep": 1800.0, "pause": 180.0, "waves": 5}
-var server_name := "Destroy All"
+var server_name := "Hijacked Ship"
 var password := ""  # vom Server verlangt oder vom Client mitgeschickt
 var status_file := ""
-var max_players := 8
+var max_players := 6   # ein Bündnis, siehe Game.CREW_MAX
 var dedicated := false
 var port := PORT
 var online := false
@@ -39,9 +38,6 @@ func _ready() -> void:
 	dedicated = args.has("server") or OS.has_feature("dedicated_server")
 	if args.has("config"):
 		_load_config(args["config"])
-	for k in settings:
-		if args.has(k):
-			settings[k] = maxf(1.0, float(args[k]))
 	port = int(args.get("port", port))
 	password = args.get("password", password)
 	status_file = args.get("status-file", status_file)
@@ -56,7 +52,7 @@ func _ready() -> void:
 			_close()
 			lost.emit("Die Verbindung zum Server ist abgebrochen."))
 
-## Serverdatei im Format von server/server.cfg.
+## Serverdatei data/server.cfg. Einen Abschnitt [match] aus der Zeit von „Destroy All“ darf sie behalten, er zählt nicht mehr.
 func _load_config(path: String) -> void:
 	var f := ConfigFile.new()
 	var err := f.load(path)
@@ -66,12 +62,11 @@ func _load_config(path: String) -> void:
 		return
 	port = int(f.get_value("server", "port", port))
 	server_name = str(f.get_value("server", "name", server_name))
+	if server_name == "Destroy All":
+		server_name = "Hijacked Ship"
 	password = str(f.get_value("server", "password", password))
-	max_players = clampi(int(f.get_value("server", "max_players", max_players)), 1, 32)
+	max_players = clampi(int(f.get_value("server", "max_players", max_players)), 1, Game.CREW_MAX)
 	status_file = str(f.get_value("server", "status_file", status_file))
-	settings["prep"] = maxf(1.0, float(f.get_value("match", "prep_minutes", 30)) * 60.0)
-	settings["pause"] = maxf(1.0, float(f.get_value("match", "pause_minutes", 3)) * 60.0)
-	settings["waves"] = maxi(1, int(f.get_value("match", "waves", 5)))
 
 func solo() -> void:
 	seeking = false

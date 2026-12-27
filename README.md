@@ -1,83 +1,110 @@
-# Destroy All
+# Hijacked Ship
 
-Koop-Ego-Shooter mit Basisbau in Godot 4.7. Ihr startet in einer Kirchenruine auf einer jedes Mal neuen Karte,
-sammelt Rohstoffe und Waffen, baut die Ruine aus und verteidigt nachts den Generator gegen Ausserirdische.
-
-Ablauf: Warteraum, 30 Minuten Vorbereitung, 5 Wellen mit je 3 Minuten Pause. Verloren ist die Partie, wenn der
-Generator zerstört ist oder alle gleichzeitig gefallen sind. Danach beginnt eine neue Runde auf einer neuen Karte.
+Piraten-Überlebensspiel in der Ich-Perspektive mit Godot 4.7, allein oder als Bündnis mit bis zu 6 Spielern.
+Ihr strandet auf einer einsamen Insel und habt nur eine Pistole mit einer Kugel und die Blaupause für einen Einmaster.
+Alles andere erntet, jagt und baut ihr selbst, bis das Schiff ablegen kann.
 
 ## Spielen
 
-Paket aus dem [neuesten Release](https://github.com/markuspinkall-ux/voxelklon/releases/latest) in einen festen Ordner entpacken und
-`DestroyAll.exe` (Windows) oder `DestroyAll.x86_64` (Linux) starten. Beim ersten Start trägt sich das Spiel ins
-Startmenü ein, eine Installation braucht es nicht. Nach dem Verschieben des Ordners einmal von Hand starten, dann stimmt
-der Eintrag wieder. Abschalten: Einstellungen, „Im Startmenü anzeigen“.
+Paket aus dem [neuesten Release](https://github.com/markuspinkall-ux/voxelklon/releases/latest) in einen festen Ordner entpacken:
+`hijacked-ship-windows.zip` mit `HijackedShip.exe` oder `hijacked-ship-linux.tar.gz` mit `HijackedShip.x86_64`.
+Beim ersten Start trägt sich das Spiel ins Startmenü ein und ersetzt dort den Vorgänger „Destroy All“.
+Nach dem Verschieben des Ordners einmal von Hand starten. Abschalten: Einstellungen, „Im Startmenü anzeigen“.
 
 Unter Linux im Terminal, auch zum Aktualisieren:
 
 ```sh
-mkdir -p ~/DestroyAll && cd ~/DestroyAll
-curl -fL https://github.com/markuspinkall-ux/voxelklon/releases/latest/download/destroy-all-linux.tar.gz | tar xz
-./DestroyAll.x86_64
+mkdir -p ~/HijackedShip && cd ~/HijackedShip
+curl -fL https://github.com/markuspinkall-ux/voxelklon/releases/latest/download/hijacked-ship-linux.tar.gz | tar xz
+./HijackedShip.x86_64
 ```
 
-`install.sh` gehört zum Spielserver und wird zum Spielen nicht gebraucht.
+`destroy-all-linux.tar.gz` ist nur für den Spielserver.
 
 ## Steuerung
 
 | Taste | Wirkung |
 |---|---|
-| W A S D, Umschalt, Leertaste | laufen, rennen, springen |
-| Linke Maus | schießen, hacken, bauen |
-| R | nachladen, im Baumodus drehen |
-| 1 bis 7, Mausrad | Waffe, im Baumodus Bauteil |
-| E | aufheben, Tor öffnen |
-| B oder Q | Baumodus |
-| X | Bauteil abreißen |
-| F | Taschenlampe |
-| G | bereit. Sind alle bereit, beginnt die nächste Phase sofort |
-| F1, Esc | Hilfe, Menü |
+| W A S D, Umschalt, Leertaste | laufen, rennen, springen, im Wasser auftauchen |
+| Strg | abtauchen. Unter Wasser schwimmt man dahin, wohin man schaut |
+| Linke Maus | schlagen, ernten, stechen, schießen, bauen |
+| Rechte Maus | essen und trinken, durchs Fernglas schauen |
+| E | aufheben, benutzen, braten, schlafen, am Schiff bauen |
+| Tab oder I | Rucksack und Handwerk |
+| 1 bis 9, Mausrad | Schnellleiste |
+| Q | Gegenstand fallen lassen |
+| B | Hausbau: 1 bis 7 wählt das Teil, R dreht, X reißt ab |
+| F1, Esc | Hilfe, Pause |
 
-Mit der Spitzhacke baut man Bäume und Steinhaufen ab, schlachtet Autowracks aus und repariert Wände. Rohstoffe teilen sich alle.
-Gefundene Wandteile stehen frei oder werden an einer vorhandenen Wand angebracht. Ein gefundener Raketenturm wird im Baumodus aufgestellt und schießt von selbst.
+## Handwerk
+
+Zutaten im Feld aus 3 x 3 Plätzen anordnen oder das Rezept anklicken.
+
+| Ergebnis | Zutaten |
+|---|---|
+| Seil | 3 Gras |
+| Speer | Stein, Seil, Bambus |
+| Spitzhacke | 2 Steine, Seil, Bambus |
+| Fischerboot | 5 Holz, Seil |
+| Lagerfeuer | 3 Holz, Feuerstein (mit der Spitzhacke aus einem Steinhaufen) |
+| Tisch | 5 Holz, Seil |
+| Hängematte | 10 Gras: 5 links, 5 rechts, ein Platz dazwischen frei |
+
+- **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
+- **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Delfine und der Blauwal sind friedlich.
+- **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe.
+- **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein.
+- **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
+- **Schatztruhen:** enthalten Gold, Baumaterial und selten ein Fernglas. Später tauchen neue auf.
+- **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Sind alle an Bord, legt es ab und eine neue Insel beginnt.
 
 ## Server auf Gibeon OS Server
+
+Wer den Server schon für „Destroy All“ eingerichtet hat, muss nichts tun: Er spielt das neue Spiel als Update ein,
+Ordner, Dienst und Port bleiben gleich. Deshalb heißen Paket, Dienst und Ordner dort weiter `destroy-all`.
+
+Neu einrichten:
 
 1. Im Server Center unter **Shop** Node.js installieren.
 2. Unter **System › Befehl ausführen** das Spiel eintragen. Der Befehl ergänzt eine vorhandene Liste:
    ```sh
-   python3 -c "import json,os; p='/var/srv/sites/gibeon-spiele.json'; d=json.load(open(p)) if os.path.exists(p) else {}; d['destroy-all']={'name':'Destroy All','repo':'markuspinkall-ux/voxelklon','port':24680}; json.dump(d,open(p,'w'),indent=1)"
+   python3 -c "import json,os; p='/var/srv/sites/gibeon-spiele.json'; d=json.load(open(p)) if os.path.exists(p) else {}; d['destroy-all']={'name':'Hijacked Ship','repo':'markuspinkall-ux/voxelklon','port':24680}; json.dump(d,open(p,'w'),indent=1)"
    ```
-3. Im Shop erscheint **Destroy All**: installieren.
+3. Im Shop erscheint **Hijacked Ship**: installieren.
 4. Der Shop öffnet nur TCP, das Spiel braucht UDP. Einmal ausführen:
    ```sh
    firewall-cmd --permanent --add-port=24680/udp && firewall-cmd --reload
    ```
-5. Für Freunde ausserhalb des Heimnetzes im Router Port **24680 (UDP)** auf den Server weiterleiten.
+5. Für Freunde außerhalb des Heimnetzes im Router Port **24680 (UDP)** auf den Server weiterleiten.
 
 Das Spiel verbindet sich beim Start von selbst mit dem Server aus [ui/server.txt](ui/server.txt) (`creaos.duckdns.org`).
-Antwortet er nicht, versucht es das Spiel weiter. Zum Testen lässt sich in den Einstellungen ein anderer Server eintragen,
-zum Beispiel die Adresse im Heimnetz.
+Ein anderer Server lässt sich in den Einstellungen eintragen.
 
 Die Statusseite unter `http://<Server>:24680` zeigt Version und Spieler und bietet das Spiel zum Laden an.
 Das Programm sucht alle 10 Minuten nach einer neuen Version und spielt sie ein, sobald niemand spielt.
 Spiel und Server müssen dieselbe Version haben, sonst nennt das Spiel beide Nummern.
 
-Passwort, Spielerzahl und Zeiten stehen in `/var/srv/sites/destroy-all/data/server.cfg`. Danach
-`systemctl restart gibeon-spiel-destroy-all`. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
+Passwort und Spielerzahl stehen in `/var/srv/sites/destroy-all/data/server.cfg`. Danach
+`systemctl restart gibeon-spiel-destroy-all`. Die Insel samt Häusern, Schiff und Rucksäcken wird jede Minute gespeichert
+(`data/home`) und übersteht Neustarts und Updates. Spieler erkennt der Server an einer zufälligen Kennung auf ihrem
+Rechner, nicht am Namen. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
 
 ## Entwickeln
 
 ```sh
 godot --path .                                   # spielen
-godot --headless --path . -- --server --prep=60  # Server, Vorbereitung in Sekunden
-godot --headless --path . --fixed-fps 60 -- --solo --bot=res://tests/runden.gd
-sh tests/netz.sh                                 # Server und zwei Mitspieler
-./tools/paket.sh                                 # Linux und Windows nach build/paket/
+godot --headless --path . -- --server            # Server
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd   # ganze Kette, ohne Spielstände anzufassen
+sh tests/netz.sh                                 # Server und Mitspieler
+./tools/paket.sh                                 # Pakete nach build/paket/
 ```
 
-Alle Spielwerte stehen in `scripts/catalog.gd`. Eine neue Version entsteht, wenn `config/version` in
+Alle Spielwerte und Rezepte stehen in `scripts/catalog.gd`. Eine neue Version entsteht, wenn `config/version` in
 `project.godot` erhöht und nach `main` übernommen wird.
 
-Modelle liegen in `models/`. Fremde Modelle bereitet `tools/prepare_models.mjs` auf (Boden weg, weniger Dreiecke,
-kleinere Texturen, Kollisionsnetz), eigene erzeugt `tools/make_models.gd`. Urheber und Lizenzen: [ui/lizenzen.txt](ui/lizenzen.txt).
+Der Server entscheidet über Insel, Rucksäcke, Tiere und Schiff. Eine Insel ist ein `Game` mit eigenem Spielstand. Sie gehört
+einem Bündnis (`owner_crew`), Spieler und Bauteile tragen dessen Nummer (`crew`). Darauf bauen weitere Inseln,
+Seefahrt, Kapern und Meutern später auf, heute gibt es eine Insel und ein Bündnis.
+
+Modelle liegen in `models/`. Fremde Modelle bereitet `tools/prepare_models.mjs` auf, eigene erzeugt `tools/make_models.gd`,
+die Symbole zeichnet `tools/make_icons.gd`. Urheber und Lizenzen: [ui/lizenzen.txt](ui/lizenzen.txt).

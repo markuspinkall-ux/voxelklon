@@ -1,62 +1,68 @@
 class_name Thing
 extends StaticBody3D
-## Alles, was herumliegt, abgebaut oder gebaut wird.
+## Alles, was auf der Insel liegt, wächst, brennt oder gebaut wird.
 
+var game: Game
 var id := 0
 var type := ""
 var def := {}
-var hp := 0.0
+var hp := 0.0        # bei Fundstücken die Anzahl
 var parent_id := 0
-var open := false
-var door_shape: CollisionShape3D
+var crew := 0        # Bündnis, dem es gehört. 0: niemandem
+var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände. Boot: wer darin sitzt
 var model: Node3D
-var head: Node3D
 var door: Node3D
-var aim := Vector3.ZERO
-var cool := 0.0
+var door_shape: CollisionShape3D
+var lid: Node3D
+var net_pos := Vector3.ZERO   # Boot: Ort und Richtung vom Server
+var net_yaw := 0.0
+var roll := 0.0
 var shake := 0.0
+var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
+var light: OmniLight3D
+var ghost_mat: StandardMaterial3D
 
 func setup(d: Array, visual: bool) -> void:
 	id = d[0]
 	type = d[1]
-	def = Catalog.THINGS[type]
+	def = Catalog.thing(type)
 	position = d[2]
 	rotation.y = d[3]
+	net_pos = position
+	net_yaw = d[3]
 	hp = d[4]
 	parent_id = d[5]
+	crew = d[7]
 	name = "T%d" % id
 	collision_mask = 0
 	match def.kind:
 		"pickup":
 			collision_layer = Catalog.L_PICKUP
 			var s := SphereShape3D.new()
-			s.radius = 0.75 if def.has("lean") else 0.5
-			_shape(s, Vector3(0, 0.3, 0))
-		"node":
-			collision_layer = Catalog.L_PROP
+			s.radius = 0.35
+			_shape(s, Vector3(0, 0.15, 0))
+		"hammock":   # man stösst nicht dagegen
+			collision_layer = Catalog.L_PICKUP
 		"build":
 			collision_layer = Catalog.L_STRUCT
+		_:
+			collision_layer = Catalog.L_PICKUP if def.has("soft") else Catalog.L_PROP
 	for c in def.get("col", []):
 		var b := BoxShape3D.new()
 		b.size = c[1]
 		door_shape = _shape(b, c[0])
-	if def.has("ramp"):
-		var v := ConvexPolygonShape3D.new()
-		var pts := PackedVector3Array()
-		for x in [-0.9, 0.9]:
-			for p in [Vector3(x, 0, 1.7), Vector3(x, 1.4, -0.5), Vector3(x, 1.4, -1.7), Vector3(x, 0, -1.7)]:
+	for k in ["hull", "hull_z"]:
+		if def.has(k):
+			var v := ConvexPolygonShape3D.new()
+			var pts := PackedVector3Array()
+			for p in def[k]:
 				pts.append(p)
-		v.points = pts
-		_shape(v, Vector3.ZERO)
-	if def.has("trap"):
-		# Nur zum Anvisieren, blockiert niemanden
-		collision_layer = Catalog.L_PICKUP
-		var b := BoxShape3D.new()
-		b.size = def.size
-		_shape(b, Vector3(0, 0.3, 0))
+				pts.append(p * (Vector3(-1, 1, 1) if k == "hull" else Vector3(1, 1, -1)))
+			v.points = pts
+			_shape(v, Vector3.ZERO)
 	if visual:
 		_visual()
-	set_open(d[6])
+	set_data(d[6])
 
 func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
 	var c := CollisionShape3D.new()
@@ -65,65 +71,194 @@ func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
 	add_child(c)
 	return c
 
-static var stone_mat: StandardMaterial3D
-
 static func make_model(t: String) -> Node3D:
-	var d: Dictionary = Catalog.THINGS[t]
-	var m := Catalog.fitted(d.model, d.size) if d.has("size") else Catalog.scene(d.model)
-	if d.has("textured"):
-		stone_look(m)
+	var d := Catalog.thing(t)
+	if d.kind == "pickup":
+		return Catalog.item_model(d.item)
+	var m := Catalog.scene(d.model)
+	if t == "h_doorway":
+		m.add_child(_leaf())
 	return m
 
-## Legt die Steintextur des Sketchfab-Steins über selbst gebautes Mauerwerk.
-static func stone_look(m: Node3D) -> void:
-	if stone_mat == null:
-		var src := Catalog.scene("stone")
-		var from: MeshInstance3D = src.find_children("*", "MeshInstance3D", true, false)[0]
-		stone_mat = from.mesh.surface_get_material(0).duplicate()
-		stone_mat.vertex_color_use_as_albedo = true
-		stone_mat.uv1_triplanar = true
-		stone_mat.uv1_scale = Vector3.ONE * 0.8
-		stone_mat.albedo_color = Color(1.5, 1.5, 1.5)
-		src.free()
-	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		mi.material_override = stone_mat
+## Türblatt, dreht sich um die linke Kante
+static func _leaf() -> Node3D:
+	var hinge := Node3D.new()
+	hinge.name = "Door"
+	hinge.position = Vector3(-0.62, 0.02, 0)
+	hinge.add_child(Catalog.scene("house#Door"))
+	return hinge
 
 func _visual() -> void:
 	model = make_model(type)
 	add_child(model)
-	if def.has("zoom"):
-		model.scale = Vector3.ONE * def.zoom
-	model.position.y += def.get("lift", 0.0)
-	if def.has("lean"):
-		model.rotation_degrees.x = -90
-		model.position.y = 0.12
 	if def.kind == "node":
+		var rng := RandomNumberGenerator.new()
+		rng.seed = id
+		model.scale = Vector3.ONE * rng.randf_range(0.85, 1.15)
+		var far := 160.0 if type != "tuft" else 70.0
+		if def.has("far"):
+			var f := Catalog.scene(def.far)
+			model.add_child(f)
+			for mi in f.find_children("*", "GeometryInstance3D", true, false):
+				mi.visibility_range_begin = 28.0
+				mi.visibility_range_end = far
+				mi.set_meta("far", true)
+			far = 28.0
 		for mi in model.find_children("*", "GeometryInstance3D", true, false):
-			mi.visibility_range_end = 170.0
-	head = model.find_child("Head", true, false)
+			if not mi.has_meta("far"):
+				mi.visibility_range_end = far
+	elif type == "h_floor":
+		if game and position.y - game.terrain.height(position.x, position.z) < 2.2:
+			model.add_child(Catalog.scene("house#h_stilts"))
+	elif def.kind == "spring":
+		var w := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 1.2
+		c.bottom_radius = 1.2
+		c.height = 0.02
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.12, 0.42, 0.5)
+		m.roughness = 0.05
+		m.metallic = 0.2
+		c.material = m
+		w.mesh = c
+		w.position.y = 0.16
+		model.add_child(w)
+	elif def.kind == "fire":
+		_flames()
 	door = model.find_child("Door", true, false)
+	if type == "chest":   # der Deckel klappt um die hintere Kante
+		var top: Node3D = model.find_child("lid", true, false)
+		lid = Node3D.new()
+		lid.position = Vector3(0, 0.5, -0.32)
+		model.add_child(lid)
+		top.owner = null
+		top.reparent(lid, false)
+		top.position = -lid.position
 
-func set_open(v: bool) -> void:
-	open = v
-	if def.has("door"):
-		door_shape.set_deferred("disabled", v)
+func _flames() -> void:
+	light = OmniLight3D.new()
+	light.light_color = Color(1, 0.62, 0.28)
+	light.omni_range = 13
+	light.position.y = 0.9
+	light.shadow_enabled = Cfg.quality > 1
+	add_child(light)
+	for e in [[Color(1, 0.55, 0.12), 0.16, 26, 0.75, 1.5], [Color(1, 0.85, 0.35), 0.09, 14, 0.5, 1.2], [Color(0.25, 0.25, 0.25, 0.35), 0.22, 10, 2.6, 1.3]]:
+		var p := CPUParticles3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * e[1] * 2.0
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = Fx.blob()
+		if e[0].a == 1.0:
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		q.material = m
+		p.mesh = q
+		p.color = e[0]
+		var fade := Curve.new()
+		fade.add_point(Vector2(0, 1))
+		fade.add_point(Vector2(1, 0.1 if e[0].a == 1.0 else 2.0))
+		p.scale_amount_curve = fade
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color.WHITE)
+		ramp.set_color(1, Color(1, 1, 1, 0))
+		p.color_ramp = ramp
+		p.amount = e[2]
+		p.lifetime = e[3]
+		p.direction = Vector3.UP
+		p.spread = 12
+		p.gravity = Vector3.ZERO
+		p.initial_velocity_min = e[4] * 0.6
+		p.initial_velocity_max = e[4]
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.22
+		p.position.y = 0.3
+		add_child(p)
 
-func is_wall() -> bool:
-	return def.has("wall")
+func set_data(v) -> void:
+	data = v
+	match def.kind:
+		"build":
+			if def.has("door"):
+				door_shape.set_deferred("disabled", v == true)
+		"fire":
+			for c in crabs:
+				if c[0]:
+					c[0].queue_free()
+			crabs.clear()
+			for i in (v if v is Array else []).size():
+				var m: Node3D = null
+				if model:
+					m = _food(v[i][0], v[i][1])
+					m.position = Vector3(0.36, 0.34, 0).rotated(Vector3.UP, i * PI / 2)
+					m.rotation.y = i * PI / 2 + PI / 2
+					add_child(m)
+				crabs.append([m, v[i][1], v[i][0]])
+		"hammock":
+			if model and v is Dictionary:
+				model.scale.x = v.len / 3.0
+		"ship":
+			if model:
+				_show_ship()
+		"desk":
+			if model and v == true and not model.has_node("Plan"):
+				var plan := Catalog.item_model("blueprint")
+				plan.name = "Plan"
+				plan.rotation_degrees = Vector3(-90, 90, 0)
+				plan.position = Vector3(0, 0.79, 0)
+				model.add_child(plan)
+
+static func _food(raw: String, rest: float) -> Node3D:
+	var m := Catalog.item_model(raw if rest > 0.0 else Catalog.ITEMS[raw].cooks)
+	m.scale *= 0.6 if raw == "crab_raw" else 0.8
+	return m
+
+func _show_ship() -> void:
+	if ghost_mat == null:
+		ghost_mat = StandardMaterial3D.new()
+		ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ghost_mat.albedo_color = Color(0.6, 0.9, 1.0, 0.42)
+		ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var stage: int = data.stage if data is Dictionary else 0
+	for i in Catalog.SHIP.size():
+		var n: MeshInstance3D = model.find_child(Catalog.SHIP[i].part, true, false)
+		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
+		n.material_override = ghost_mat if i >= stage else null
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if i >= stage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func punch() -> void:
-	shake = 0.18
+	shake = 0.22
 
 func _process(dt: float) -> void:
+	for i in crabs.size():   # läuft auf dem Client nur zur Anzeige mit
+		var c: Array = crabs[i]
+		if c[1] > 0.0:
+			c[1] -= dt
+			if c[1] <= 0.0 and c[0]:
+				var m := _food(c[2], 0.0)
+				m.transform = c[0].transform
+				add_child(m)
+				c[0].queue_free()
+				c[0] = m
+	if def.kind == "boat" and game:
+		if not game.is_server and (data.is_empty() or data[0] != game.me):
+			position = position.lerp(net_pos, minf(1, dt * 10)) if position.distance_to(net_pos) < 6.0 else net_pos
+			rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 10))
+		roll += dt
+		if model:
+			model.position.y = sin(roll * 1.3) * 0.015
+			model.rotation = Vector3(sin(roll * 0.9) * 0.015, 0, sin(roll * 1.1) * 0.025)
 	if model == null:
 		return
 	if shake > 0.0:
 		shake -= dt
-		model.position.x = sin(shake * 90.0) * 0.03 * maxf(shake, 0) / 0.18
+		model.rotation.z = sin(shake * 60.0) * 0.05 * maxf(shake, 0.0) / 0.22
 	if door:
-		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if open else 0.0, minf(1, dt * 8))
-	if head and aim != Vector3.ZERO:
-		var want := head.global_transform.looking_at(aim, Vector3.UP).basis.orthonormalized()
-		head.global_basis = head.global_basis.orthonormalized().slerp(want, minf(1, dt * 12))
-	if def.has("zoom"):
-		model.rotation.y += dt * 0.8
+		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if data == true else 0.0, minf(1, dt * 8))
+	if lid:
+		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if data != null else 0.0, minf(1, dt * 5))
+	if light:
+		light.light_energy = 2.2 + sin(Time.get_ticks_msec() * 0.011) * 0.25 + sin(Time.get_ticks_msec() * 0.027) * 0.2

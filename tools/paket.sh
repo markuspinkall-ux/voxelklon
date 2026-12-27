@@ -1,18 +1,21 @@
 #!/bin/sh
 # Baut Linux- und Windows-Fassung und packt sie nach build/paket/.
-# Die Linux-Fassung ist zugleich der Server (--headless -- --server).
+#   hijacked-ship-windows.zip, hijacked-ship-linux.tar.gz   für Spieler
+#   destroy-all-linux.tar.gz                                für den Spielserver: dieselbe Linux-Fassung mit Serverprogramm.
+# Der alte Name muss bleiben, denn unter ihm suchen vorhandene Server ihr Update.
 set -e
 cd "$(dirname "$0")/.."
 G="${GODOT:-godot}"
 mkdir -p build && touch build/.gdignore
-rm -rf build/linux build/windows build/paket
-mkdir -p build/linux/DestroyAll/server build/windows/DestroyAll build/paket
-"$G" --headless --path . --export-release Linux build/linux/DestroyAll/DestroyAll.x86_64
-"$G" --headless --path . --export-release Windows build/windows/DestroyAll/DestroyAll.exe
-cp server.js index.html start.sh install.sh build/linux/DestroyAll/server/
-cp ui/lizenzen.txt build/linux/DestroyAll/LIZENZEN.txt
-cp ui/lizenzen.txt build/windows/DestroyAll/LIZENZEN.txt
-tar -czf build/paket/destroy-all-linux.tar.gz -C build/linux/DestroyAll .
-(cd build/windows && zip -qr ../paket/destroy-all-windows.zip DestroyAll)
-(cd build/paket && sha256sum destroy-all-linux.tar.gz destroy-all-windows.zip > SHA256SUMS)
+rm -rf build/linux build/windows build/server build/paket
+mkdir -p build/linux/HijackedShip build/windows/HijackedShip build/server/server build/paket
+"$G" --headless --path . --export-release Linux build/linux/HijackedShip/HijackedShip.x86_64
+"$G" --headless --path . --export-release Windows build/windows/HijackedShip/HijackedShip.exe
+for z in build/linux/HijackedShip build/windows/HijackedShip build/server; do cp ui/lizenzen.txt "$z/LIZENZEN.txt"; done
+cp build/linux/HijackedShip/HijackedShip.x86_64 build/server/DestroyAll.x86_64
+cp server.js index.html start.sh install.sh build/server/server/
+tar -czf build/paket/hijacked-ship-linux.tar.gz -C build/linux/HijackedShip .
+tar -czf build/paket/destroy-all-linux.tar.gz -C build/server .
+(cd build/windows && zip -qr ../paket/hijacked-ship-windows.zip HijackedShip)
+(cd build/paket && sha256sum -- *.tar.gz *.zip > SHA256SUMS)
 ls -la build/paket

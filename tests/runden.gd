@@ -1,178 +1,409 @@
 extends Node
-## Test ohne Grafik: prüft Karten, Bauen, Sammeln, Wellen, Sieg und Niederlage.
-## godot --headless --path . --fixed-fps 60 -- --solo --bot=res://tests/runden.gd
+## Spielt die ganze Kette ohne Grafik durch: stranden, ernten, Werkzeuge, Krabbe, Feuer, essen, Tisch, Schiff, ablegen.
+## Dazu Hausbau, Fische, Haie, Tod, Speichern und Laden.
+## godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd
 var g: Game
+var p: Player
 var fails := 0
-var args_trace: bool = Net.args.has("trace")
 
 func check(ok: bool, what: String) -> void:
 	print(("ok      " if ok else "FEHLER  ") + what)
-	if not ok:
-		fails += 1
+	fails += int(not ok)
 
 func wait(s: float) -> void:
-	for i in int(s * 60):
+	for i in maxi(1, int(s * 60)):
 		await get_tree().physics_frame
 
-## Spieler an den Kartenrand, damit alle Gegner zum Generator laufen
-func away(p: Player) -> void:
-	p.position = g.terrain.at(-90, -90) + Vector3.UP
-	p.net_pos = p.position
+func inv() -> Inv:
+	return g.stats[1].inv
+
+func put(at: Vector3) -> void:
+	p.position = at
+	p.net_pos = at
+	p.velocity = Vector3.ZERO
+
+func all(f: Callable) -> Array:
+	return g.things.values().filter(f)
+
+## Gegenstand auf den ersten Platz der Schnellleiste holen
+func hold(item: String) -> int:
+	for i in Inv.SIZE:
+		if inv().item_at(i) == item:
+			if i > 0:
+				g.srv_inv("left", i)
+				g.srv_inv("left", 0)
+				g.srv_inv("left", i)
+			return 0
+	return -1
+
+## Schlägt so lange auf Dinge einer Art, bis genug von einem Gegenstand da ist
+func harvest(type: String, item: String, n: int, tool: String) -> bool:
+	for tries in 3000:
+		if inv().count(item) >= n:
+			return true
+		var list := all(func(t): return t.type == type)
+		if list.is_empty():
+			return false
+		var t: Thing = list[0]
+		put(t.position + Vector3(1, 0.2, 0))
+		g.stats[1].hit_t = 0.0
+		g.srv_hit(t.id, hold(tool) if tool != "" else 8)
+	return false
+
+func collect(item: String, n: int) -> void:
+	for t in all(func(o): return o.type == "p_" + item):
+		if inv().count(item) >= n:
+			return
+		put(t.position)
+		g.srv_use(t.id, 0)
+
+func craft(item: String) -> bool:
+	for i in Catalog.RECIPES.size():
+		if Catalog.RECIPES[i].out == item:
+			g.srv_inv("fill", i)
+			g.srv_inv("craft", 0)
+			g.srv_inv("close", 0)
+	return inv().count(item) > 0
 
 func _ready() -> void:
 	await wait(0.5)
 	g = get_node("/root/Main").game
-	var p: Player = g.players[1]
-	# Karten: alles Wichtige erreichbar, Gegner finden zum Generator
-	for i in int(Net.args.get("maps", "8")):
-		g._new_match()
-		await wait(0.1)
-		var guns := 0
-		var lost := 0
-		for t in g.things.values():
-			if t.def.kind == "pickup":
-				if not g._is_reachable(t.position, 1):
-					lost += 1
-				if Catalog.WEAPONS.has(t.def.gives):
-					guns += 1
-		g._respawn(1)
-		check(lost == 0 and guns >= 8, "%s: %d Dinge, %d Waffen, %d unerreichbar, %d%% begehbar" % [g.base, g.things.size(), guns, lost, 100 * g.reachable.size() / g.nav.region.get_area()])
-		check(g._is_reachable(p.net_pos), "Startplatz frei")
-	# Bauen
-	g._set_phase(Game.BUILD, 100)
-	for k in g.stash:
-		g._give(k, 100)
-	var before: int = g.stash.stone
-	var at := g.terrain.at(p.position.x + 2, p.position.z)
-	var made := false
-	for a in 24:
-		var q := p.position + Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 24) * 2.6
-		at = g.terrain.at(q.x, q.z)
-		# Auch davor muss Platz sein, sonst lehnt das Spiel das Wandteil zu Recht ab
-		var front := at + Vector3.BACK.rotated(Vector3.UP, a * TAU / 24) * 0.22
-		if g.check_place("wood_wall", at, a * TAU / 24, 0, p.position) == "" and g.check_place("wall_a", front, a * TAU / 24, 0, p.position) == "":
-			g.srv_build("wood_wall", at, a * TAU / 24, 0)
-			made = true
-			break
-	await wait(0.1)
-	var walls := g.things.values().filter(func(t): return t.type == "wood_wall")
-	check(made and walls.size() == 1, "Holzwand gebaut")
-	if walls.size() == 1:
-		var w: Thing = walls[0]
-		check(g.check_place("wood_wall", w.position, w.rotation.y, 0, p.position) != "", "Kein zweites Bauteil an derselben Stelle")
-		var off := w.global_transform * Vector3(0, 0, 0.22)
-		var why := g.check_place("wall_a", off, w.rotation.y, w.id, p.position)
-		g.srv_build("wall_a", off, w.rotation.y, w.id)
-		await wait(0.1)
-		check(g.things.values().any(func(t): return t.parent_id == w.id), "Wandteil an der Wand angebracht " + why)
-		g.damage_thing(w, 60)
-		var h := w.hp
-		g.srv_melee(w.id)
-		check(w.hp > h, "Spitzhacke repariert")
-		var wp := w.position
-		g.damage_thing(w, 9999)
-		await wait(0.1)
-		check(not g.things.values().any(func(t): return t.type in ["wood_wall", "wall_a"]), "Zerstörte Wand nimmt Anbauten mit")
-		check(g.things.values().any(func(t): return t.type == "p_wall_a" and t.position.distance_to(wp) < 3), "Wandteil liegt wieder am Boden")
-	# Autowrack gibt Schrott und verschwindet, wenn es ausgeschlachtet ist
-	var car: Thing = g.things.values().filter(func(t): return t.type.begins_with("car_"))[0]
-	var scrap: int = g.stash.scrap
-	var cid := car.id
-	var car_at := car.position
-	p.net_pos = car.position
-	p.position = car.position + Vector3.UP * 2.5
+	p = g.players[1]
 	p.frozen = true
-	for i in 10:
-		g.stats[1].last_hit = 0
-		if g.things.has(cid):
-			g.srv_melee(cid)
-	check(not g.things.has(cid) and g.stash.scrap == scrap + 20, "Autowrack ausgeschlachtet: %d Schrott" % (g.stash.scrap - scrap))
-	for w in ["p_industrial", "p_cyborg", "p_scifi", "p_missile_turret"]:
-		check(g.things.values().any(func(t): return t.type == w), "%s liegt auf der Karte" % Catalog.THINGS[w].name)
-	# Raketenturm schießt von selbst, der Schaden trifft auch Nachbarn
-	var tid := g._spawn("missile_turret", car_at, 0.0)
-	g._set_phase(Game.WAVE, 100)
-	g.wave = 1
-	g.queue = []
-	var goal := Vector3.INF
-	for i in 48:
-		var q := car_at + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 24) * (12 + i / 24 * 6)
-		q = g.terrain.at(q.x, q.z) + Vector3.UP * 0.9
-		if g.sees(car_at + Vector3.UP * 1.2, q, g.things[tid]):
-			goal = q
-			break
-	check(goal != Vector3.INF, "Freies Schussfeld für den Raketenturm")
-	for x in [0.0, 1.2]:
-		g._spawn_alien("runner", g.terrain.at(goal.x + x, goal.z) + Vector3.UP * 0.2)
-	var both: Array = g.aliens.values()
-	for i in 300:
-		if g.aliens.is_empty() or not g.missiles.is_empty():
-			break
-		await wait(0.05)
-	check(not g.missiles.is_empty() or g.aliens.is_empty(), "Raketenturm feuert")
-	await wait(2.0)
-	check(both.all(func(a): return not is_instance_valid(a) or a.hp < a.def.hp), "Rakete trifft beide Gegner")
-	for id in g.aliens.keys():
-		g.hurt_alien(g.aliens[id], 9999, 0)
-	g._remove(tid)
-	p.frozen = false
-	check(g.stash.stone == before, "Holzwand kostet keinen Stein")
-	# Welle, die niemand abwehrt: Gegner müssen von selbst zum Generator kommen
-	for round_nr in int(Net.args.get("rounds", "3")):
-		g._new_match()
-		await wait(0.1)
-		away(p)
-		g._start_wave()
-		g.queue = ["runner", "runner", "shooter", "brute"]
-		var t := 0.0
-		var bad := 0
-		while g.phase == Game.WAVE and t < 200:
-			g.stats[1].hp = 100.0
-			g.stats[1].hurt_t = 0.0
-			await wait(1)
-			t += 1
-			for a in g.aliens.values():
-				if a.still > 11.5:
-					bad += 1
-		check(g.phase == Game.LOST, "%s: Generator nach %d s zerstört, %d Gegner blieben hängen" % [g.base, t, bad])
-	# Hinter Mauern: Tür mit Wand zu, Gegner müssen durchbrechen
-	g._new_match()
-	await wait(0.1)
-	var door: Array = Catalog.BASES[g.base]
-	var mid: Vector2 = door[0].lerp(door[1], 0.35)
-	var dp := Vector3(mid.x, 0, mid.y).rotated(Vector3.UP, g.base_yaw)
-	var dir := Vector3(door[0].x - door[1].x, 0, door[0].y - door[1].y).rotated(Vector3.UP, g.base_yaw)
-	var id := g._spawn("stone_wall", g.terrain.at(dp.x, dp.z), atan2(dir.x, dir.z))
-	away(p)
-	g._start_wave()
-	g.queue = ["runner", "runner", "runner", "brute"]
-	var secs := 0.0
-	while g.things.has(id) and secs < 200:
-		g.stats[1].hp = 100.0
-		await wait(1)
-		secs += 1
-		if args_trace and int(secs) % 15 == 0:
-			for a in g.aliens.values():
-				print("   ", a.type, " ", a.position.round(), " stuck ", snappedf(a.stuck, 0.1), " ziel ", a.target, " weg ", a.path.size() - a.step, " angriff ", a.attacking)
-	check(not g.things.has(id), "Gegner brechen nach %d s durch die zugemauerte Tür" % secs)
-	# Sieg
-	g.wave = g.waves - 1
-	for a in g.aliens.values():
-		g.hurt_alien(a, 99999, 1)
-	g._set_phase(Game.PAUSE, 0.1)
-	await wait(1)
-	g.queue = ["runner"]
-	await wait(5)
-	for a in g.aliens.values():
-		g.hurt_alien(a, 99999, 1)
+	# Mehrere Inseln: überall muss genug zu finden sein und das Schiff einen Platz haben
+	for i in int(Net.args.get("maps", "6")):
+		g._new_island()
+		var n := {}
+		for t in g.things.values():
+			n[t.type] = n.get(t.type, 0) + 1
+		var spots := 0
+		for k in 24:
+			var a := k * TAU / 24
+			var d := Vector2.from_angle(a) * (g.terrain.shore(a) - 2.0)
+			var s := g.ship_spot(Vector3(d.x, 0, d.y))
+			if g.terrain.height(s.pos.x, s.pos.z) < s.pos.y + 1.2:
+				spots += 1
+		check(n.get("palm", 0) >= 50 and n.get("bamboo", 0) >= 15 and n.get("pile", 0) >= 8 and n.get("tuft", 0) >= 40 and n.get("spring", 0) == 1 and n.get("p_stone", 0) >= 20 and g.crabs.size() >= 8 and g.fishes.size() == 14 and spots >= 12,
+			"Insel %d: %d Palmen, %d Bambus, %d Steinhaufen, %d Gras, %d Krabben, %d von 24 Uferstellen für das Schiff" % [i + 1, n.get("palm", 0), n.get("bamboo", 0), n.get("pile", 0), n.get("tuft", 0), g.crabs.size(), spots])
+	g._put(1, g.spawn_point(1))
 	await wait(0.5)
-	check(g.phase == Game.WON, "Letzte Welle besiegt: gewonnen")
-	await wait(26)
-	check(g.phase == Game.LOBBY and g.wave == 0, "Danach neue Runde auf neuer Karte")
-	# Niederlage durch Tod
-	g._start_wave()
-	g.hurt_player(1, 500, Vector3.ZERO)
-	await wait(0.2)
-	check(g.phase == Game.LOST, "Alle gefallen: verloren")
+	check(inv().count("pistol") == 1 and inv().count("blueprint") == 1 and g.stats[1].loaded, "Start mit Pistole, einer Kugel und Blaupause")
+	# Werkzeuge
+	check(not harvest("palm", "wood", 1, ""), "Ohne Spitzhacke gibt die Palme kein Holz")
+	check(all(func(t): return t.type == "p_coconut").size() > 10, "Rütteln an der Palme wirft Kokosnüsse ab")
+	check(harvest("tuft", "grass", 12, ""), "Gras geerntet")
+	check(harvest("bamboo", "bamboo", 2, ""), "Bambus geerntet")
+	collect("stone", 3)
+	check(inv().count("stone") >= 3, "Steine aufgehoben")
+	for i in 4:
+		craft("rope")
+	check(inv().count("rope") == 4 and inv().count("grass") <= 1, "Seil aus Gras")
+	check(craft("spear"), "Speer aus Stein, Seil und Bambus")
+	var pile: Thing = all(func(t): return t.type == "pile")[0]
+	put(pile.position + Vector3(1, 0.2, 0))
+	g.srv_hit(pile.id, hold("spear"))
+	check(pile.hp == 9 and inv().count("flint") == 0, "Steinhaufen braucht die Spitzhacke")
+	check(craft("pick"), "Spitzhacke aus zwei Steinen, Seil und Bambus")
+	check(harvest("pile", "flint", 1, "pick"), "Feuerstein aus dem Steinhaufen")
+	check(harvest("palm", "wood", 12, "pick"), "Holz aus Palmen")
+	check(craft("campfire"), "Lagerfeuer aus Holz und Feuerstein")
+	# Krabbe
+	var cid: int = g.crabs.keys()[0]
+	var stabs := 0
+	while g.crabs.has(cid) and stabs < 10:
+		var c: Crab = g.crabs[cid]
+		put(c.position + Vector3(1.5, 0.1, 0))
+		g.stats[1].hit_t = 0.0
+		g.srv_stab(cid, hold("spear"))
+		stabs += 1
+		await wait(0.05)
+	check(stabs == 2, "Krabbe mit %d Speerstichen erlegt" % stabs)
+	collect("crab_raw", 1)
+	check(inv().count("crab_raw") == 1, "Rohe Krabbe eingesammelt")
+	g._spawn("p_fish_raw", p.position, 0.0)
+	collect("fish_raw", 1)
+	# Feuer
+	put(g.terrain.at(g.camp.x, g.camp.z))
+	var at := Vector3.ZERO
+	for k in 24:
+		var q := p.position + Vector3(2.5, 0, 0).rotated(Vector3.UP, k * TAU / 24)
+		at = g.terrain.at(q.x, q.z)
+		if g.check_place("fire", at, 0.0, 0, p.position) == "":
+			break
+	g.srv_place("fire", at, 0.0, 0, hold("campfire"))
+	var fires := all(func(t): return t.type == "fire")
+	check(fires.size() == 1 and inv().count("campfire") == 0, "Lagerfeuer aufgestellt")
+	var fire: Thing = fires[0]
+	g.srv_use(fire.id, hold("crab_raw"))
+	g.srv_use(fire.id, hold("fish_raw"))
+	await wait(9.5)
+	g.srv_use(fire.id, 8)
+	check(inv().count("crab_cooked") == 0, "Nach 9,5 Sekunden ist die Krabbe noch nicht fertig")
+	await wait(1.0)
+	g.srv_use(fire.id, 8)
+	g.srv_use(fire.id, 8)
+	check(inv().count("crab_cooked") == 1 and inv().count("fish_cooked") == 1, "Nach 10 Sekunden sind Krabbe und Fisch gebraten")
+	g.stats[1].hunger = 20.0
+	g.stats[1].thirst = 20.0
+	g.srv_eat(hold("crab_cooked"))
+	check(g.stats[1].hunger > 60.0 and g.stats[1].thirst > 45.0 and inv().count("crab_cooked") == 0, "Essen füllt Hunger und Wasser auf")
+	# Quelle und Krug
+	var spring: Thing = all(func(t): return t.type == "spring")[0]
+	collect("pitcher", 1)
+	put(spring.position + Vector3(1.5, 0.3, 0))
+	g.srv_use(spring.id, hold("pitcher"))
+	check(inv().count("pitcher_full") == 1, "Krug an der Quelle gefüllt")
+	g.stats[1].thirst = 20.0
+	g.srv_eat(hold("pitcher_full"))
+	check(g.stats[1].thirst > 75.0 and inv().count("pitcher") == 1, "Trinken leert den Krug")
+	# Fische und Haie
+	var f: Fish = g.fishes.values().filter(func(o): return o.kind == "fish")[0]
+	var fid := f.id
+	put(f.position + Vector3(1.5, -0.5, 0))
+	g.stats[1].hit_t = 0.0
+	g.srv_stab(fid, hold("pick"))
+	check(g.fishes.has(fid), "Ohne Speer kein Fisch")
+	g.stats[1].hit_t = 0.0
+	g.srv_stab(fid, hold("spear"))
+	check(inv().count("fish_raw") == 1 and not g.fishes.has(fid), "Fisch mit dem Speer erlegt")
+	var shark: Fish = g.fishes.values().filter(func(o): return o.kind == "shark")[0]
+	var out := shark._sea(0.3, 14.0)
+	p.set_physics_process(false)
+	put(Vector3(out.x, -1.25, out.z))
+	shark.position = shark._sea(0.45, 16.0)
+	shark.tired = 0.0
+	g.stats[1].hp = 100.0
+	var t := 0.0
+	while g.stats[1].hp > 90.0 and t < 15.0:
+		await wait(0.25)
+		t += 0.25
+	check(g.stats[1].hp < 80.0, "Hai greift im Wasser nach %.1f s an" % t)
+	shark.tired = 0.0
+	shark.position = p.position + Vector3(4, 0, 0)
+	await wait(0.1)
+	g.stats[1].hit_t = 0.0
+	g.srv_stab(shark.id, hold("spear"))
+	check(shark.tired > 3.0 and shark.prey == 0, "Speerstich vertreibt den Hai")
+	# Tauchen
+	for s in g.fishes.values():
+		s.tired = 500.0
+	g.stats[1].hp = 100.0
+	put(Vector3(out.x, -3.0, out.z))
+	await wait(30.0)
+	check(g.stats[1].hp > 95.0 and g.stats[1].air < 20.0, "30 Sekunden Luft beim Tauchen")
+	await wait(8.0)
+	check(g.stats[1].hp < 85.0, "Danach wird die Luft knapp")
+	put(g.terrain.at(g.camp.x, g.camp.z))
+	for s in g.fishes.values():
+		s.tired = 0.0
+	g.stats[1].hp = 100.0
+	await wait(6.0)
+	check(g.stats[1].hp > 99.0, "An Land greift kein Hai an")
+	p.set_physics_process(true)
+	# Fischerboot
+	inv().slots[30] = ["wood", 5]
+	while inv().count("rope") < 1:
+		harvest("tuft", "grass", 3, "")
+		craft("rope")
+	check(craft("boat"), "Fischerboot aus 5 Holz und einem Seil")
+	put(g.terrain.at(g.camp.x, g.camp.z))
+	check(g.check_place("boat", p.position + Vector3(1, 0, 0), 0.0, 0, p.position) != "", "An Land lässt es sich nicht absetzen")
+	var ba := Vector2(g.camp.x, g.camp.z).angle()
+	var away := Vector2.from_angle(ba)
+	var bay := away * (g.terrain.shore(ba) + 7.0)
+	put(Vector3(bay.x - away.x * 5.0, 0, bay.y - away.y * 5.0))
+	g.srv_place("boat", Vector3(bay.x, 0, bay.y), atan2(-away.x, -away.y), 0, hold("boat"))
+	check(g.boats.size() == 1, "Boot liegt im Wasser")
+	if g.boats.size() == 1:
+		var boat: Thing = g.boats.values()[0]
+		g.srv_use(boat.id, 8)
+		check(g.boat_of(1) == boat, "Eingestiegen")
+		var start := boat.position
+		p.bot_wish = Vector3(0, 0, -1)   # rudern
+		await wait(3.0)
+		check(boat.position.distance_to(start) > 8.0 and p.position.distance_to(boat.position) < 2.0, "Boot fährt %.1f m und nimmt mit" % boat.position.distance_to(start))
+		for e in g.fishes.values():
+			if e.kind == "shark":
+				e.position = boat.position + Vector3(3, -1, 0)
+				e.tired = 0.0
+		g.stats[1].hp = 100.0
+		await wait(4.0)
+		check(g.stats[1].hp > 99.0, "Im Boot greift kein Hai an")
+		await wait(8.0)
+		check(Vector2(boat.position.x, boat.position.z).length() < Catalog.BOAT_LIMIT + 1.0, "Weit draußen ist Schluss")
+		p.bot_wish = Vector3(1, 0, 0)
+		var dir := boat.rotation.y
+		await wait(1.0)
+		check(absf(angle_difference(dir, boat.rotation.y)) > 0.5, "Boot lässt sich lenken")
+		boat.rotation.y = atan2(away.x, away.y)   # zurück zum Strand
+		p.bot_wish = Vector3(0, 0, -1)
+		await wait(12.0)
+		check(g.boat_room(boat.position, boat.rotation.y) > -0.4 and p.row == 0.0, "Am Strand läuft es auf")
+		g.srv_demolish(boat.id)
+		check(g.boats.size() == 1, "Besetztes Boot lässt sich nicht einpacken")
+		p.bot_wish = Vector3.ZERO
+		g.srv_leave()
+		await wait(1.0)
+		check(g.boat_of(1) == null and p.position.distance_to(boat.position) > 1.0, "Ausgestiegen")
+		g.srv_demolish(boat.id)
+		check(g.boats.is_empty() and inv().count("boat") == 1, "Boot wieder eingepackt")
+	inv().slots[hold("boat")] = null
+	# Haus: Boden, vier Wände, Dach
+	inv().slots[30] = ["wood", 64]
+	inv().slots[31] = ["wood", 64]
+	var base := Vector3.INF
+	for r in [15.0, 22.0, 30.0, 38.0]:
+		for k in 24:
+			var q: Vector2 = Vector2.from_angle(k * TAU / 24) * r
+			var y := g.terrain.height(q.x, q.y) + 0.45
+			put(Vector3(q.x + 2.5, y, q.y))
+			var here := Vector3(q.x, y, q.y)
+			if base != Vector3.INF or g.check_place("h_floor", here, 0.0, 0, p.position) != "":
+				continue
+			# Daneben muss noch ein zweiter Boden passen
+			var probe := g._spawn("h_floor", here, 0.0, 0)
+			if g.check_place("h_floor", here + Vector3(0, 0, 3), 0.0, probe, p.position) == "":
+				base = here
+			g.cl_gone(probe, false)
+	check(base != Vector3.INF, "Bauplatz für das Haus gefunden")
+	put(base + Vector3(2.5, 0.3, 0))
+	g.srv_place("h_floor", base, 0.0, 0, 0)
+	for e in [["h_floor", Vector3(0, 0, 3)], ["h_wall", Vector3(0, 0.1, -1.5)], ["h_doorway", Vector3(-1.5, 0.1, 0)], ["h_window", Vector3(1.5, 0.1, 0)], ["h_wall", Vector3(1.5, 0.1, 3)], ["h_wall", Vector3(-1.5, 0.1, 3)], ["h_wall", Vector3(0, 0.1, 4.5)], ["h_roof", Vector3(0, 2.8, 0)], ["h_roof", Vector3(0, 2.8, 3)]]:
+		# Wie im Spiel: über das Anvisieren, damit das Teil einrastet
+		var want: Vector3 = base + e[1]
+		var spot := {}
+		for q in Building.places(g.things, e[0], want):
+			if q[0].distance_to(want) < 0.25 and g.check_place(e[0], q[0], q[1], q[2], p.position) == "":
+				spot = {"pos": q[0], "yaw": q[1], "parent": q[2]}
+				break
+		if spot.is_empty():
+			check(false, "%s rastet nicht ein bei %s" % [e[0], e[1]])
+		else:
+			g.srv_place(e[0], spot.pos, spot.yaw, spot.parent, 0)
+	var parts := all(func(o): return o.def.kind == "build")
+	check(parts.size() == 10, "Haus aus %d Teilen gebaut" % parts.size())
+	check(parts.all(func(o): return o.crew == 1), "Gebautes gehört dem Bündnis")
+	# Hängematte zwischen den Wänden bei x = 1,5 und -1,5
+	while inv().count("grass") < 10 and harvest("tuft", "grass", 10, ""):
+		pass
+	var had := inv().count("grass")
+	check(craft("hammock"), "Hängematte gemacht")
+	check(had - inv().count("grass") == 10, "kostet genau 10 Gras")
+	put(base + Vector3(0, 0.3, 2.2))
+	check(g.check_place("hammock", base + Vector3(0, 0.8, -0.3), 0.0, 0, p.position).contains("Wände"), "Hinweis, wo keine Wände gegenüberstehen")
+	g.srv_place("hammock", base + Vector3(0.3, 0.6, 3.2), 0.0, 0, hold("hammock"))
+	var nets := all(func(o): return o.type == "hammock")
+	check(nets.size() == 1 and nets[0].position.distance_to(base + Vector3(0, 0.75, 3)) < 0.1, "Hängematte hängt zwischen den Wänden")
+	g.srv_use(nets[0].id, 8)
+	put(base + Vector3(20, 3, 0))
+	g.hurt_player(1, 500.0, Vector3.ZERO)
+	await wait(8.5)
+	check(p.position.distance_to(nets[0].position) < 2.0, "wacht nach dem Tod an der Hängematte auf")
+	var side := all(func(o): return o.type == "h_wall" and o.id in nets[0].data.walls)
+	g.srv_demolish(side[0].id)
+	check(all(func(o): return o.type == "hammock").is_empty() and all(func(o): return o.type == "p_hammock").size() == 1, "ohne Wand fällt sie herunter")
+	g.hurt_player(1, 500.0, Vector3.ZERO)
+	await wait(8.5)
+	check(p.position.distance_to(g.camp) < 4.0, "ohne Hängematte wacht man wieder am Strand auf")
+	# Schatztruhen
+	var chests := all(func(o): return o.type == "chest")
+	check(chests.size() == Catalog.CHESTS, "%d Schatztruhen auf der Insel" % chests.size())
+	var money := inv().count("gold")
+	put(chests[0].position + Vector3(1.2, 0.2, 0))
+	g.srv_use(chests[0].id, 8)
+	check(inv().count("gold") > money and chests[0].data != null, "Truhe gibt Gold")
+	money = inv().count("gold")
+	g.srv_use(chests[0].id, 8)
+	check(inv().count("gold") == money, "aber nur einmal")
+	put(base + Vector3(2.5, 0.3, 0))
+	var door: Thing = all(func(o): return o.type == "h_doorway")[0]
+	g.srv_use(door.id, 8)
+	check(door.data == true, "Tür geht auf")
+	var floors := all(func(o): return o.type == "h_floor" and o.parent_id == 0)
+	var wood := inv().count("wood")
+	g.srv_demolish(floors[0].id)
+	await wait(0.1)
+	check(inv().count("wood") > wood, "Abreißen gibt Holz zurück (%d), %d Teile bleiben" % [inv().count("wood") - wood, all(func(o): return o.def.kind == "build").size()])
+	# Tisch und Schiff
+	var beach := g.terrain.at(g.camp.x, g.camp.z)
+	put(beach)
+	g.srv_place("ship", Vector3.ZERO, 0.0, 0, hold("blueprint"))
+	check(g.ship() == null, "Ohne Tisch kein Schiffsbau")
+	while inv().count("rope") < 1:
+		harvest("tuft", "grass", 3, "")
+		craft("rope")
+	check(craft("desk"), "Tisch aus Holz und Seil")
+	put(beach)
+	for k in 24:
+		at = p.position + Vector3(3.0, 0, 0).rotated(Vector3.UP, k * TAU / 24)
+		at = g.terrain.at(at.x, at.z)
+		if g.check_place("desk", at, 0.0, 0, p.position) == "" and at.y > 0.8:
+			break
+	g.srv_place("desk", at, 0.0, 0, hold("desk"))
+	var desks := all(func(o): return o.type == "desk")
+	check(desks.size() == 1, "Tisch aufgestellt")
+	g.srv_use(desks[0].id, 8)
+	check(g.has_plan(), "Blaupause ausgebreitet")
+	for k in 24:   # am Strand entlang, bis der Platz frei ist
+		var a := Vector2(g.camp.x, g.camp.z).angle() + k * TAU / 24
+		var d := Vector2.from_angle(a) * (g.terrain.shore(a) - 2.0)
+		put(g.terrain.at(d.x, d.y))
+		g.srv_place("ship", Vector3.ZERO, 0.0, 0, hold("blueprint"))
+		if g.ship():
+			break
+	check(g.ship() != null, "Bauplatz am Strand abgesteckt")
+	var here := p.position
+	var rounds := 0
+	while g.ship_stage() < Catalog.SHIP.size() and rounds < 40:
+		rounds += 1
+		var cost: Dictionary = Catalog.SHIP[g.ship_stage()].cost
+		for k in cost:
+			if k == "rope":
+				while inv().count("rope") < cost[k] and harvest("tuft", "grass", 3, ""):
+					craft("rope")
+			elif k == "wood":
+				harvest("palm", "wood", cost[k], "pick")
+			else:
+				var before := inv().count(k)
+				for i in 40:
+					if inv().count(k) >= cost[k]:
+						break
+					harvest("palm", "wood", inv().count("wood") + 1, "pick")
+				if inv().count(k) == before:
+					break
+		put(here)
+		g.srv_use(g.ship().id, 8)
+	check(g.ship_stage() == Catalog.SHIP.size(), "Schiff nach %d Lieferungen fertig, %d Palmen stehen noch" % [rounds, all(func(o): return o.type == "palm").size()])
+	# Speichern und Laden, mit fertigem Schiff
+	g.save_path = "user://test_stand.dat"
+	g.stats[1].hunger = 55.0
+	var things := g.things.size()
+	var gold: int = g.stats[1].gold
+	g.save()
+	g._clear()
+	var ok := g._load()
+	g.stats.clear()
+	g.roster.clear()
+	g._add_player(1, "Spieler", Cfg.pid)
+	check(ok and g.things.size() == things and g.ship_stage() == Catalog.SHIP.size() and g.stats[1].inv.count("spear") == 1 and absf(g.stats[1].hunger - 55.0) < 1.0 and g.stats[1].gold == gold, "Spielstand geladen: %d Dinge, Schiff und Rucksack sind da" % g.things.size())
+	g.stats.clear()
+	g._add_player(1, "Fremder", "andere-kennung")
+	check(inv().count("spear") == 0, "Andere Kennung bekommt nicht den Rucksack eines anderen")
+	# Tod
+	g.hurt_player(1, 500.0, Vector3.ZERO)
+	check(not g.stats[1].alive, "Tod")
+	await wait(9.0)
+	check(g.stats[1].alive and g.stats[1].hp >= 70.0, "Nach 8 Sekunden zurück am Strand")
+	# Ablegen
+	put(here)
+	g.srv_use(g.ship().id, 8)
+	check(g.phase == Game.SAIL, "Abgelegt")
+	check(not FileAccess.file_exists("user://test_stand.dat"), "Der Stand der verlassenen Insel ist weg")
+	await wait(Game.SAIL_TIME + 0.5)
+	check(g.phase == Game.WON, "Entkommen")
+	await wait(17.0)
+	check(g.phase == Game.PLAY and g.ship() == null and g.day() == 1 and inv().count("pistol") == 1, "Danach neue Insel mit frischem Anfang")
+	g._forget()
+	g.save_path = ""
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
 	get_tree().quit(mini(fails, 1))
