@@ -11,7 +11,7 @@ signal lost(reason: String)
 var version: String = ProjectSettings.get_setting("application/config/version")
 var args := {}
 var settings := {"prep": 1800.0, "pause": 180.0, "waves": 5}
-var server_name := "Hofwacht"
+var server_name := "Destroy All"
 var password := ""  # vom Server verlangt oder vom Client mitgeschickt
 var status_file := ""
 var max_players := 8

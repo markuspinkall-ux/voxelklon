@@ -1,4 +1,4 @@
-// Hofwacht: Spielserver für Gibeon OS Server (Shop im Server Center) und andere Linux-Rechner.
+// Destroy All: Spielserver für Gibeon OS Server (Shop im Server Center) und andere Linux-Rechner.
 // Holt das fertige Spiel aus den GitHub-Releases, startet es ohne Grafik, zeigt eine Statusseite
 // und spielt neue Versionen ein, sobald niemand spielt. Braucht nur Node.js 18 oder neuer.
 'use strict';
@@ -10,15 +10,15 @@ const { spawn, execFileSync } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 24680;          // Statusseite: TCP, Spiel: UDP
 const REPO = process.env.GITHUB_REPO || 'markuspinkall-ux/voxelklon';
-const API = process.env.HOFWACHT_API || 'https://api.github.com';
-const PRUEFEN = (Number(process.env.HOFWACHT_PRUEFEN) || 600) * 1000;
+const API = process.env.DESTROY_ALL_API || 'https://api.github.com';
+const PRUEFEN = (Number(process.env.DESTROY_ALL_PRUEFEN) || 600) * 1000;
 const HIER = __dirname;
 const DATA = path.join(HIER, 'data');
 const SPIELE = path.join(DATA, 'spiel');
 const CFG = path.join(DATA, 'server.cfg');
 const STATUS = path.join(DATA, 'status.json');
 const VERSION = path.join(DATA, 'version.json');
-const PAKET = 'hofwacht-linux.tar.gz';
+const PAKET = 'destroy-all-linux.tar.gz';
 const EIGENE = ['server.js', 'index.html', 'start.sh', 'install.sh'];
 
 const lese = (p, sonst) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return sonst; } };
@@ -34,7 +34,7 @@ function vergleiche(a, b) {
 }
 
 async function hole(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': 'hofwacht-server', Accept: url.startsWith(API) ? 'application/vnd.github+json' : '*/*' }, signal: AbortSignal.timeout(600000) });
+  const r = await fetch(url, { headers: { 'User-Agent': 'destroy-all-server', Accept: url.startsWith(API) ? 'application/vnd.github+json' : '*/*' }, signal: AbortSignal.timeout(600000) });
   if (!r.ok) throw new Error(`${r.status} bei ${new URL(url).pathname}`);
   return r;
 }
@@ -60,13 +60,13 @@ async function installiere(rel) {
   fs.writeFileSync(archiv, inhalt);
   execFileSync('tar', ['-xzf', archiv, '-C', tmp, '--no-same-owner']);
   fs.unlinkSync(archiv);
-  fs.chmodSync(path.join(tmp, 'Hofwacht.x86_64'), 0o755);
+  fs.chmodSync(path.join(tmp, 'DestroyAll.x86_64'), 0o755);
   fs.rmSync(ziel, { recursive: true, force: true });
   fs.renameSync(tmp, ziel);
   log(`${v} liegt bereit.`);
 }
 
-function programm(v) { return path.join(SPIELE, v, 'Hofwacht.x86_64'); }
+function programm(v) { return path.join(SPIELE, v, 'DestroyAll.x86_64'); }
 function spieler() { return kind ? (lese(STATUS, {}).spieler || []).length : 0; }
 
 function starteSpiel() {
@@ -152,7 +152,7 @@ http.createServer((req, res) => {
     const s = kind ? lese(STATUS, {}) : {}, v = lese(VERSION, {}).version || null;
     res.writeHead(200, { ...kopf, 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(JSON.stringify({ laeuft: !!kind, meldung, version: v, neueste, port: PORT, spiel: s,
-      laden: v ? { windows: `https://github.com/${REPO}/releases/download/${v}/hofwacht-windows.zip`, linux: `https://github.com/${REPO}/releases/download/${v}/${PAKET}` } : null }));
+      laden: v ? { windows: `https://github.com/${REPO}/releases/download/${v}/destroy-all-windows.zip`, linux: `https://github.com/${REPO}/releases/download/${v}/${PAKET}` } : null }));
   }
   res.writeHead(404, kopf); res.end('Nicht gefunden');
 }).listen(PORT, () => log(`Statusseite auf Port ${PORT} (TCP)`));
@@ -163,7 +163,7 @@ for (const d of [DATA, SPIELE, path.join(DATA, 'home')]) fs.mkdirSync(d, { recur
 if (!fs.existsSync(CFG)) fs.writeFileSync(CFG, `; Einstellungen des Spielservers. Änderungen gelten nach einem Neustart des Dienstes.
 
 [server]
-name="Hofwacht"
+name="Destroy All"
 ; Leer lassen für einen offenen Server
 password=""
 max_players=8

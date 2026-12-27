@@ -6,13 +6,13 @@ cd "$(dirname "$0")/.."
 G="${GODOT:-godot}"
 mkdir -p build && touch build/.gdignore
 rm -rf build/linux build/windows build/paket
-mkdir -p build/linux/Hofwacht/server build/windows/Hofwacht build/paket
-"$G" --headless --path . --export-release Linux build/linux/Hofwacht/Hofwacht.x86_64
-"$G" --headless --path . --export-release Windows build/windows/Hofwacht/Hofwacht.exe
-cp server.js index.html start.sh install.sh build/linux/Hofwacht/server/
-cp ui/lizenzen.txt build/linux/Hofwacht/LIZENZEN.txt
-cp ui/lizenzen.txt build/windows/Hofwacht/LIZENZEN.txt
-tar -czf build/paket/hofwacht-linux.tar.gz -C build/linux/Hofwacht .
-(cd build/windows && zip -qr ../paket/hofwacht-windows.zip Hofwacht)
-(cd build/paket && sha256sum hofwacht-linux.tar.gz hofwacht-windows.zip > SHA256SUMS)
+mkdir -p build/linux/DestroyAll/server build/windows/DestroyAll build/paket
+"$G" --headless --path . --export-release Linux build/linux/DestroyAll/DestroyAll.x86_64
+"$G" --headless --path . --export-release Windows build/windows/DestroyAll/DestroyAll.exe
+cp server.js index.html start.sh install.sh build/linux/DestroyAll/server/
+cp ui/lizenzen.txt build/linux/DestroyAll/LIZENZEN.txt
+cp ui/lizenzen.txt build/windows/DestroyAll/LIZENZEN.txt
+tar -czf build/paket/destroy-all-linux.tar.gz -C build/linux/DestroyAll .
+(cd build/windows && zip -qr ../paket/destroy-all-windows.zip DestroyAll)
+(cd build/paket && sha256sum destroy-all-linux.tar.gz destroy-all-windows.zip > SHA256SUMS)
 ls -la build/paket

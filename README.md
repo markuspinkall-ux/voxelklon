@@ -1,4 +1,4 @@
-# Hofwacht (Arbeitstitel)
+# Destroy All
 
 Koop-Ego-Shooter mit Basisbau in Godot 4.7. Ihr startet in einer Kirchenruine auf einer jedes Mal neuen Karte,
 sammelt Rohstoffe und Waffen, baut die Ruine aus und verteidigt nachts den Generator gegen Ausserirdische.
@@ -29,9 +29,9 @@ Gefundene Wandteile stehen frei oder werden an einer vorhandenen Wand angebracht
 1. Im Server Center unter **Shop** Node.js installieren.
 2. Unter **System › Befehl ausführen** das Spiel eintragen. Der Befehl ergänzt eine vorhandene Liste:
    ```sh
-   python3 -c "import json,os; p='/var/srv/sites/gibeon-spiele.json'; d=json.load(open(p)) if os.path.exists(p) else {}; d['hofwacht']={'name':'Hofwacht','repo':'markuspinkall-ux/voxelklon','port':24680}; json.dump(d,open(p,'w'),indent=1)"
+   python3 -c "import json,os; p='/var/srv/sites/gibeon-spiele.json'; d=json.load(open(p)) if os.path.exists(p) else {}; d['destroy-all']={'name':'Destroy All','repo':'markuspinkall-ux/voxelklon','port':24680}; json.dump(d,open(p,'w'),indent=1)"
    ```
-3. Im Shop erscheint **Hofwacht**: installieren.
+3. Im Shop erscheint **Destroy All**: installieren.
 4. Der Shop öffnet nur TCP, das Spiel braucht UDP. Einmal ausführen:
    ```sh
    firewall-cmd --permanent --add-port=24680/udp && firewall-cmd --reload
@@ -42,8 +42,8 @@ Die Statusseite unter `http://<Server>:24680` zeigt Version und Spieler und biet
 Das Programm sucht alle 10 Minuten nach einer neuen Version und spielt sie ein, sobald niemand spielt.
 Spiel und Server müssen dieselbe Version haben, sonst nennt das Spiel beide Nummern.
 
-Passwort, Spielerzahl und Zeiten stehen in `/var/srv/sites/hofwacht/data/server.cfg`. Danach
-`systemctl restart gibeon-spiel-hofwacht`. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
+Passwort, Spielerzahl und Zeiten stehen in `/var/srv/sites/destroy-all/data/server.cfg`. Danach
+`systemctl restart gibeon-spiel-destroy-all`. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
 
 ## Entwickeln
 

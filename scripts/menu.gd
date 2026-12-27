@@ -21,6 +21,16 @@ func _ready() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(bg)
+	var logo := TextureRect.new()
+	logo.texture = load("res://ui/logo.png")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	logo.offset_left = 440 + 40
+	logo.offset_right = -40
+	logo.offset_top = 40
+	logo.offset_bottom = -40
+	root.add_child(logo)
 	var side := PanelContainer.new()
 	side.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	side.custom_minimum_size.x = 440
@@ -33,8 +43,7 @@ func _ready() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 9)
 	sc.add_child(v)
-	v.add_child(Style.label("Hofwacht", 46, Style.ACCENT))
-	var sub := Style.label("Baut die Ruine aus. Nachts kommen sie.", 17, Style.MUTED)
+	var sub := Style.label("Baut die Ruine aus. Nachts kommen sie.", 19, Style.ACCENT)
 	v.add_child(sub)
 	status = Style.label(notice, 16, Color(1, 0.6, 0.45))
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

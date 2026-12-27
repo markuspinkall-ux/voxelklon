@@ -1,16 +1,26 @@
 class_name Style
 ## Gemeinsames Aussehen von Menü und Anzeige.
 
-const ACCENT := Color(0.95, 0.68, 0.25)
+## Farben aus dem Logo: dunkles Metall, türkises Fadenkreuz, grünes Leuchten
+const ACCENT := Color(0.38, 0.85, 0.92)
+const GLOW := Color(0.56, 0.88, 0.29)
 const INK := Color(0.93, 0.92, 0.88)
 const MUTED := Color(0.68, 0.69, 0.68)
-const PANEL := Color(0.07, 0.085, 0.1, 0.86)
+const PANEL := Color(0.055, 0.075, 0.088, 0.88)
 
 static func box(c: Color, r := 6, pad := 10) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
 	s.set_corner_radius_all(r)
+	s.corner_detail = 1   # Abgeschrägte Ecken wie die Metallplatten im Logo
 	s.set_content_margin_all(pad)
+	return s
+
+static func edged(c: Color, edge: Color) -> StyleBoxFlat:
+	var s := box(c, 9)
+	s.border_color = edge
+	s.set_border_width_all(1)
+	s.border_width_left = 4
 	return s
 
 static func theme() -> Theme:
@@ -18,8 +28,8 @@ static func theme() -> Theme:
 	t.default_font_size = 17
 	t.set_color("font_color", "Label", INK)
 	t.set_stylebox("panel", "PanelContainer", box(PANEL, 8, 16))
-	for e in [["normal", Color(0.17, 0.19, 0.21)], ["hover", Color(0.25, 0.27, 0.29)], ["pressed", Color(0.12, 0.13, 0.15)], ["disabled", Color(0.12, 0.13, 0.14)]]:
-		t.set_stylebox(e[0], "Button", box(e[1]))
+	for e in [["normal", Color(0.13, 0.165, 0.185)], ["hover", Color(0.16, 0.23, 0.26)], ["pressed", Color(0.12, 0.13, 0.15)], ["disabled", Color(0.12, 0.13, 0.14)]]:
+		t.set_stylebox(e[0], "Button", edged(e[1], ACCENT if e[0] == "hover" else Color(0.33, 0.39, 0.42)))
 	var f := box(Color(0, 0, 0, 0))
 	f.draw_center = false
 	f.border_color = ACCENT
@@ -43,11 +53,11 @@ static func button(text: String, f: Callable, primary := false) -> Button:
 	b.custom_minimum_size.y = 44
 	b.pressed.connect(f)
 	if primary:
-		b.add_theme_stylebox_override("normal", box(ACCENT))
-		b.add_theme_stylebox_override("hover", box(ACCENT.lightened(0.15)))
-		b.add_theme_stylebox_override("pressed", box(ACCENT.darkened(0.15)))
+		b.add_theme_stylebox_override("normal", box(GLOW, 9))
+		b.add_theme_stylebox_override("hover", box(GLOW.lightened(0.15), 9))
+		b.add_theme_stylebox_override("pressed", box(GLOW.darkened(0.15), 9))
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(c, Color(0.1, 0.08, 0.04))
+			b.add_theme_color_override(c, Color(0.05, 0.1, 0.03))
 	return b
 
 static func slider(from: float, to: float, step: float, value: float, f: Callable) -> HSlider:

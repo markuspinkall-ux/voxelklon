@@ -20,3 +20,4 @@ sketchfab.com/3d-models/kiltenanlea-church-cl054-010001-954f74de69754f2abb11e3b1
 Lizenztexte: creativecommons.org/licenses/by/4.0 und creativecommons.org/licenses/by-sa/4.0
 
 Erstellt mit der Godot Engine (MIT-Lizenz), godotengine.org/license
+Logo „Destroy All“: von Markus gestellt.
