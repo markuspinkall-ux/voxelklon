@@ -38,13 +38,13 @@ jobs:
       - name: Spielablauf prüfen
         run: |
           set -o pipefail
-          godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd | tee lauf.txt
+          timeout 300 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd | tee lauf.txt
           ! grep "SCRIPT ERROR" lauf.txt
 
       - name: Tastatur und Maus prüfen
         run: |
           sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri
-          xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bedienung.gd
+          timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bedienung.gd
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh

@@ -257,9 +257,14 @@ func _ready() -> void:
 			var q: Vector2 = Vector2.from_angle(k * TAU / 24) * r
 			var y := g.terrain.height(q.x, q.y) + 0.45
 			put(Vector3(q.x + 2.5, y, q.y))
-			if base == Vector3.INF and g.check_place("h_floor", Vector3(q.x, y, q.y), 0.0, 0, p.position) == "" \
-					and g.terrain.height(q.x, q.y + 3.0) < y + 0.2 and g.check_place("h_floor", Vector3(q.x, g.terrain.height(q.x, q.y + 3.0) + 0.3, q.y + 3.0), 0.0, 0, p.position) == "":
-				base = Vector3(q.x, y, q.y)
+			var here := Vector3(q.x, y, q.y)
+			if base != Vector3.INF or g.check_place("h_floor", here, 0.0, 0, p.position) != "":
+				continue
+			# Daneben muss noch ein zweiter Boden passen
+			var probe := g._spawn("h_floor", here, 0.0, 0)
+			if g.check_place("h_floor", here + Vector3(0, 0, 3), 0.0, probe, p.position) == "":
+				base = here
+			g.cl_gone(probe, false)
 	check(base != Vector3.INF, "Bauplatz für das Haus gefunden")
 	put(base + Vector3(2.5, 0.3, 0))
 	g.srv_place("h_floor", base, 0.0, 0, 0)
