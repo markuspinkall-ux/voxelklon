@@ -1,4 +1,4 @@
-// Destroy All: Spielserver für Gibeon OS Server (Shop im Server Center) und andere Linux-Rechner.
+// Hijacked Ship: Spielserver für Gibeon OS Server (Shop im Server Center) und andere Linux-Rechner.
 // Holt das fertige Spiel aus den GitHub-Releases, startet es ohne Grafik, zeigt eine Statusseite
 // und spielt neue Versionen ein, sobald niemand spielt. Braucht nur Node.js 18 oder neuer.
 'use strict';
@@ -18,7 +18,8 @@ const SPIELE = path.join(DATA, 'spiel');
 const CFG = path.join(DATA, 'server.cfg');
 const STATUS = path.join(DATA, 'status.json');
 const VERSION = path.join(DATA, 'version.json');
-const PAKET = 'destroy-all-linux.tar.gz';
+// Diese Namen stammen vom Vorgänger „Destroy All“. Daran erkennen vorhandene Server ihr Update, deshalb bleiben sie.
+const PAKET = 'destroy-all-linux.tar.gz', PROGRAMM = 'DestroyAll.x86_64';
 const EIGENE = ['server.js', 'index.html', 'start.sh', 'install.sh'];
 
 const lese = (p, sonst) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return sonst; } };
@@ -60,13 +61,13 @@ async function installiere(rel) {
   fs.writeFileSync(archiv, inhalt);
   execFileSync('tar', ['-xzf', archiv, '-C', tmp, '--no-same-owner']);
   fs.unlinkSync(archiv);
-  fs.chmodSync(path.join(tmp, 'DestroyAll.x86_64'), 0o755);
+  fs.chmodSync(path.join(tmp, PROGRAMM), 0o755);
   fs.rmSync(ziel, { recursive: true, force: true });
   fs.renameSync(tmp, ziel);
   log(`${v} liegt bereit.`);
 }
 
-function programm(v) { return path.join(SPIELE, v, 'DestroyAll.x86_64'); }
+function programm(v) { return path.join(SPIELE, v, PROGRAMM); }
 function spieler() { return kind ? (lese(STATUS, {}).spieler || []).length : 0; }
 
 function starteSpiel() {
@@ -152,7 +153,7 @@ http.createServer((req, res) => {
     const s = kind ? lese(STATUS, {}) : {}, v = lese(VERSION, {}).version || null;
     res.writeHead(200, { ...kopf, 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(JSON.stringify({ laeuft: !!kind, meldung, version: v, neueste, port: PORT, spiel: s,
-      laden: v ? { windows: `https://github.com/${REPO}/releases/download/${v}/destroy-all-windows.zip`, linux: `https://github.com/${REPO}/releases/download/${v}/${PAKET}` } : null }));
+      laden: v ? { windows: `https://github.com/${REPO}/releases/download/${v}/hijacked-ship-windows.zip`, linux: `https://github.com/${REPO}/releases/download/${v}/hijacked-ship-linux.tar.gz` } : null }));
   }
   res.writeHead(404, kopf); res.end('Nicht gefunden');
 }).listen(PORT, () => log(`Statusseite auf Port ${PORT} (TCP)`));
@@ -163,17 +164,11 @@ for (const d of [DATA, SPIELE, path.join(DATA, 'home')]) fs.mkdirSync(d, { recur
 if (!fs.existsSync(CFG)) fs.writeFileSync(CFG, `; Einstellungen des Spielservers. Änderungen gelten nach einem Neustart des Dienstes.
 
 [server]
-name="Destroy All"
+name="Hijacked Ship"
 ; Leer lassen für einen offenen Server
 password=""
-max_players=8
-
-[match]
-; Zeit zum Sammeln und Bauen vor der ersten Welle
-prep_minutes=30
-; Pause zwischen den Wellen
-pause_minutes=3
-waves=5
+; Ein Bündnis hat höchstens 6 Spieler
+max_players=6
 `, { mode: 0o600 });
 starteSpiel();
 aktualisiere();

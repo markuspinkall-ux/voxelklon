@@ -1,9 +1,10 @@
 extends Node
 ## Mitspieler ohne Bedienung für den Netzwerktest. Zwei davon treten einem echten Server bei:
-## godot --headless --path . --fixed-fps 60 -- --join=127.0.0.1:PORT --name=A --bot=res://tests/netz.gd
+## godot --headless --path . -- --join=127.0.0.1:PORT --name=A --bot=res://tests/netz.gd
 var main: Node
 var fails := 0
-var ended := ""
+var g: Game
+var p: Player
 
 func check(ok: bool, what: String) -> void:
 	print(("ok      " if ok else "FEHLER  ") + Cfg.player_name + ": " + what)
@@ -17,63 +18,101 @@ func until(f: Callable, secs: float) -> bool:
 		await get_tree().create_timer(0.05, true, false, true).timeout
 	return false
 
+func wait(s: float) -> void:
+	await until(func(): return false, s)
+
+func things(type: String) -> Array:
+	return g.things.values().filter(func(t): return t.type == type)
+
+func go(at: Vector3) -> void:
+	p.position = at
+	await wait(0.25)
+
+## Hingehen und schlagen, bis genug da ist
+func harvest(type: String, item: String, n: int, sel: int) -> bool:
+	for i in 60:
+		if g.bag.count(item) >= n:
+			return true
+		var l := things(type)
+		if l.is_empty():
+			return false
+		await go(l[0].position + Vector3(1.0, 0.2, 0))
+		g.srv_hit.rpc_id(1, l[0].id, sel)
+		await wait(0.35)
+	return false
+
 func _ready() -> void:
 	main = get_node("/root/Main")
-	Net.lost.connect(func(w): ended = w)
+	Cfg.pid = "test-" + Cfg.player_name
 	if Net.args.has("expect"):
 		# Soll abgelehnt werden
 		await until(func(): return main.menu and Net.args["expect"] in main.menu.notice, 12)
 		check(main.menu and Net.args["expect"] in main.menu.notice, "Abgelehnt mit „%s“" % (main.menu.notice if main.menu else "nichts"))
 		return get_tree().quit(fails)
-	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == 2, 45)
-	check(ok, "beigetreten, beide Spieler da")
+	var back := Net.args.has("zurueck")
+	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == (1 if back else 2), 45)
+	check(ok, "beigetreten")
 	if not ok:
 		return get_tree().quit(1)
-	var g: Game = main.game
-	var p: Player = g.players[g.me]
+	g = main.game
+	p = g.players[g.me]
 	p.frozen = true
+	p.set_physics_process(false)
+	var tick := Timer.new()   # meldet wie das echte Spiel zwanzigmal je Sekunde den Ort
+	tick.timeout.connect(func(): g.srv_state.rpc_id(1, p.position, 0.0, 0.0, 0, 0))
+	add_child(tick)
+	tick.start(0.05)
+	await until(func(): return not g.bag.slots.all(func(s): return s == null), 5)
+	if back:
+		# Nach dem Neustart des Servers: Besitz und Bauten sind noch da
+		check(g.bag.count("rope") >= 1, "Rucksack hat den Neustart überstanden")
+		check(not things("h_floor").is_empty(), "Haus hat den Neustart überstanden")
+		await wait(0.5)
+		print("ERGEBNIS %s: %d Fehler" % [Cfg.player_name, fails])
+		return get_tree().quit(mini(fails, 1))
 	var other: Player = g.players.values().filter(func(o): return o != p)[0]
-	print("PRUEFSUMME ", hash(g.terrain.pack().h), " ", g.things.size(), " ", g.base)
-	g.srv_ready.rpc_id(1)
-	check(await until(func(): return g.phase == Game.BUILD, 10), "beide bereit, Vorbereitung läuft")
-	if Cfg.player_name == "A":
-		# Aufheben: hingehen und E
-		var it: Array = g.things.values().filter(func(t): return t.type == "p_stone")
-		it.sort_custom(func(a, b): return a.position.length() < b.position.length())
-		var id: int = it[0].id
-		p.position = it[0].position + Vector3(0.6, 0.3, 0)
-		await until(func(): return false, 0.6)
-		var had: int = g.stash.stone
-		g.srv_use.rpc_id(1, id)
-		check(await until(func(): return not g.things.has(id) and g.stash.stone == had + 2, 5), "Stein aufgehoben, liegt im gemeinsamen Lager")
-		# Bauen: freien Platz suchen
-		for a in 24:
-			var q := p.position + Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 24) * 3
-			var at := g.terrain.at(q.x, q.z)
-			if g.check_place("stone_wall", at, 0.0, 0, p.position) == "":
-				g.srv_build.rpc_id(1, "stone_wall", at, 0.0, 0)
-				break
-	check(await until(func(): return g.things.values().any(func(t): return t.type == "stone_wall"), 12), "sieht die gebaute Steinwand")
+	print("PRUEFSUMME ", hash(g.terrain.pack().h))
+	check(g.bag.count("pistol") == 1 and g.bag.count("blueprint") == 1, "hat Pistole und Blaupause")
+	check(await until(func(): return g.crabs.size() >= 8 and g.fishes.size() >= 10, 5), "sieht %d Krabben, %d Fische und Haie" % [g.crabs.size(), g.fishes.size()])
 	var from := other.net_pos
-	p.position = Vector3(2.6, 0.2, 0.5) if Cfg.player_name == "A" else Vector3(-2.6, 0.2, 0.5)
-	check(await until(func(): return other.net_pos.distance_to(from) > 0.5 or other.net_pos.length() < 3, 6), "sieht den anderen laufen")
-	# Welle: Gegner sehen und abschießen
-	g.srv_ready.rpc_id(1)
-	check(await until(func(): return g.phase == Game.WAVE, 10), "Welle beginnt")
-	check(await until(func(): return g.aliens.size() > 0, 15), "sieht Gegner")
-	p.on_got("p_rifle")
-	var shots := 0
-	var t0 := Time.get_ticks_msec()
-	while g.phase == Game.WAVE and Time.get_ticks_msec() - t0 < 60000:
-		for a in g.aliens.values():
-			g.srv_fire.rpc_id(1, 3, p.position, PackedVector3Array([a.position]), [[a.id, 1, true]])
-			shots += 1
-			break
-		await get_tree().create_timer(0.09, true, false, true).timeout
-	check(g.phase == Game.WON, "Welle abgewehrt nach %d Schüssen, Abschüsse %d (Phase %s)" % [shots, g.roster[g.me].kills, Game.PHASE_NAME[g.phase]])
-	var old := hash(g.terrain.pack().h)
-	check(await until(func(): return g.phase == Game.LOBBY and hash(g.terrain.pack().h) != old, 40), "neue Runde auf neuer Karte")
-	print("PRUEFSUMME2 ", hash(g.terrain.pack().h), " ", g.things.size(), " ", g.base)
-	await until(func(): return false, 1.0)
+	await go(p.position + Vector3(2, 0, 0))
+	check(await until(func(): return other.net_pos.distance_to(from) > 0.5, 10), "sieht den anderen laufen")
+	if Cfg.player_name == "A":
+		check(await harvest("tuft", "grass", 3, 5), "Gras geerntet")
+		g.srv_inv.rpc_id(1, "fill", 0)
+		g.srv_inv.rpc_id(1, "craftall", 0)
+		g.srv_inv.rpc_id(1, "close", 0)
+		check(await until(func(): return g.bag.count("rope") >= 1, 5), "Seil gemacht")
+		# Holz einsammeln und einen Boden bauen
+		for t in things("p_wood"):
+			if g.bag.count("wood") >= 4:
+				break
+			await go(t.position)
+			g.srv_use.rpc_id(1, t.id, 0)
+			await wait(0.2)
+		check(await until(func(): return g.bag.count("wood") >= 4, 5), "Treibholz aufgehoben")
+		var done := false
+		for r in [15.0, 25.0, 35.0]:
+			for k in 24:
+				var q: Vector2 = Vector2.from_angle(k * TAU / 24) * r
+				var at := Vector3(q.x, g.terrain.height(q.x, q.y) + 0.4, q.y)
+				if not done and g.check_place("h_floor", at, 0.0, 0, at + Vector3(2.4, 0, 0)) == "":
+					done = true
+					await go(at + Vector3(2.4, 0, 0))
+					g.srv_place.rpc_id(1, "h_floor", at, 0.0, 0, 0)
+	check(await until(func(): return not things("h_floor").is_empty(), 30), "sieht den gebauten Boden")
+	if Cfg.player_name == "B":
+		# Eine Krabbe stechen: beide sehen dasselbe Ende
+		var c: Crab = g.crabs.values()[0]
+		var cid := c.id
+		for i in 30:
+			if not g.crabs.has(cid):
+				break
+			await go(g.crabs[cid].position + Vector3(1, 0, 0))
+			g.srv_stab.rpc_id(1, cid, 8)
+			await wait(0.35)
+		check(not g.crabs.has(cid), "Krabbe erlegt")
+	check(await until(func(): return not things("p_crab_raw").is_empty(), 25), "sieht die erlegte Krabbe liegen")
+	await wait(1.5)
 	print("ERGEBNIS %s: %d Fehler" % [Cfg.player_name, fails])
 	get_tree().quit(mini(fails, 1))

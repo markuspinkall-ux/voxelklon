@@ -1,5 +1,5 @@
 #!/bin/sh
-# Destroy All: Spielserver als Dienst auf Fedora einrichten, ohne Gibeon Server Center.
+# Hijacked Ship: Spielserver als Dienst auf Fedora einrichten, ohne Gibeon Server Center.
 # Auf Gibeon OS Server stattdessen den Shop benutzen, siehe README.md.
 # Aufruf: sudo sh install.sh
 set -e
@@ -19,7 +19,7 @@ done
 chown -R destroy-all: "$ZIEL"
 cat > /etc/systemd/system/destroy-all.service <<DIENST
 [Unit]
-Description=Destroy All Spielserver
+Description=Hijacked Ship Spielserver
 After=network-online.target
 Wants=network-online.target
 

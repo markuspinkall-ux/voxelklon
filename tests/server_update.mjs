@@ -18,9 +18,9 @@ const run = () => { child = spawn('node', ['server.js'], { cwd: dir, env: { ...p
 run();
 const status = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/status`)).json(); } catch { return {}; } };
 const until = async (f, s) => { const e = Date.now() + s * 1000; while (Date.now() < e) { if (f(await status())) return true; await new Promise(r => setTimeout(r, 200)); } return false; };
-check(await until(s => s.laeuft && s.version === 'v0.1.0' && s.spiel.phase === 'Warteraum', 30), 'Erstinstallation, Spielserver läuft');
+check(await until(s => s.laeuft && s.version === 'v0.1.0' && s.spiel.phase === 'Gestrandet', 30), 'Erstinstallation, Spielserver läuft');
 check(!fs.readFileSync(path.join(dir, 'server.js'), 'utf8').includes('// alt'), 'Serverprogramm hat sich selbst erneuert');
-check((await (await fetch(`http://127.0.0.1:${PORT}/`)).text()).includes('Destroy All'), 'Statusseite');
+check((await (await fetch(`http://127.0.0.1:${PORT}/`)).text()).includes('Hijacked Ship'), 'Statusseite');
 fs.writeFileSync(path.join(dir, 'data/server.cfg'), fs.readFileSync(path.join(dir, 'data/server.cfg'), 'utf8') + '; eigene Zeile\n');
 const c = spawn('godot', ['--headless', '--path', root, '--', `--join=127.0.0.1:${PORT}`, '--name=Anna'], { stdio: 'ignore' });
 check(await until(s => s.spiel?.spieler?.includes('Anna'), 25), 'Spielerin über Netzwerk beigetreten');
