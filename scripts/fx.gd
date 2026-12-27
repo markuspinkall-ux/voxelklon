@@ -85,6 +85,50 @@ func bolt(p: Vector3) -> Node3D:
 	add_child(m)
 	return m
 
+func missile(p: Vector3) -> Node3D:
+	if not visual:
+		return null
+	var m := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = Vector3(0.11, 0.11, 0.6)
+	b.material = _flat(Color(0.75, 0.75, 0.72), 0.3)
+	m.mesh = b
+	var fire := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.12
+	s.height = 0.5
+	s.radial_segments = 8
+	s.rings = 4
+	s.material = _flat(Color(1, 0.6, 0.2), 5.0)
+	fire.mesh = s
+	fire.rotation.x = PI / 2
+	fire.position.z = 0.45
+	m.add_child(fire)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.6, 0.25)
+	l.omni_range = 7
+	l.position.z = 0.6
+	m.add_child(l)
+	m.position = p
+	add_child(m)
+	return m
+
+func boom(p: Vector3) -> void:
+	if not visual:
+		return
+	puff(p, Color(1, 0.6, 0.2), 26)
+	puff(p, Color(0.25, 0.24, 0.23), 18)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.65, 0.3)
+	l.light_energy = 7.0
+	l.omni_range = 13.0
+	l.position = p + Vector3.UP * 0.5
+	add_child(l)
+	var t := l.create_tween()
+	t.tween_property(l, "light_energy", 0.0, 0.35)
+	t.tween_callback(l.queue_free)
+	sound("boom", p)
+
 func ufos(places: Array) -> void:
 	if not visual:
 		return

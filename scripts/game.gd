@@ -43,6 +43,7 @@ var spawn_t := 0.0
 var stats := {}     # Peer-Nummer → {hp, alive, respawn, last_hit, hurt_t}
 var sync_t := 0.0
 var turret_t := 0.0
+var missiles: Array = []
 var second_t := 0.0
 var dead_ids := {}
 var rng := RandomNumberGenerator.new()
@@ -256,6 +257,10 @@ func _new_match() -> void:
 		aliens[id].queue_free()
 	aliens.clear()
 	bolts.clear()
+	for m in missiles:
+		if m.node:
+			m.node.queue_free()
+	missiles.clear()
 	queue.clear()
 	landing = []
 	stash = {}
@@ -328,8 +333,18 @@ func _clear_of_props(p: Vector2, margin: float) -> bool:
 			return false
 	return p.distance_to(Vector2(15, 7)) > 2.0 + margin and p.distance_to(Vector2(-14, -9)) > 2.5 + margin
 
+func _flat(at: Vector3, yaw: float) -> bool:
+	var a := Vector3(sin(yaw), 0, cos(yaw)) * 2.4
+	var b := Vector3(cos(yaw), 0, -sin(yaw)) * 1.0
+	for c in [a + b, a - b, -a + b, -a - b]:
+		if absf(terrain.height(at.x + c.x, at.z + c.z) - at.y) > 0.22:
+			return false
+	return true
+
 func _generate() -> void:
 	var taken: Array[Vector2] = []
+	var wrecks := []
+	var finds := ["p_industrial", "p_cyborg", "p_scifi", "p_ammo", "p_industrial", "p_cyborg", "p_medkit", "p_ammo", "p_scrap"]
 	var place := func(type: String, count: int, rmin: float, rmax: float, gap: float) -> void:
 		var tries := 0
 		while count > 0 and tries < 4000:
@@ -340,6 +355,10 @@ func _generate() -> void:
 			var at := terrain.at(p.x, p.y)
 			if at.y < Terrain.WATER + 0.2 or not _is_reachable(at):
 				continue
+			var yaw := rng.randf() * TAU
+			var car := type.begins_with("car_")
+			if car and not _flat(at, yaw):
+				continue
 			var free := true
 			for t in taken:
 				if t.distance_squared_to(p) < gap * gap:
@@ -348,8 +367,19 @@ func _generate() -> void:
 			if not free:
 				continue
 			taken.append(p)
-			_spawn(type, at, rng.randf() * TAU)
+			if car:
+				# Ganze Länge freihalten und Schrott oder eine Waffe daneben legen
+				var along := Vector2(sin(yaw), cos(yaw)) * 1.8
+				taken.append_array([p + along, p - along])
+				at.y -= 0.05
+				var side := at + Vector3(cos(yaw), 0, -sin(yaw)) * 2.0
+				_spawn(finds[wrecks.size() % finds.size()], terrain.at(side.x, side.z), yaw)
+				wrecks.append(at)
+				taken.append(Vector2(side.x, side.z))
+			_spawn(type, at, yaw)
 			count -= 1
+	for t in ["car_a", "car_b", "car_c", "car_d", "car_e", "car_f", "car_a", "car_d", "car_f"]:
+		place.call(t, 1, 24, 92, 9.0)
 	place.call("tree_a", 26, 26, 100, 7.0)
 	place.call("tree_b", 60, 24, 110, 4.5)
 	place.call("tree_c", 55, 22, 110, 3.8)
@@ -361,8 +391,9 @@ func _generate() -> void:
 	place.call("p_medkit", 6, 35, 90, 3.0)
 	for t in ["p_wall_a", "p_wall_a", "p_wall_b", "p_wall_c", "p_wall_c", "p_wall_d", "p_wall_d"]:
 		place.call(t, 1, 28, 80, 4.0)
+	place.call("p_missile_turret", 2, 32, 85, 5.0)
 	# Hütten und kleine Ruinen: Waffen, Munition, Wandteile
-	var guns := ["p_shotgun", "p_rifle", "p_pistol", "p_shotgun", "p_rifle", "p_pistol", "p_rifle"]
+	var guns := ["p_shotgun", "p_rifle", "p_scifi", "p_shotgun", "p_cyborg", "p_industrial", "p_rifle"]
 	var parts := ["p_wall_b", "p_wall_d", "p_wall_a", "p_wall_c", "p_wall_b", "p_wall_d", "p_wall_a"]
 	for i in terrain.sites.size():
 		var h: Array = terrain.sites[i]
@@ -411,7 +442,11 @@ func _nav_thing(t: Thing, on: bool) -> void:
 	if t.def.kind == "pickup" or t.def.has("trap") or t.parent_id != 0:
 		return
 	if t.def.kind == "node":
-		nav.set_point_solid(cell_of(t.position), on)
+		if t.def.has("area"):
+			for c in _box_cells(Transform3D(Basis(Vector3.UP, t.rotation.y), t.position), Vector3.ZERO, t.def.area, 0.3):
+				nav.set_point_solid(c, on)
+		else:
+			nav.set_point_solid(cell_of(t.position), on)
 		return
 	var xf := Transform3D(Basis(Vector3.UP, t.rotation.y), t.position)
 	var size: Vector3 = t.def.size
@@ -501,10 +536,23 @@ func _give(res: String, n: int) -> void:
 # --- Ein- und Aussteigen --------------------------------------------------------
 
 func _peer_connected(id: int) -> void:
-	# Wer sich nicht vorstellt, fliegt raus
-	await get_tree().create_timer(10.0).timeout
-	if not roster.has(id) and id in multiplayer.get_peers():
-		multiplayer.multiplayer_peer.disconnect_peer(id)
+	# Wer weder mitspielt noch aus dem Menü nachfragt, fliegt raus
+	while true:
+		await get_tree().create_timer(10.0).timeout
+		if roster.has(id) or not id in multiplayer.get_peers():
+			break
+		if Time.get_ticks_msec() - Net.asked.get(id, 0) > 12000:
+			multiplayer.multiplayer_peer.disconnect_peer(id)
+			break
+	Net.asked.erase(id)
+
+## Auskunft für das Menü
+func about() -> Dictionary:
+	var names := []
+	for r in roster.values():
+		names.append(r.name)
+	return {"version": Net.version, "phase": PHASE_NAME[phase], "wave": wave, "waves": waves, "count": names.size(),
+		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != ""}
 
 @rpc("any_peer", "reliable")
 func srv_hello(pname: String, version: String, password: String) -> void:
@@ -547,6 +595,10 @@ func cl_world(map: Dictionary, list: Array, s: Dictionary, core: float, ph: Arra
 		if b.node:
 			b.node.queue_free()
 	bolts.clear()
+	for m in missiles:
+		if m.node:
+			m.node.queue_free()
+	missiles.clear()
 	for d in list:
 		cl_thing(d)
 	cl_stash(s)
@@ -725,6 +777,7 @@ func _process(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	_move_bolts(dt)
+	_move_missiles(dt)
 	if not is_server:
 		return
 	paths_left = 2
@@ -875,7 +928,7 @@ func srv_state(pos: Vector3, yaw: float, pitch: float, weapon: int, flags: int) 
 	p.net_pos = pos.clamp(Vector3(-96, -20, -96), Vector3(96, 60, 96))
 	p.net_yaw = yaw
 	p.net_pitch = pitch
-	p.weapon_index = clampi(weapon, 0, 3)
+	p.weapon_index = clampi(weapon, 0, Catalog.WEAPON_ORDER.size() - 1)
 	p.flags = flags
 
 func _send_state() -> void:
@@ -989,6 +1042,8 @@ func srv_melee(id: int) -> void:
 		var mat: String = t.def.cost.keys()[0]
 		if mat.begins_with("wall_"):
 			mat = "wood"
+		elif mat == "rocket":
+			mat = "scrap"
 		if stash[mat] < 1:
 			_say_to(p.peer, "Zum Reparieren fehlt %s." % Catalog.RES[mat])
 			return
@@ -1019,7 +1074,7 @@ func _cooldown(id: int, ms: int) -> bool:
 @rpc("any_peer", "call_local", "reliable")
 func srv_fire(weapon: int, from: Vector3, ends: PackedVector3Array, hits: Array) -> void:
 	var p := _acting()
-	if p == null or weapon < 0 or weapon > 3:
+	if p == null or weapon < 0 or weapon >= Catalog.WEAPON_ORDER.size():
 		return
 	var w: Dictionary = Catalog.WEAPONS[Catalog.WEAPON_ORDER[weapon]]
 	if not _cooldown(p.peer, int(w.rate * 700)):
@@ -1162,6 +1217,40 @@ func cl_bolt(from: Vector3, vel: Vector3, dmg: float) -> void:
 	bolts.append({"p": from, "v": vel, "dmg": dmg, "t": 2.5, "node": fx.bolt(from)})
 	fx.sound("bolt", from)
 
+## Rakete folgt ihrem Ziel, bei allen gleich. Schaden rechnet nur der Server.
+@rpc("authority", "reliable")
+func cl_missile(id: int, alien: int, at: Vector3) -> void:
+	var t: Thing = things.get(id)
+	if t == null:
+		return
+	t.aim = at
+	var from := t.position + Vector3.UP * 1.3 + (at - t.position).normalized() * 0.9
+	missiles.append({"p": from, "to": at, "alien": alien, "shot": t.def.shot, "node": fx.missile(from)})
+	fx.sound("rocket", from)
+
+func _move_missiles(dt: float) -> void:
+	for m in missiles.duplicate():
+		if aliens.has(m.alien):
+			m.to = aliens[m.alien].center()
+		var way: Vector3 = m.to - m.p
+		var step := 30.0 * dt
+		if way.length() > step:
+			m.p += way.normalized() * step
+			if m.node:
+				m.node.position = m.p
+				if absf(way.normalized().y) < 0.98:
+					m.node.look_at(m.to)
+			continue
+		if m.node:
+			m.node.queue_free()
+		missiles.erase(m)
+		fx.boom(m.to)
+		if is_server:
+			for a in aliens.values():
+				var d: float = a.center().distance_to(m.to)
+				if d < m.shot.radius:
+					hurt_alien(a, m.shot.dmg * (1.0 - 0.5 * d / m.shot.radius), 0)
+
 func _move_bolts(dt: float) -> void:
 	for b in bolts.duplicate():
 		var to: Vector3 = b.p + b.v * dt
@@ -1198,22 +1287,27 @@ func _defences(dt: float) -> void:
 		return
 	turret_t = 0.1
 	for t in things.values():
-		if t.type == "turret":
+		if t.def.has("shot"):
+			var shot: Dictionary = t.def.shot
 			t.cool -= 0.1
 			if t.cool > 0.0:
 				continue
-			t.cool = 0.4
-			var eye: Vector3 = t.position + Vector3.UP * 1.4
+			t.cool = shot.cool
+			var eye: Vector3 = t.position + Vector3.UP * shot.eye
 			var best: Alien = null
-			var bd := 24.0
+			var bd: float = shot.range
 			for a in aliens.values():
 				var d: float = a.position.distance_to(eye)
 				if d < bd and sees(eye, a.center(), t):
 					bd = d
 					best = a
-			if best:
+			if best == null:
+				t.cool = 0.4
+			elif shot.has("radius"):
+				_all("cl_missile", [t.id, best.id, best.center()])
+			else:
 				_all("cl_turret", [t.id, best.center()])
-				hurt_alien(best, 13.0, 0)
+				hurt_alien(best, shot.dmg, 0)
 		elif t.def.has("trap"):
 			t.cool -= 0.1
 			if t.cool > 0.0:

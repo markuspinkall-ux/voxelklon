@@ -74,6 +74,48 @@ func _ready() -> void:
 		await wait(0.1)
 		check(not g.things.values().any(func(t): return t.type in ["wood_wall", "wall_a"]), "Zerstörte Wand nimmt Anbauten mit")
 		check(g.things.values().any(func(t): return t.type == "p_wall_a" and t.position.distance_to(wp) < 3), "Wandteil liegt wieder am Boden")
+	# Autowrack gibt Schrott und verschwindet, wenn es ausgeschlachtet ist
+	var car: Thing = g.things.values().filter(func(t): return t.type.begins_with("car_"))[0]
+	var scrap: int = g.stash.scrap
+	var cid := car.id
+	var car_at := car.position
+	p.net_pos = car.position
+	p.position = car.position + Vector3.UP * 2.5
+	p.frozen = true
+	for i in 10:
+		g.stats[1].last_hit = 0
+		if g.things.has(cid):
+			g.srv_melee(cid)
+	check(not g.things.has(cid) and g.stash.scrap == scrap + 20, "Autowrack ausgeschlachtet: %d Schrott" % (g.stash.scrap - scrap))
+	for w in ["p_industrial", "p_cyborg", "p_scifi", "p_missile_turret"]:
+		check(g.things.values().any(func(t): return t.type == w), "%s liegt auf der Karte" % Catalog.THINGS[w].name)
+	# Raketenturm schießt von selbst, der Schaden trifft auch Nachbarn
+	var tid := g._spawn("missile_turret", car_at, 0.0)
+	g._set_phase(Game.WAVE, 100)
+	g.wave = 1
+	g.queue = []
+	var goal := Vector3.INF
+	for i in 48:
+		var q := car_at + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 24) * (12 + i / 24 * 6)
+		q = g.terrain.at(q.x, q.z) + Vector3.UP * 0.9
+		if g.sees(car_at + Vector3.UP * 1.2, q, g.things[tid]):
+			goal = q
+			break
+	check(goal != Vector3.INF, "Freies Schussfeld für den Raketenturm")
+	for x in [0.0, 1.2]:
+		g._spawn_alien("runner", g.terrain.at(goal.x + x, goal.z) + Vector3.UP * 0.2)
+	var both: Array = g.aliens.values()
+	for i in 300:
+		if g.aliens.is_empty() or not g.missiles.is_empty():
+			break
+		await wait(0.05)
+	check(not g.missiles.is_empty() or g.aliens.is_empty(), "Raketenturm feuert")
+	await wait(2.0)
+	check(both.all(func(a): return not is_instance_valid(a) or a.hp < a.def.hp), "Rakete trifft beide Gegner")
+	for id in g.aliens.keys():
+		g.hurt_alien(g.aliens[id], 9999, 0)
+	g._remove(tid)
+	p.frozen = false
 	check(g.stash.stone == before, "Holzwand kostet keinen Stein")
 	# Welle, die niemand abwehrt: Gegner müssen von selbst zum Generator kommen
 	for round_nr in int(Net.args.get("rounds", "3")):

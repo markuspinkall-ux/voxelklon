@@ -7,8 +7,9 @@ var menu: Menu
 
 func _ready() -> void:
 	Net.joined.connect(_begin)
-	Net.failed.connect(_to_menu)
-	Net.lost.connect(_to_menu)
+	Net.lost.connect(func(why):
+		_to_menu(why + " Sobald der Server wieder da ist, geht es automatisch weiter.")
+		Net.enter())
 	if Net.dedicated:
 		# Halbe Schrittzahl genügt für die Gegner und schont kleine Server
 		Engine.physics_ticks_per_second = 30
@@ -28,7 +29,7 @@ func _ready() -> void:
 	elif Net.args.has("host"):
 		play_host(Net.port)
 	elif Net.args.has("join"):
-		join(Net.args["join"], Net.password)
+		Net.enter()
 	if Net.args.has("bot") and ResourceLoader.exists(Net.args["bot"]):
 		add_child(load(Net.args["bot"]).new())
 
@@ -42,14 +43,6 @@ func play_host(p: int) -> void:
 		_to_menu("Port %d ist belegt oder nicht erlaubt." % p)
 		return
 	_begin()
-
-func join(address: String, password: String) -> void:
-	Net.password = password
-	var err := Net.join(address)
-	if err != OK:
-		_to_menu("Die Adresse ist ungültig.")
-	elif menu:
-		menu.busy("Verbinde mit %s …" % address)
 
 func _begin() -> void:
 	if menu:
@@ -83,3 +76,4 @@ func _to_menu(why: String) -> void:
 	menu.main = self
 	menu.notice = why
 	add_child(menu)
+	Net.seek()

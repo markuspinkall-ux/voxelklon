@@ -12,7 +12,7 @@ const L_TERRAIN := 32
 const SOLID := L_PROP | L_STRUCT | L_TERRAIN
 
 const RES := {"stone": "Stein", "wood": "Holz", "scrap": "Schrott",
-	"wall_a": "Wandteil schmal", "wall_b": "Wandteil breit", "wall_c": "Wandteil hoch", "wall_d": "Wandteil mittel"}
+	"wall_a": "Wandteil schmal", "wall_b": "Wandteil breit", "wall_c": "Wandteil hoch", "wall_d": "Wandteil mittel", "rocket": "Raketenturm"}
 
 const FULL_WALL := [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.5)]]
 
@@ -22,6 +22,13 @@ const THINGS := {
 	"tree_b": {"kind": "node", "name": "Baum", "model": "trees#tree_b", "hp": 5, "gives": "wood", "amount": 2, "col": [[Vector3(0, 1.5, 0), Vector3(0.45, 3, 0.45)]]},
 	"tree_c": {"kind": "node", "name": "Baum", "model": "trees#tree_c", "hp": 4, "gives": "wood", "amount": 2, "col": [[Vector3(0, 1.5, 0), Vector3(0.4, 3, 0.4)]]},
 	"rock": {"kind": "node", "name": "Steinhaufen", "model": "rock", "hp": 7, "gives": "stone", "amount": 3, "col": [[Vector3(0, 0.42, 0), Vector3(2.1, 0.85, 1.9)]]},
+	# Autowracks: Deckung und Schrott. "area" ist die belegte Fläche
+	"car_a": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_a", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.4, 4.3), "col": [[Vector3(0, 0.5, 0), Vector3(1.8, 0.9, 4.2)], [Vector3(0, 1.1, 0.2), Vector3(1.5, 0.5, 2.1)]]},
+	"car_b": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_b", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.8, 1.4, 3.9), "col": [[Vector3(0, 0.5, 0), Vector3(1.7, 0.9, 3.8)], [Vector3(0, 1.1, 0.4), Vector3(1.4, 0.5, 2.4)]]},
+	"car_c": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_c", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.8, 4.6), "col": [[Vector3(0, 0.55, 0), Vector3(1.8, 1.0, 4.5)], [Vector3(0, 1.4, 0.45), Vector3(1.6, 0.75, 3.2)]]},
+	"car_d": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_d", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(2.0, 1.7, 5.1), "col": [[Vector3(0, 0.55, 0), Vector3(1.9, 1.0, 5.0)], [Vector3(0, 1.35, -0.3), Vector3(1.6, 0.6, 1.8)]]},
+	"car_e": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_e", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.6, 3.9), "col": [[Vector3(0, 0.55, 0), Vector3(1.8, 0.9, 3.8)], [Vector3(0, 1.25, 0.4), Vector3(1.5, 0.65, 2.0)]]},
+	"car_f": {"kind": "node", "name": "Autowrack", "model": "wrecks#car_f", "hp": 10, "gives": "scrap", "amount": 2, "area": Vector3(1.9, 1.4, 4.4), "col": [[Vector3(0, 0.5, 0), Vector3(1.8, 0.9, 4.3)], [Vector3(0, 1.1, 0.5), Vector3(1.5, 0.5, 2.9)]]},
 	# Fundsachen
 	"p_stone": {"kind": "pickup", "name": "Stein", "model": "stone", "size": Vector3(0.42, 0.28, 0.4), "gives": "stone", "amount": 2},
 	"p_wood": {"kind": "pickup", "name": "Holz", "model": "log", "gives": "wood", "amount": 3},
@@ -31,6 +38,10 @@ const THINGS := {
 	"p_pistol": {"kind": "pickup", "name": "Pistole", "model": "pistol", "gives": "pistol", "amount": 1, "lift": 0.25, "zoom": 1.5},
 	"p_shotgun": {"kind": "pickup", "name": "Schrotflinte", "model": "shotgun", "gives": "shotgun", "amount": 1, "lift": 0.25, "zoom": 1.3},
 	"p_rifle": {"kind": "pickup", "name": "Sturmgewehr", "model": "rifle", "gives": "rifle", "amount": 1, "lift": 0.25, "zoom": 1.3},
+	"p_industrial": {"kind": "pickup", "name": "Industriepistole", "model": "industrial", "gives": "industrial", "amount": 1, "lift": 0.3, "zoom": 1.5},
+	"p_cyborg": {"kind": "pickup", "name": "Cyborg-Gewehr", "model": "cyborg", "gives": "cyborg", "amount": 1, "lift": 0.35, "zoom": 1.2},
+	"p_scifi": {"kind": "pickup", "name": "Strahlengewehr", "model": "scifi", "gives": "scifi", "amount": 1, "lift": 0.3, "zoom": 1.2},
+	"p_missile_turret": {"kind": "pickup", "name": "Raketenturm", "model": "missile_turret", "size": Vector3(0.92, 0.755, 0.95), "gives": "rocket", "amount": 1},
 	"p_wall_a": {"kind": "pickup", "name": "Wandteil schmal", "model": "found_walls#wall_a", "gives": "wall_a", "amount": 1, "lean": true},
 	"p_wall_b": {"kind": "pickup", "name": "Wandteil breit", "model": "found_walls#wall_b", "gives": "wall_b", "amount": 1, "lean": true},
 	"p_wall_c": {"kind": "pickup", "name": "Wandteil hoch", "model": "found_walls#wall_c", "gives": "wall_c", "amount": 1, "lean": true},
@@ -46,21 +57,25 @@ const THINGS := {
 		[Vector3(0, 2.5, 0), Vector3(3, 0.2, 0.3)], [Vector3(0, 1.2, 0), Vector3(2.6, 2.4, 0.16)]]},
 	"ramp": {"kind": "build", "name": "Schützenpodest", "model": "ramp", "size": Vector3(1.8, 1.4, 3.4), "hp": 200, "cost": {"wood": 6}, "ramp": true},
 	"spikes": {"kind": "build", "name": "Stachelfalle", "model": "spikes", "size": Vector3(2, 0.6, 2), "hp": 200, "cost": {"wood": 3, "scrap": 2}, "trap": true},
-	"turret": {"kind": "build", "name": "Geschützturm", "model": "turret", "size": Vector3(1, 1.7, 1), "hp": 260, "cost": {"scrap": 12, "stone": 4}, "col": [[Vector3(0, 0.25, 0), Vector3(1, 0.5, 1)], [Vector3(0, 1.0, 0), Vector3(0.5, 1.2, 0.6)]]},
+	"turret": {"kind": "build", "name": "Geschützturm", "model": "turret", "size": Vector3(1, 1.7, 1), "hp": 260, "cost": {"scrap": 12, "stone": 4}, "shot": {"range": 24.0, "cool": 0.4, "dmg": 13.0, "eye": 1.4}, "col": [[Vector3(0, 0.25, 0), Vector3(1, 0.5, 1)], [Vector3(0, 1.0, 0), Vector3(0.5, 1.2, 0.6)]]},
+	"missile_turret": {"kind": "build", "name": "Raketenturm", "model": "missile_turret", "size": Vector3(1.83, 1.51, 1.9), "hp": 420, "cost": {"rocket": 1}, "found": true, "shot": {"range": 50.0, "cool": 2.6, "dmg": 85.0, "eye": 1.2, "radius": 3.5}, "col": [[Vector3(0, 0.3, 0), Vector3(1.5, 0.6, 1.5)], [Vector3(0, 1.0, 0), Vector3(1.5, 0.9, 1.2)]]},
 	"wall_a": {"kind": "build", "name": "Wandteil schmal", "model": "found_walls#wall_a", "size": Vector3(1.59, 2.1, 0.2), "hp": 260, "cost": {"wall_a": 1}, "wall": true, "found": true, "col": [[Vector3(0, 1.05, 0), Vector3(1.59, 2.1, 0.2)]]},
 	"wall_b": {"kind": "build", "name": "Wandteil breit", "model": "found_walls#wall_b", "size": Vector3(4.18, 2.58, 0.22), "hp": 480, "cost": {"wall_b": 1}, "wall": true, "found": true, "col": [[Vector3(0, 1.05, 0), Vector3(4.18, 2.1, 0.22)]]},
 	"wall_c": {"kind": "build", "name": "Wandteil hoch", "model": "found_walls#wall_c", "size": Vector3(2.13, 2.86, 0.2), "hp": 360, "cost": {"wall_c": 1}, "wall": true, "found": true, "col": [[Vector3(0, 1.25, 0), Vector3(2.13, 2.5, 0.2)]]},
 	"wall_d": {"kind": "build", "name": "Wandteil mittel", "model": "found_walls#wall_d", "size": Vector3(3.02, 2.2, 0.2), "hp": 360, "cost": {"wall_d": 1}, "wall": true, "found": true, "col": [[Vector3(0, 0.95, 0), Vector3(3.02, 1.9, 0.2)]]},
 }
 
-const BUILD_BAR := ["stone_wall", "slit_wall", "wood_wall", "gate", "ramp", "spikes", "turret", "wall_a", "wall_b", "wall_c", "wall_d"]
+const BUILD_BAR := ["stone_wall", "slit_wall", "wood_wall", "gate", "ramp", "spikes", "turret", "missile_turret", "wall_a", "wall_b", "wall_c", "wall_d"]
 
-const WEAPON_ORDER := ["pick", "pistol", "shotgun", "rifle"]
+const WEAPON_ORDER := ["pick", "pistol", "shotgun", "rifle", "industrial", "cyborg", "scifi"]
 const WEAPONS := {
 	"pick": {"name": "Spitzhacke", "dmg": 34.0, "rate": 0.5, "range": 3.4},
 	"pistol": {"name": "Pistole", "dmg": 32.0, "rate": 0.2, "range": 90.0, "mag": 12, "reload": 1.2, "pellets": 1, "spread": 0.006, "kick": 0.02, "pack": 24, "pos": Vector3(0.2, -0.19, -0.5), "muzzle": Vector3(0, 0.05, -0.2)},
 	"shotgun": {"name": "Schrotflinte", "dmg": 14.0, "rate": 0.8, "range": 40.0, "mag": 6, "reload": 2.2, "pellets": 9, "spread": 0.05, "kick": 0.06, "pack": 12, "pos": Vector3(0.2, -0.22, -0.56), "muzzle": Vector3(0, 0.05, -0.68)},
 	"rifle": {"name": "Sturmgewehr", "dmg": 24.0, "rate": 0.1, "range": 110.0, "mag": 30, "reload": 1.9, "pellets": 1, "spread": 0.014, "kick": 0.012, "pack": 60, "auto": true, "pos": Vector3(0.2, -0.22, -0.56), "muzzle": Vector3(0, 0.045, -0.6)},
+	"industrial": {"name": "Industriepistole", "dmg": 62.0, "rate": 0.38, "range": 90.0, "mag": 8, "reload": 1.5, "pellets": 1, "spread": 0.005, "kick": 0.045, "pack": 16, "pos": Vector3(0.21, -0.18, -0.58), "muzzle": Vector3(0, 0.06, -0.22)},
+	"cyborg": {"name": "Cyborg-Gewehr", "dmg": 15.0, "rate": 0.24, "range": 55.0, "mag": 18, "reload": 2.3, "pellets": 3, "spread": 0.022, "kick": 0.02, "pack": 36, "auto": true, "trace": Color(1, 0.55, 0.15), "pos": Vector3(0.27, -0.27, -0.85), "muzzle": Vector3(0, 0.06, -0.6)},
+	"scifi": {"name": "Strahlengewehr", "dmg": 130.0, "rate": 1.0, "range": 160.0, "mag": 5, "reload": 2.4, "pellets": 1, "spread": 0.001, "kick": 0.05, "pack": 10, "trace": Color(0.35, 0.95, 1), "pos": Vector3(0.24, -0.25, -0.82), "muzzle": Vector3(0, 0.08, -0.62)},
 }
 
 const ALIEN_ORDER := ["runner", "shooter", "brute"]

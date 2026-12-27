@@ -127,3 +127,35 @@ func v_kampf(p: Player) -> void:
 		g._spawn_alien(t, g.terrain.at(at.x, at.z) + Vector3.UP * 0.2)
 		k += 1
 	await get_tree().create_timer(0.5).timeout
+
+## Alle Autowracks, der Raketenturm und die gefundenen Waffen vor der Basis
+func v_funde(p: Player) -> void:
+	p.hand.visible = true
+	var d := door_dir()
+	var s := d.cross(Vector3.UP)
+	var k := 0
+	for t in ["car_a", "car_b", "car_c", "car_d", "car_e", "car_f"]:
+		var at := d * (24 + k % 2 * 5) + s * (k * 3.4 - 9.0)
+		g._spawn(t, g.terrain.at(at.x, at.z), k * 0.9)
+		k += 1
+	k = 0
+	for t in ["p_industrial", "p_cyborg", "p_scifi", "p_missile_turret"]:
+		var at := d * 34.5 + s * (k * 1.1 - 2.5)
+		g._spawn(t, g.terrain.at(at.x, at.z), 1.0)
+		k += 1
+	var q := d * 31 + s * 4
+	g._spawn("missile_turret", g.terrain.at(q.x, q.z), atan2(-d.x, -d.z))
+	p.on_got("p_scifi")
+	var at := d * 38
+	stand(p, g.terrain.at(at.x, at.z) + Vector3.UP * 0.1, d * 26 + Vector3.UP * 0.6)
+
+## Jede neue Waffe in der Hand
+func v_waffe5(p: Player) -> void: _held(p, "p_industrial")
+func v_waffe6(p: Player) -> void: _held(p, "p_cyborg")
+func v_waffe7(p: Player) -> void: _held(p, "p_scifi")
+func _held(p: Player, t: String) -> void:
+	p.set_building(false)
+	p.hand.visible = true
+	p.on_got(t)
+	var d := door_dir()
+	stand(p, g.terrain.at((d * 22).x, (d * 22).z) + Vector3.UP * 0.1, d * 60 + Vector3.UP)

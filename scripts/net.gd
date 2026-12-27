@@ -1,11 +1,10 @@
 extends Node
-## Verbindung über UDP. Normalfall: eigener Server ohne Grafik ("--server"),
-## die Spieler treten per Adresse bei. Zum Ausprobieren kann auch ein Spieler hosten.
+## Verbindung über UDP. Im Menü verbindet sich das Spiel von selbst mit dem Server aus ui/server.txt
+## und versucht es weiter, bis er antwortet. Der Server ist dasselbe Programm ohne Grafik ("--server").
 
 const PORT := 24680
 
 signal joined
-signal failed(reason: String)
 signal lost(reason: String)
 
 var version: String = ProjectSettings.get_setting("application/config/version")
@@ -18,6 +17,20 @@ var max_players := 8
 var dedicated := false
 var port := PORT
 var online := false
+
+# Verbindung im Menü
+const RETRY := 5.0
+const PATIENCE := 6.0
+enum {OFF, SEARCH, ON, WAIT}
+var link := OFF
+var seeking := false
+var wanted := false      # ins Spiel, sobald der Server antwortet
+var info := {}           # was der Server über sich sagt
+var asked := {}          # Server: wer aus dem Menü zuschaut, Zeit der letzten Nachfrage
+var link_t := 0.0
+var tries := 0
+var lookup := -1
+var target: Array = []
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -32,9 +45,16 @@ func _ready() -> void:
 	port = int(args.get("port", port))
 	password = args.get("password", password)
 	status_file = args.get("status-file", status_file)
-	multiplayer.connected_to_server.connect(func(): joined.emit())
-	multiplayer.connection_failed.connect(func(): _close(); failed.emit("Keine Verbindung. Stimmen Adresse und Port, und läuft das Spiel beim Host?"))
-	multiplayer.server_disconnected.connect(func(): _close(); lost.emit("Der Host hat das Spiel beendet oder die Verbindung ist abgebrochen."))
+	if args.has("password"):
+		Cfg.server_password = password
+	multiplayer.connected_to_server.connect(_connected)
+	multiplayer.connection_failed.connect(_miss)
+	multiplayer.server_disconnected.connect(func():
+		if seeking:
+			_miss()
+		else:
+			_close()
+			lost.emit("Die Verbindung zum Server ist abgebrochen."))
 
 ## Serverdatei im Format von server/server.cfg.
 func _load_config(path: String) -> void:
@@ -54,12 +74,14 @@ func _load_config(path: String) -> void:
 	settings["waves"] = maxi(1, int(f.get_value("match", "waves", 5)))
 
 func solo() -> void:
+	seeking = false
 	_close()
 
 func host(p: int) -> Error:
+	seeking = false
 	_close()
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(p, max_players if dedicated else max_players - 1)
+	var err := peer.create_server(p, max_players + 24)   # auch wer noch im Menü ist, hält eine Verbindung
 	if err != OK:
 		return err
 	port = p
@@ -79,23 +101,122 @@ func parse_address(text: String) -> Array:
 		return [s[0], int(s[1])]
 	return [t, PORT]
 
-func join(text: String) -> Error:
+func server_address() -> String:
+	if args.has("join"):
+		return args["join"]
+	if Cfg.server.strip_edges() != "":
+		return Cfg.server.strip_edges()
+	for l in FileAccess.get_file_as_string("res://ui/server.txt").split("\n"):
+		if l.strip_edges() != "" and not l.begins_with("#"):
+			return l.strip_edges()
+	return ""
+
+## Im Menü: Server suchen und verbunden bleiben.
+func seek() -> void:
+	seeking = true
+	info = {}
+	tries = 0
+	_search()
+
+func _process(dt: float) -> void:
+	if not seeking:
+		return
+	link_t -= dt
+	match link:
+		SEARCH:
+			if lookup >= 0 and IP.get_resolve_item_status(lookup) != IP.RESOLVER_STATUS_WAITING:
+				var ip := IP.get_resolve_item_address(lookup)
+				IP.erase_resolve_item(lookup)
+				lookup = -1
+				_dial(ip)
+			elif link_t <= 0.0:
+				_miss()
+		WAIT:
+			if link_t <= 0.0:
+				_search()
+		ON:
+			if link_t <= 0.0:
+				link_t = 3.0
+				ask.rpc_id(1)
+
+func _search() -> void:
 	_close()
-	var a := parse_address(text)
-	if a[0] == "" or a[1] < 1 or a[1] > 65535:
-		return ERR_INVALID_PARAMETER
+	link = SEARCH
+	link_t = PATIENCE
+	target = parse_address(server_address())
+	if target[0] == "" or target[1] < 1 or target[1] > 65535:
+		_miss()
+	elif target[0].is_valid_ip_address():
+		_dial(target[0])
+	else:
+		# Jedes Mal neu auflösen, die IP eines Heimanschlusses wechselt. Abwechselnd IPv4 und IPv6
+		IP.clear_cache(target[0])
+		lookup = IP.resolve_hostname_queue_item(target[0], IP.TYPE_IPV4 if tries % 2 == 0 else IP.TYPE_IPV6)
+		if lookup == IP.RESOLVER_INVALID_ID:
+			_miss()
+
+func _dial(ip: String) -> void:
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(a[0], a[1])
-	if err != OK:
-		return err
+	if ip == "" or peer.create_client(ip, target[1]) != OK:
+		_miss()
+		return
 	multiplayer.multiplayer_peer = peer
 	online = true
-	return OK
+
+func _miss() -> void:
+	_close()
+	info = {}
+	tries += 1
+	link = WAIT
+	# Nach dem ersten Fehlschlag gleich über den anderen Weg (IPv6) versuchen
+	link_t = 0.2 if tries == 1 else RETRY
+
+func _connected() -> void:
+	link = ON
+	link_t = 3.0
+	tries = 0
+	ask.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func ask() -> void:
+	var game: Game = get_node("/root/Main").game
+	if game == null or not multiplayer.is_server():
+		return
+	var id := multiplayer.get_remote_sender_id()
+	asked[id] = Time.get_ticks_msec()
+	tell.rpc_id(id, game.about())
+
+@rpc("authority", "reliable")
+func tell(d: Dictionary) -> void:
+	if not seeking:
+		return
+	info = d
+	if wanted:
+		enter()
+
+func fits() -> bool:
+	return info.get("version", "") == version
+
+## Mitspielen: sofort, wenn der Server da ist, sonst sobald er antwortet.
+func enter() -> void:
+	wanted = true
+	if link != ON or info.is_empty():
+		return
+	wanted = false
+	if fits():
+		seeking = false
+		password = Cfg.server_password
+		joined.emit()
 
 func leave() -> void:
+	wanted = false
 	_close()
 
 func _close() -> void:
+	if lookup >= 0:
+		IP.erase_resolve_item(lookup)
+		lookup = -1
+	link = OFF
 	if online and multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()

@@ -7,8 +7,11 @@ var status: Label
 var name_edit: LineEdit
 var addr: LineEdit
 var pass_edit: LineEdit
+var pass_box: VBoxContainer
 var minutes: SpinBox
-var buttons: Array = []
+var play: Button
+var load_new: Button
+const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 
 func _ready() -> void:
 	var root := Control.new()
@@ -45,19 +48,22 @@ func _ready() -> void:
 	sc.add_child(v)
 	var sub := Style.label("Baut die Ruine aus. Nachts kommen sie.", 19, Style.ACCENT)
 	v.add_child(sub)
-	status = Style.label(notice, 16, Color(1, 0.6, 0.45))
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.visible = notice != ""
-	v.add_child(status)
+	if notice != "":
+		var why := Style.label(notice, 16, Color(1, 0.6, 0.45))
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(why)
 	name_edit = _field(v, "Dein Name", Cfg.player_name, 16)
-	addr = _field(v, "Server-Adresse", Cfg.last_address, 100)
-	addr.placeholder_text = "z. B. gibeon-server.local oder 1.2.3.4"
-	pass_edit = _field(v, "Passwort (falls nötig)", "", 60)
+	pass_box = VBoxContainer.new()
+	v.add_child(pass_box)
+	pass_edit = _field(pass_box, "Passwort des Servers", Cfg.server_password, 60)
 	pass_edit.secret = true
-	addr.text_submitted.connect(func(_t): _join())
-	_btn(v, "Server beitreten", _join, true)
-	var h := HSeparator.new()
-	v.add_child(h)
+	status = Style.label("", 16)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.custom_minimum_size.y = 46
+	v.add_child(status)
+	play = _btn(v, "Mitspielen", _play, true)
+	load_new = _btn(v, "Neue Version laden", func(): OS.shell_open(DOWNLOAD + str(Net.info.get("version", ""))), true)
+	v.add_child(HSeparator.new())
 	var row := HBoxContainer.new()
 	row.add_child(Style.label("Vorbereitung in Minuten", 16, Style.MUTED))
 	minutes = SpinBox.new()
@@ -65,17 +71,21 @@ func _ready() -> void:
 	minutes.max_value = 60
 	minutes.value = Net.settings.prep / 60.0
 	row.add_child(minutes)
+	_btn(v, "Allein üben", func(): _save(); _own(); main.play_solo())
 	v.add_child(row)
-	var two := HBoxContainer.new()
-	v.add_child(two)
-	_btn(two, "Allein spielen", func(): _save(); _own(); main.play_solo())
-	_btn(two, "Selbst hosten", func(): _save(); _own(); main.play_host(Net.PORT))
-	for b in two.get_children():
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var more := FoldableContainer.new()
 	more.title = "Einstellungen"
 	more.folded = true
-	more.add_child(Style.settings())
+	var box := VBoxContainer.new()
+	box.add_child(Style.settings())
+	addr = _field(box, "Anderer Server (leer: der eingebaute)", Cfg.server, 100)
+	var other := func(): _save(); Net.seek()
+	addr.text_submitted.connect(func(_t): other.call())
+	addr.focus_exited.connect(func():
+		if addr.text.strip_edges() != Cfg.server:
+			other.call())
+	_btn(box, "Selbst hosten", func(): _save(); _own(); main.play_host(Net.PORT))
+	more.add_child(box)
 	v.add_child(more)
 	var cred := FoldableContainer.new()
 	cred.title = "Modelle und Lizenzen"
@@ -95,26 +105,56 @@ func _field(v: Control, title: String, value: String, n: int) -> LineEdit:
 	v.add_child(e)
 	return e
 
-func _btn(v: Control, text: String, f: Callable, primary := false) -> void:
+func _btn(v: Control, text: String, f: Callable, primary := false) -> Button:
 	var b := Style.button(text, f, primary)
-	buttons.append(b)
 	v.add_child(b)
+	return b
+
+func _process(_dt: float) -> void:
+	var i := Net.info
+	var ready := Net.link == Net.ON and not i.is_empty()
+	var old := ready and not Net.fits()
+	var c := Style.MUTED
+	if Net.server_address() == "":
+		status.text = "Es ist kein Server eingetragen."
+	elif old:
+		c = Color(1, 0.75, 0.4)
+		status.text = "Der Server hat Version %s, du hast %s. Beide müssen gleich sein." % [str(i.version).left(20), Net.version]
+	elif ready:
+		c = Style.GLOW
+		status.text = "Mit dem Server verbunden. "
+		if i.count == 0:
+			status.text += "Gerade spielt niemand."
+		else:
+			status.text += "%d von %d spielen%s\n%s" % [i.count, i.max, ": " + ", ".join(i.names) if i.names else "",
+				i.phase + (" %d von %d" % [i.wave, i.waves] if i.wave > 0 else "")]
+	elif Net.tries < 2:
+		status.text = "Verbinde mit dem Server …"
+	else:
+		c = Color(1, 0.75, 0.4)
+		status.text = "Der Server ist gerade nicht erreichbar. "
+		status.text += "Neuer Versuch läuft …" if Net.link == Net.SEARCH else "Neuer Versuch in %d s." % ceili(Net.link_t)
+	if Net.wanted and not ready:
+		status.text += "\nDu kommst automatisch ins Spiel, sobald er antwortet."
+	status.add_theme_color_override("font_color", c)
+	play.text = "Nicht mehr warten" if Net.wanted and not ready else "Mitspielen"
+	play.visible = not old
+	load_new.visible = old
+	pass_box.visible = i.get("locked", false)
+
+func _play() -> void:
+	_save()
+	if Net.wanted:
+		Net.wanted = false
+	else:
+		Net.enter()
 
 func _save() -> void:
 	Cfg.player_name = name_edit.text.strip_edges() if name_edit.text.strip_edges() != "" else "Spieler"
-	Cfg.last_address = addr.text.strip_edges()
+	Cfg.server = addr.text.strip_edges()
+	Cfg.server_password = pass_edit.text
 	Cfg.save()
 
 func _own() -> void:
 	Net.settings.prep = minutes.value * 60.0
-
-func _join() -> void:
-	_save()
-	if addr.text.strip_edges() == "":
-		busy("Bitte die Adresse des Servers eintragen.")
-		return
-	main.join(addr.text, pass_edit.text)
-
-func busy(t: String) -> void:
-	status.text = t
-	status.visible = true
+	Net.password = ""

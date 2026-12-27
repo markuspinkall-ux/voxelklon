@@ -228,49 +228,70 @@ func _process(dt: float) -> void:
 	if water_mat:
 		water_mat.uv1_offset += Vector3(0.05, 0.12, 0) * dt
 
+const GRASS := """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float bend = max(VERTEX.y, 0.0);
+	VERTEX.xz += vec2(sin(TIME * 1.6 + w.x * 0.7 + w.z * 0.4), cos(TIME * 1.3 + w.z * 0.6)) * bend * bend * 0.22;
+}
+void fragment() {
+	vec4 c = texture(tex, UV);
+	ALBEDO = c.rgb * COLOR.rgb;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.35;
+	ROUGHNESS = 1.0;
+	if (!FRONT_FACING) { NORMAL = -NORMAL; }   // Rückseiten so hell wie der Boden
+}
+"""
+
+## Grasbüschel in Kacheln: nah volle Halme, dahinter eine einfache Fassung, ab rund 60 m keine.
 func _grass() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 5:
-		var a := i * 1.3
-		var o := Vector3(cos(a * 2.1), 0, sin(a * 2.1)) * 0.12
-		var side := Vector3(cos(a), 0, sin(a)) * 0.025
-		var top := o + Vector3(cos(a + 1.0) * 0.1, 0.22 + 0.05 * (i % 3), sin(a + 1.0) * 0.1)
-		for v in [[o - side, 0.7], [top, 1.0], [o + side, 0.7]]:
-			st.set_normal(Vector3.UP)
-			st.set_color(Color(v[1], v[1], v[1]))
-			st.add_vertex(v[0])
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.roughness = 1.0
-	st.set_material(mat)
-	var blade := st.commit()
+	var src := Catalog.scene("grass")
+	var near: MeshInstance3D = src.find_child("near", true, false)
+	var far: MeshInstance3D = src.find_child("far", true, false)
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = GRASS
+	mat.set_shader_parameter("tex", near.mesh.surface_get_material(0).albedo_texture)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	# In Kacheln, damit ferne Halme wegfallen
-	for tz in range(-4, 4):
-		for tx in range(-4, 4):
+	var border: float = [0.0, 20.0, 30.0][Cfg.quality]
+	for tz in range(-8, 8):
+		for tx in range(-8, 8):
 			var xf := []
-			for i in 420:
-				var x := (tx + rng.randf()) * 24.0
-				var z := (tz + rng.randf()) * 24.0
+			for i in [60, 150, 180][Cfg.quality]:
+				var x := (tx + rng.randf()) * 12.0
+				var z := (tz + rng.randf()) * 12.0
 				if Vector2(x, z).length() < 15.0 + rng.randf() * 6.0:
 					continue
 				var y := height(x, z)
 				if y < WATER + 0.3 or absf(height(x + 1, z) - y) > 0.8 or absf(height(x, z + 1) - y) > 0.8:
 					continue
-				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.8)), at(x, z)))
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = blade
-			mm.instance_count = xf.size()
+				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.6, 1.25)), at(x, z)))
+			if xf.is_empty():
+				continue
+			var tints := []
 			for i in xf.size():
-				mm.set_instance_transform(i, xf[i])
-				mm.set_instance_color(i, (LOOKS[look][0] * 2.0).lerp(LOOKS[look][1] * 2.0, rng.randf()).srgb_to_linear())
-			var mi := MultiMeshInstance3D.new()
-			mi.multimesh = mm
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 60.0
-			add_child(mi)
+				tints.append(Color.WHITE.lerp(LOOKS[look][0].lerp(LOOKS[look][1], rng.randf()) * 2.0, 0.75).darkened(0.12).srgb_to_linear())
+			for lod in [[near.mesh, 0.0, border], [far.mesh, border, 62.0]]:
+				if lod[2] <= lod[1]:
+					continue
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.use_colors = true
+				mm.mesh = lod[0]
+				mm.instance_count = xf.size()
+				for i in xf.size():
+					mm.set_instance_transform(i, xf[i])
+					mm.set_instance_color(i, tints[i])
+				var mi := MultiMeshInstance3D.new()
+				mi.multimesh = mm
+				mi.material_override = mat
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_begin = lod[1]
+				mi.visibility_range_end = lod[2]
+				add_child(mi)
+	src.free()

@@ -19,14 +19,13 @@ func until(f: Callable, secs: float) -> bool:
 
 func _ready() -> void:
 	main = get_node("/root/Main")
-	Net.failed.connect(func(w): ended = w)
 	Net.lost.connect(func(w): ended = w)
 	if Net.args.has("expect"):
 		# Soll abgelehnt werden
 		await until(func(): return main.menu and Net.args["expect"] in main.menu.notice, 12)
 		check(main.menu and Net.args["expect"] in main.menu.notice, "Abgelehnt mit „%s“" % (main.menu.notice if main.menu else "nichts"))
 		return get_tree().quit(fails)
-	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == 2, 25)
+	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == 2, 45)
 	check(ok, "beigetreten, beide Spieler da")
 	if not ok:
 		return get_tree().quit(1)

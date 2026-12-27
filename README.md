@@ -13,7 +13,7 @@ Generator zerstört ist oder alle gleichzeitig gefallen sind. Danach beginnt ein
 | W A S D, Umschalt, Leertaste | laufen, rennen, springen |
 | Linke Maus | schießen, hacken, bauen |
 | R | nachladen, im Baumodus drehen |
-| 1 bis 4, Mausrad | Waffe, im Baumodus Bauteil |
+| 1 bis 7, Mausrad | Waffe, im Baumodus Bauteil |
 | E | aufheben, Tor öffnen |
 | B oder Q | Baumodus |
 | X | Bauteil abreißen |
@@ -21,8 +21,8 @@ Generator zerstört ist oder alle gleichzeitig gefallen sind. Danach beginnt ein
 | G | bereit. Sind alle bereit, beginnt die nächste Phase sofort |
 | F1, Esc | Hilfe, Menü |
 
-Mit der Spitzhacke baut man Bäume und Steinhaufen ab und repariert Wände. Rohstoffe teilen sich alle.
-Gefundene Wandteile stehen frei oder werden an einer vorhandenen Wand angebracht.
+Mit der Spitzhacke baut man Bäume und Steinhaufen ab, schlachtet Autowracks aus und repariert Wände. Rohstoffe teilen sich alle.
+Gefundene Wandteile stehen frei oder werden an einer vorhandenen Wand angebracht. Ein gefundener Raketenturm wird im Baumodus aufgestellt und schießt von selbst.
 
 ## Server auf Gibeon OS Server
 
@@ -37,6 +37,10 @@ Gefundene Wandteile stehen frei oder werden an einer vorhandenen Wand angebracht
    firewall-cmd --permanent --add-port=24680/udp && firewall-cmd --reload
    ```
 5. Für Freunde ausserhalb des Heimnetzes im Router Port **24680 (UDP)** auf den Server weiterleiten.
+
+Das Spiel verbindet sich beim Start von selbst mit dem Server aus [ui/server.txt](ui/server.txt) (`creaos.duckdns.org`).
+Antwortet er nicht, versucht es das Spiel weiter. Zum Testen lässt sich in den Einstellungen ein anderer Server eintragen,
+zum Beispiel die Adresse im Heimnetz.
 
 Die Statusseite unter `http://<Server>:24680` zeigt Version und Spieler und bietet das Spiel zum Laden an.
 Das Programm sucht alle 10 Minuten nach einer neuen Version und spielt sie ein, sobald niemand spielt.

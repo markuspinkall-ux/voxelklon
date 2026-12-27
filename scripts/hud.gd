@@ -30,7 +30,7 @@ class Overlay extends Control:
 			return
 		var c := size / 2
 		if p.alive():
-			var gap := 5.0 + p.spread_heat * 10.0 + (8.0 if p.weapon() == "shotgun" and not p.building else 0.0)
+			var gap := 5.0 + p.spread_heat * 10.0 + (8.0 if Catalog.WEAPONS[p.weapon()].get("pellets", 1) > 1 and not p.building else 0.0)
 			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 				draw_line(c + d * gap, c + d * (gap + 7), Color(0, 0, 0, 0.5), 4)
 				draw_line(c + d * gap, c + d * (gap + 7), Color(1, 1, 1, 0.9), 2)
@@ -188,7 +188,7 @@ func _build_pause() -> void:
 	help = PanelContainer.new()
 	help.add_child(Style.label("""W A S D  laufen     Umschalt  rennen     Leertaste  springen
 Linke Maus  schießen, hacken, bauen     R  nachladen, Bauteil drehen
-1 bis 4 oder Mausrad  Waffe wechseln     F  Taschenlampe
+1 bis 7 oder Mausrad  Waffe wechseln     F  Taschenlampe
 E  aufheben, Tor öffnen     X  Bauteil abreißen
 B oder Q  Baumodus, Mausrad wählt das Bauteil
 G  bereit (alle bereit: nächste Phase beginnt sofort)
@@ -196,6 +196,7 @@ G  bereit (alle bereit: nächste Phase beginnt sofort)
 Mit der Spitzhacke Bäume und Steinhaufen abbauen.
 Auf beschädigte Wände geschlagen repariert sie, das kostet Material.
 Gefundene Wandteile stehen frei oder werden an einer Wand angebracht.
+Einen gefundenen Raketenturm im Baumodus aufstellen, er schießt von selbst.
 Rohstoffe teilen sich alle, Waffen und Munition hat jeder selbst.""", 16))
 	_place(help, Control.PRESET_CENTER, Vector2.ZERO)
 	help.visible = false
@@ -232,6 +233,8 @@ func _stash() -> void:
 	var w: int = s.get("wall_a", 0) + s.get("wall_b", 0) + s.get("wall_c", 0) + s.get("wall_d", 0)
 	if w > 0:
 		res.text += "   Wandteile %d" % w
+	if s.get("rocket", 0) > 0:
+		res.text += "   Raketentürme %d" % s.rocket
 
 func _process(_dt: float) -> void:
 	over.queue_redraw()
@@ -290,7 +293,7 @@ func _process(_dt: float) -> void:
 			chips[i].add_theme_color_override("font_color", Color(0.1, 0.08, 0.04) if on else (Style.INK if p.affordable(ct) else Color(0.5, 0.5, 0.5)))
 		var d: Dictionary = Catalog.THINGS[t]
 		bar_info.text = "%s: %s, hält %d aus" % [d.name, Catalog.cost_text(d.cost), d.hp]
-		if d.has("found"):
+		if d.has("found") and d.has("wall"):
 			bar_info.text += ", auf eine Wand gezielt wird es dort angebracht"
 	else:
 		var w := p.weapon()

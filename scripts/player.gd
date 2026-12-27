@@ -165,7 +165,7 @@ func show_fire(w: int, ends: PackedVector3Array) -> void:
 	var from := position + Vector3(0, 1.4, 0) - global_basis.z * 1.0
 	for e in ends:
 		if e.is_finite():
-			game.fx.tracer(from, e, Color(1, 0.85, 0.5))
+			game.fx.tracer(from, e, Catalog.WEAPONS[n].get("trace", Color(1, 0.85, 0.5)))
 	game.fx.flash(from)
 	game.fx.sound(n, from)
 
@@ -189,7 +189,7 @@ func _setup_local() -> void:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	guns["pick"].position = Vector3(0.42, -0.55, -0.75)
 	guns["pick"].rotation_degrees = Vector3(-18, 12, 8)
-	for w in ["pistol", "shotgun", "rifle"]:
+	for w in Catalog.WEAPON_ORDER.slice(1):
 		guns[w].position = Catalog.WEAPONS[w].pos
 	lamp = SpotLight3D.new()
 	lamp.spot_range = 32
@@ -206,8 +206,9 @@ func _setup_local() -> void:
 
 func reset_gear() -> void:
 	owned = {"pick": true}
-	mag = {"pistol": 0, "shotgun": 0, "rifle": 0}
-	ammo = {"pistol": 0, "shotgun": 0, "rifle": 0}
+	for w in Catalog.WEAPON_ORDER.slice(1):
+		mag[w] = 0
+		ammo[w] = 0
 	weapon_index = 0
 	building = false
 
@@ -245,7 +246,7 @@ func on_hurt(from: Vector3) -> void:
 	Sfx.play("hurt", 0.1)
 
 func select(i: int) -> void:
-	i = clampi(i, 0, 3)
+	i = clampi(i, 0, Catalog.WEAPON_ORDER.size() - 1)
 	if owned.has(Catalog.WEAPON_ORDER[i]):
 		if i != weapon_index:
 			reload_t = 0.0
@@ -279,7 +280,7 @@ func _unhandled_input(e: InputEvent) -> void:
 					yaw_step += PI / 12 if not Input.is_key_pressed(KEY_SHIFT) else -PI / 12
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
-			KEY_1, KEY_2, KEY_3, KEY_4: select(e.physical_keycode - KEY_1)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7: select(e.physical_keycode - KEY_1)
 			KEY_B, KEY_Q: set_building(not building)
 			KEY_R:
 				if building:
@@ -299,8 +300,9 @@ func _wheel(d: int) -> void:
 	if building:
 		piece = posmod(piece + d, Catalog.BUILD_BAR.size())
 	else:
-		for k in 4:
-			var i := posmod(weapon_index + d * (k + 1), 4)
+		var n := Catalog.WEAPON_ORDER.size()
+		for k in n:
+			var i := posmod(weapon_index + d * (k + 1), n)
 			if owned.has(Catalog.WEAPON_ORDER[i]):
 				select(i)
 				return
@@ -424,7 +426,7 @@ func attack() -> void:
 				elif i % 3 == 0:
 					game.fx.puff(to, Color(0.55, 0.5, 0.42), 4)
 			ends.append(to)
-			game.fx.tracer(muzzle, to, Color(1, 0.85, 0.5))
+			game.fx.tracer(muzzle, to, w.get("trace", Color(1, 0.85, 0.5)))
 		game.fx.flash(muzzle)
 	if not hits.is_empty():
 		hitmark = 1.0

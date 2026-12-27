@@ -1,14 +1,15 @@
 // Macht die Originalmodelle von Sketchfab spieltauglich (kleinere Texturen, weniger Dreiecke,
 // passender Massstab, Ursprung am Boden). Die Originale liegen nicht im Repository.
 //   npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer sharp
-//   node prepare_models.mjs <Ordner mit Originalen> <Zielordner>
+//   node prepare_models.mjs <Ordner mit Originalen> <Zielordner> [Modell,Modell]
 import { NodeIO, Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { textureCompress, simplify, weld, prune, dedup, metalRough, unpartition, mergeDocuments } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
-const [src, dst] = process.argv.slice(2);
+const [src, dst, only] = process.argv.slice(2);
+const want = n => !only || only.split(',').includes(n);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 await MeshoptSimplifier.ready;
 const tex = (n, f = 'jpeg') => textureCompress({ encoder: sharp, targetFormat: f, resize: [n, n], quality: 86 });
@@ -95,7 +96,7 @@ async function writeBuilding(file, name, { scale, turn = 0, center, floor, drop,
     if (part === 'col') await d.transform(joinPrims());
     const n = tris(d);
     await d.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, (part === 'view' ? goal : 7000) / n), error: part === 'view' ? 0.02 : 0.01 }));
-    if (part === 'view') { await cropTextures(d); await d.transform(tex(texture)); }
+    if (part === 'view') { freshNormals(d); await d.transform(prune(), weld()); await cropTextures(d); await d.transform(tex(texture)); }
     for (const node of d.getRoot().listNodes()) if (node.getMesh()) node.setTranslation([0, (low - floor) * scale - 0.04, 0]);
     console.log('  ', part, 'entfernt:', gone, 'Dreiecke, vorher', n, 'übrig', tris(d));
     out[part] = d;
@@ -107,6 +108,33 @@ async function writeBuilding(file, name, { scale, turn = 0, center, floor, drop,
   b.dispose();
   await d.transform(prune(), unpartition());
   await save(d, name);
+}
+// Normalen neu berechnen. Die eines Scans widersprechen sich, im Sonnenlicht wirken solche Dreiecke wie dunkle Splitter.
+// Jede Ecke mittelt die Nachbarflächen, zur eigenen Fläche hin ausgerichtet und nur bis 60 Grad Abweichung.
+function freshNormals(d) {
+  const all = d.getRoot().listMeshes().flatMap(m => m.listPrimitives()), at = new Map(), faces = [], buf = d.getRoot().listBuffers()[0];
+  const key = p => p.map(x => Math.round(x * 500)).join();
+  for (const p of all) {
+    const P = p.getAttribute('POSITION'), a = p.getIndices().getArray();
+    for (let i = 0; i < a.length; i += 3) {
+      const v = [0, 1, 2].map(k => P.getElement(a[i + k], [])), e = v[1].map((x, k) => x - v[0][k]), f = v[2].map((x, k) => x - v[0][k]);
+      const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], area = Math.hypot(...n) || 1e-12;
+      const face = { p, i, n: n.map(x => x / area), area, v };
+      faces.push(face);
+      for (const q of v) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(face); }
+    }
+  }
+  for (const p of all) {
+    const U = p.getAttribute('TEXCOORD_0'), a = p.getIndices().getArray(), pos = [], nor = [], uv = [], idx = [];
+    for (const f of faces.filter(f => f.p === p)) for (let k = 0; k < 3; k++) {
+      const n = [0, 0, 0];
+      for (const g of at.get(key(f.v[k]))) { const c = g.n[0] * f.n[0] + g.n[1] * f.n[1] + g.n[2] * f.n[2]; if (Math.abs(c) > 0.5) for (let r = 0; r < 3; r++) n[r] += g.n[r] * g.area * Math.sign(c); }
+      const l = Math.hypot(...n) || 1;
+      idx.push(pos.length / 3); pos.push(...f.v[k]); nor.push(...n.map(x => Math.round(x / l * 100) / 100)); uv.push(...U.getElement(a[f.i + k], []));
+    }
+    const A = (t, v) => d.createAccessor().setType(t).setArray(v).setBuffer(buf);
+    p.setIndices(A('SCALAR', new Uint32Array(idx))).setAttribute('POSITION', A('VEC3', new Float32Array(pos))).setAttribute('NORMAL', A('VEC3', new Float32Array(nor))).setAttribute('TEXCOORD_0', A('VEC2', new Float32Array(uv)));
+  }
 }
 // Texturen auf den Teil zuschneiden, den die übrig gebliebenen Dreiecke benutzen.
 async function cropTextures(d) {
@@ -134,14 +162,14 @@ const joinPrims = () => d => { // ohne Attribute sind alle Teile gleich, also ei
   }
   mesh.addPrimitive(d.createPrimitive().setIndices(d.createAccessor().setType('SCALAR').setArray(new Uint32Array(idx)).setBuffer(buf)).setAttribute('POSITION', d.createAccessor().setType('VEC3').setArray(new Float32Array(pos)).setBuffer(buf)));
 };
-{ // Kirchenruine St. Anna. Tür nach +X, Türmitte bei z = 0.5
+if (want('ruin_church')) { // Kirchenruine St. Anna. Tür nach +X, Türmitte bei z = 0.5
   const F = -0.3045;
   await writeBuilding('church', 'ruin_church', {
     scale: 17, center: [0, -0.5 / 17], floor: F, goal: 32000, texture: 2048,
     drop: (x, y, z) => y < -0.37 || (y < F + 0.012 && x > -0.45 && x < 0.36 && Math.abs(z) < 0.32),
   });
 }
-{ // Kirche von Kiltenanlea: 3D-Scan, daraus nur die vier Mauern. Tür nach +Z, Türmitte bei x = 0.5
+if (want('ruin_kiltenanlea')) { // Kirche von Kiltenanlea: 3D-Scan, daraus nur die vier Mauern. Tür nach +Z, Türmitte bei x = 0.5
   const T = Math.atan2(-0.20578, 0.9786), c = Math.cos(T), s = Math.sin(T);   // Mauerecke wird zum Nullpunkt
   const ox = -10.65 * c + -2.15 * s, oz = 10.65 * s + -2.15 * c;
   await writeBuilding('kilt', 'ruin_kiltenanlea', {
@@ -157,26 +185,26 @@ const joinPrims = () => d => { // ohne Attribute sind alle Teile gleich, also ei
     },
   });
 }
-{ // Stein
+if (want('stone')) { // Stein
   const d = await io.read(`${src}/stone.glb`);
   await writeStatic(d, 'stone', [{ name: 'stone', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 1 / (b[0] - a[0]) }]);
   await d.transform(tex(512), weld(), simp(0.3, 0.02));
   await save(d, 'stone');
 }
-{ // Steinhaufen
+if (want('rock')) { // Steinhaufen
   const d = await io.read(`${src}/pile.glb`);
   await writeStatic(d, 'pile', [{ name: 'rock', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 2.6 / Math.max(b[0] - a[0], b[2] - a[2]) }]);
   await d.transform(weld(), simp(0.03, 0.03), tex(1024));
   await save(d, 'rock');
 }
-{ // Wandteile
+if (want('found_walls')) { // Wandteile
   const d = await io.read(`${src}/walls.glb`);
   const list = [['woodwall1', 'wall_a'], ['woodwall2', 'wall_b'], ['woodwall3', 'wall_c'], ['woodwall4', 'wall_d']];
   await writeStatic(d, 'found_walls', list.map(([a, b]) => ({ name: b, prims: prims(meshNodes(d).find(n => n.getName().startsWith(a))), scale: () => 0.0042 })));
   await d.transform(tex(1024));
   await save(d, 'found_walls');
 }
-{ // Drei Bäume, ohne Windanimation
+if (want('trees')) { // Drei Bäume, ohne Windanimation
   const d = await io.read(`${src}/tree.glb`);
   await d.transform(metalRough());
   strip(d);
@@ -201,13 +229,13 @@ const joinPrims = () => d => { // ohne Attribute sind alle Teile gleich, also ei
   await d.transform(tex(512, 'png'));
   await save(d, 'trees');
 }
-{ // Monster
+if (want('monster')) { // Monster
   const d = await io.read(`${src}/monster.glb`);
   d.getRoot().listAnimations()[0].setName('run');
   await d.transform(weld(), simp(0.16, 0.02), tex(1024), prune());
   await save(d, 'monster');
 }
-{ // Boxer: Pose festhalten und das Skelett auf die benutzten Knochen kürzen
+if (want('boxer')) { // Boxer: Pose festhalten und das Skelett auf die benutzten Knochen kürzen
   const d = await io.read(`${src}/boxer.glb`);
   const root = d.getRoot(), anim = root.listAnimations()[0], t = 0;
   for (const c of anim.listChannels()) {
@@ -276,4 +304,109 @@ const joinPrims = () => d => { // ohne Attribute sind alle Teile gleich, also ei
   skin.dispose();
   await d.transform(prune(), weld(), simp(0.4, 0.01), tex(1024), dedup());
   await save(d, 'boxer');
+}
+
+// Drehung um die Hochachse, um die Querachse und um die Längsachse
+const rotY = a => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; };
+const rotX = a => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; };
+const rotZ = a => { const c = Math.cos(a), s = Math.sin(a); return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; };
+const turned = (d, m) => meshNodes(d).flatMap(n => prims(n)).map(p => ({ ...p, matrix: mul(m, p.matrix) }));
+const middle = (done, k, at = 0.5) => { let a = 1e9, b = -1e9; for (const q of done) for (let i = k; i < q.pos.length; i += 3) { a = Math.min(a, q.pos[i]); b = Math.max(b, q.pos[i]); } return a + (b - a) * at; };
+
+// Waffen: Lauf nach -Z, Ursprung in Griffnähe. turn dreht das Original in diese Richtung.
+for (const [file, turn, length, goal] of [['cyborg', 0, 0.95, 6000], ['scifi', Math.PI, 1.0, 9000], ['industrial', Math.PI / 2, 0.34, 7000]]) {
+  if (!want(file)) continue;
+  const d = await io.read(`${src}/${file}.glb`);
+  let h = 0;
+  await writeStatic(d, file, [{ name: file, prims: turned(d, rotY(turn)), origin: q => [middle(q, 0), 0, middle(q, 2, 0.6)], scale: (a, b) => { const s = length / (b[2] - a[2]); h = (b[1] - a[1]) * s; return s; } }]);
+  for (const m of d.getRoot().listMaterials()) m.setExtension('KHR_materials_specular', null);
+  await d.transform(weld());
+  if (tris(d) > goal) await d.transform(simp(goal / tris(d), 0.01));
+  await d.transform(tex(1024), prune());
+  meshNodes(d)[0].setTranslation([0, -h * 0.55, 0]);
+  await save(d, file);
+}
+if (want('missile_turret')) { // Raketenturm: Sockel fest, "Head" dreht sich. Rohre nach -Z
+  const d = await io.read(`${src}/mturret.glb`), [a, b] = meshNodes(d), low = [], S = 0.95;
+  const part = (n, name) => ({ name, prims: prims(n).map(p => ({ ...p, matrix: mul(rotY(Math.PI), p.matrix) })), origin: () => [0, 0, 0], scale: m => { low.push(m[1]); return S; } });
+  await writeStatic(d, 'missile_turret', [part(a, 'Head'), part(b, 'Base')]);
+  meshNodes(d).find(n => n.getName() === 'Head').setTranslation([0, (low[0] - low[1]) * S, 0]);
+  await d.transform(weld(), tex(1024), prune());
+  await save(d, 'missile_turret');
+}
+if (want('grass')) { // Grasbüschel: "near" mit ganzen Halmen, "far" mit nur zwei Dreiecken je Halm
+  const d = await io.read(`${src}/grass.glb`);
+  await d.transform(metalRough());
+  const root = d.getRoot(), p = root.listMeshes()[0].listPrimitives()[0], M = meshNodes(d)[0].getWorldMatrix(), I = p.getIndices().getArray(), P = p.getAttribute('POSITION'), T = p.getAttribute('TEXCOORD_0');
+  // Jeder Halm sind 18 Eckpunkte in vier Reihen, links und rechts
+  const blades = [];
+  for (let i = 0; i < I.length; i += 18) {
+    const rows = [0, 0.35, 0.63, 1].map(v => [0.32, 0.7].map(u => { for (let k = i; k < i + 18; k++) { const t = T.getElement(I[k], []); if (Math.abs(t[0] - u) < 0.03 && Math.abs(t[1] - v) < 0.03) return apply(M, P.getElement(I[k], [])); } }));
+    if (rows.flat().every(Boolean)) blades.push(rows);
+  }
+  const buf = root.listBuffers()[0], mat = p.getMaterial(), scene = root.listScenes()[0], S = 0.034;
+  mat.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setMetallicFactor(0).setRoughnessFactor(1).setAlphaMode('MASK').setAlphaCutoff(0.4).setDoubleSided(true);
+  for (const e of mat.listExtensions()) e.dispose();
+  const old = scene.listChildren();
+  const step = n => blades.filter((_, i) => i % Math.floor(blades.length / n) === 0);
+  for (const [name, n, rowsUsed, wide] of [['near', 80, [0, 1, 2, 3], 1.5], ['far', 32, [0, 3], 2.6]]) {
+    const pos = [], uv = [], nor = [], idx = [];
+    for (const b of step(n)) {
+      const foot = b[0][0].map((v, k) => (v + b[0][1][k]) / 2), o = pos.length / 3;
+      for (const r of rowsUsed) {
+        const [l, q] = b[r], c = l.map((v, k) => (v + q[k]) / 2);
+        // Der Halm füllt nur die Mitte des Bildes, der leere Rand fällt weg
+        for (const [u, e] of [[0.425, l], [0.575, q]]) {
+          const f = (0.15 / 0.38) * wide, w = c.map((v, k) => v + (e[k] - v) * f);
+          pos.push((w[0] - foot[0] * 0.45) * S, (w[1] - foot[1]) * S - 0.02, (w[2] - foot[2] * 0.45) * S);
+          uv.push(u, [0, 0.35, 0.63, 1][r] * 0.9 + 0.05); nor.push(0, 1, 0);
+        }
+      }
+      for (let r = 0; r < rowsUsed.length - 1; r++) { const k = o + r * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const A = (t, a) => d.createAccessor().setType(t).setArray(a).setBuffer(buf);
+    const q = d.createPrimitive().setMaterial(mat).setIndices(A('SCALAR', new Uint16Array(idx))).setAttribute('POSITION', A('VEC3', new Float32Array(pos))).setAttribute('NORMAL', A('VEC3', new Float32Array(nor))).setAttribute('TEXCOORD_0', A('VEC2', new Float32Array(uv)));
+    scene.addChild(d.createNode(name).setMesh(d.createMesh(name).addPrimitive(q)));
+    console.log('  ', name, idx.length / 3, 'Dreiecke');
+  }
+  for (const n of old) { n.listChildren().forEach(c => c.dispose()); n.dispose(); }
+  for (const n of root.listNodes()) if (!['near', 'far'].includes(n.getName())) n.dispose();
+  await d.transform(prune());
+  await save(d, 'grass');
+}
+if (want('wrecks')) { // Autowracks: ohne die Bodenscheibe, verrostet, ein Rad fehlt und der Wagen hängt dort durch
+  const d = await io.read(`${src}/cars.glb`), all = meshNodes(d), at = n => n.getWorldMatrix().slice(12, 15);
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+  const cars = [['Sedan', 'car_a'], ['Hatchback', 'car_b'], ['minivan', 'car_c'], ['Pickup', 'car_d'], ['Offroad', 'car_e'], ['Wagon', 'car_f']];
+  const bodies = all.filter(n => /body_Body_0/i.test(n.getName()));
+  await writeStatic(d, 'wrecks', cars.map(([file, name], i) => {
+    const body = bodies.find(n => n.getName().startsWith(file)), c = at(body);
+    const mine = all.filter(n => !n.getName().startsWith('Cylinder') && bodies.reduce((b, x) => near(at(n), at(x)) < near(at(n), at(b)) ? x : b) === body);
+    const wheels = mine.filter(n => n.getName().startsWith('Wheel')), gone = wheels[i % 4], g = at(gone).map((v, k) => v - c[k]);
+    const R = rotY(-Math.atan2(c[0], c[2])), side = R[0] * g[0] + R[8] * g[2], front = R[2] * g[0] + R[10] * g[2];   // Schnauze zeigt nach -Z
+    const tilt = mul(rotX(Math.sign(front) * 0.035), rotZ(-Math.sign(side) * 0.05));
+    const M = mul(tilt, mul(R, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -c[0], -c[1], -c[2], 1]));
+    return { name, prims: mine.filter(n => n !== gone).flatMap(n => prims(n)).map(p => ({ ...p, matrix: mul(M, p.matrix) })) };
+  }));
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const noise = n => { const g = Array.from({ length: n * n }, rnd); return (x, y) => { x *= n; y *= n; const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, q = (i, j) => g[(j % n) * n + (i % n)], s = t => t * t * (3 - 2 * t); return (q(a, b) * (1 - s(u)) + q(a + 1, b) * s(u)) * (1 - s(v)) + (q(a, b + 1) * (1 - s(u)) + q(a + 1, b + 1) * s(u)) * s(v); }; };
+  for (const m of d.getRoot().listMaterials()) {
+    const glass = /glass/i.test(m.getName()), t = m.getBaseColorTexture();
+    m.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null).setEmissiveFactor([0, 0, 0]).setMetallicFactor(0).setRoughnessFactor(glass ? 0.45 : 0.95).setAlphaMode('OPAQUE');
+    if (glass) { m.setBaseColorTexture(null).setBaseColorFactor([0.035, 0.04, 0.04, 1]); continue; }
+    if (!t) { console.log('   ohne Textur', m.getName(), m.getBaseColorFactor()); continue; }
+    const N = /body/i.test(m.getName()) ? 1024 : 256, { data } = await sharp(t.getImage()).resize(N, N).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const f = [noise(7), noise(19), noise(61), noise(160)];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = x / N, v = y / N, k = (y * N + x) * 3, w = f[0](u, v) * 0.4 + f[1](u, v) * 0.3 + f[2](u, v) * 0.2 + f[3](u, v) * 0.1;
+      const rust = Math.min(1, Math.max(0, (w - 0.45) * 9)), grain = 0.7 + 0.6 * f[3](v, u), grey = (data[k] + data[k + 1] + data[k + 2]) / 3;
+      for (let c = 0; c < 3; c++) {
+        const paint = (data[k + c] * 0.5 + grey * 0.5) * 0.6 + [96, 84, 68][c] * 0.14;
+        data[k + c] = Math.min(255, paint * (1 - rust) + [98, 52, 27][c] * grain * (0.55 + 0.45 * Math.min(1, grey / 90)) * rust);
+      }
+    }
+    t.setImage(new Uint8Array(await sharp(data, { raw: { width: N, height: N, channels: 3 } }).jpeg({ quality: 84 }).toBuffer())).setMimeType('image/jpeg');
+  }
+  await d.transform(prune(), dedup());
+  await save(d, 'wrecks');
 }

@@ -6,10 +6,11 @@ var sensitivity := 1.0
 var volume := 0.8
 var fullscreen := false
 var fov := 78.0
-var last_address := ""
+var server := ""       # leer: Server aus ui/server.txt
+var server_password := ""
 var quality := 1  # 0 niedrig, 1 mittel, 2 hoch
 const PATH := "user://settings.cfg"
-const KEYS := ["player_name", "sensitivity", "volume", "fullscreen", "fov", "last_address", "quality"]
+const KEYS := ["player_name", "sensitivity", "volume", "fullscreen", "fov", "server", "server_password", "quality"]
 
 func _ready() -> void:
 	var f := ConfigFile.new()
