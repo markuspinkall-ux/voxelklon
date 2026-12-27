@@ -9,8 +9,10 @@ var fov := 78.0
 var server := ""       # leer: Server aus ui/server.txt
 var server_password := ""
 var quality := 1  # 0 niedrig, 1 mittel, 2 hoch
+var menu_entry := true  # Eintrag im Startmenü
+var menu_exe := ""      # Windows: worauf der Eintrag zeigt
 const PATH := "user://settings.cfg"
-const KEYS := ["player_name", "sensitivity", "volume", "fullscreen", "fov", "server", "server_password", "quality"]
+const KEYS := ["player_name", "sensitivity", "volume", "fullscreen", "fov", "server", "server_password", "quality", "menu_entry", "menu_exe"]
 
 func _ready() -> void:
 	var f := ConfigFile.new()

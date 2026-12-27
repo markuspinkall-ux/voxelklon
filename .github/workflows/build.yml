@@ -55,14 +55,32 @@ jobs:
       - name: Server-Updates prüfen
         run: node tests/server_update.mjs
 
+      - name: Eintrag im Startmenü prüfen (Linux)
+        run: sh tests/startmenu.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: destroy-all
           path: build/paket/
 
+  windows:
+    # Startet die fertige Windows-Fassung auf einem echten Windows und prüft den Eintrag im Startmenü.
+    needs: bauen
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: destroy-all
+          path: paket
+      - name: Eintrag im Startmenü prüfen (Windows)
+        shell: powershell
+        run: ./tests/startmenu.ps1
+
   veroeffentlichen:
     # Legt für jede neue Versionsnummer in project.godot ein eigenes Release an. Vorhandene bleiben unberührt.
-    needs: bauen
+    needs: [bauen, windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
@@ -79,4 +97,4 @@ jobs:
         run: |
           v="v$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
           if gh release view "$v" >/dev/null 2>&1; then echo "$v gibt es schon."; exit 0; fi
-          gh release create "$v" paket/* --target "$GITHUB_SHA" --title "Destroy All $v" --notes "Windows: destroy-all-windows.zip entpacken und DestroyAll.exe starten. Linux: destroy-all-linux.tar.gz entpacken und DestroyAll.x86_64 starten. Der Spielserver holt sich diese Version selbst."
+          gh release create "$v" paket/* --target "$GITHUB_SHA" --title "Destroy All $v" --notes "Windows: destroy-all-windows.zip entpacken und DestroyAll.exe starten. Linux: destroy-all-linux.tar.gz entpacken und DestroyAll.x86_64 starten. Beim ersten Start trägt sich das Spiel ins Startmenü ein. Der Spielserver holt sich diese Version selbst."

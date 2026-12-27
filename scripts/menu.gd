@@ -85,6 +85,12 @@ func _ready() -> void:
 		if addr.text.strip_edges() != Cfg.server:
 			other.call())
 	_btn(box, "Selbst hosten", func(): _save(); _own(); main.play_host(Net.PORT))
+	if Startmenu.possible():
+		var entry := CheckButton.new()
+		entry.text = "Im Startmenü anzeigen"
+		entry.button_pressed = Cfg.menu_entry
+		entry.toggled.connect(func(on): Cfg.menu_entry = on; Cfg.save(); Startmenu.update())
+		box.add_child(entry)
 	more.add_child(box)
 	v.add_child(more)
 	var cred := FoldableContainer.new()
