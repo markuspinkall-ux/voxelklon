@@ -45,16 +45,18 @@ Zutaten im Feld aus 3 x 3 Plätzen anordnen oder das Rezept anklicken.
 | Seil | 3 Gras |
 | Speer | Stein, Seil, Bambus |
 | Spitzhacke | 2 Steine, Seil, Bambus |
+| Fischerboot | 5 Holz, Seil |
 | Lagerfeuer | 3 Holz, Feuerstein (mit der Spitzhacke aus einem Steinhaufen) |
 | Tisch | 5 Holz, Seil |
 | Hängematte | 10 Gras: 5 links, 5 rechts, ein Platz dazwischen frei |
 
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
 - **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Delfine und der Blauwal sind friedlich.
+- **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe.
 - **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
 - **Schatztruhen:** enthalten Gold, Baumaterial und selten ein Fernglas. Später tauchen neue auf.
-- **Schiff:** Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Sind alle an Bord, legt es ab und eine neue Insel beginnt.
+- **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Sind alle an Bord, legt es ab und eine neue Insel beginnt.
 
 ## Server auf Gibeon OS Server
 

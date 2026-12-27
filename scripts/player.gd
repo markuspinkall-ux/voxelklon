@@ -135,7 +135,12 @@ func _show_remote(dt: float) -> void:
 	if game.phase == Game.SAIL and game.ship():
 		_ride()
 		return
-	position = position.lerp(net_pos, minf(1, dt * 12)) if position.distance_to(net_pos) < 5 else net_pos
+	var boat := game.boat_of(peer)
+	if boat:
+		position = boat.to_global(Catalog.SEATS[maxi(0, boat.data.find(peer))])
+		last = position   # steht still, auch wenn das Boot fährt
+	else:
+		position = position.lerp(net_pos, minf(1, dt * 12)) if position.distance_to(net_pos) < 5 else net_pos
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 14))
 	if model == null:
 		return
@@ -232,6 +237,9 @@ func _unhandled_input(e: InputEvent) -> void:
 					game.srv_inv.rpc_id(1, "dropall" if e.ctrl_pressed else "drop", sel)
 
 func use() -> void:
+	if game.boat_of(peer) and alive() and not (is_instance_valid(look) and look is Thing and look.def.kind == "pickup"):
+		game.srv_leave.rpc_id(1)
+		return
 	if is_instance_valid(look) and look is Thing and alive():
 		game.srv_use.rpc_id(1, look.id, sel)
 
@@ -256,7 +264,8 @@ func _ride() -> void:
 	velocity = Vector3.ZERO
 
 func _physics_process(dt: float) -> void:
-	shape.disabled = not alive() or game.phase == Game.SAIL
+	var boat := game.boat_of(peer)
+	shape.disabled = not alive() or game.phase == Game.SAIL or boat != null
 	if not local:
 		if not game.visual:
 			position = net_pos
@@ -272,12 +281,18 @@ func _physics_process(dt: float) -> void:
 	if active or bot_wish != Vector3.ZERO:
 		wish = Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W))
 		wish = global_basis * wish.normalized() + bot_wish
-	if game.ready_to_play and alive():
+	if boat and alive():
+		_in_boat(dt, boat, active)
+	elif game.ready_to_play and alive():
+		boat_yaw = INF
+		row = 0.0
 		_move(dt, wish, active)
 	send_t -= dt
 	if send_t <= 0.0 and game.ready_to_play:
 		send_t = 0.05
 		game.srv_state.rpc_id(1, position, rotation.y, pitch, sel, 0)
+		if boat and boat.data[0] == peer:
+			game.srv_boat.rpc_id(1, boat.position, boat.rotation.y)
 	_aim_at()
 	fire_t -= dt
 	if active and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -288,6 +303,52 @@ func _physics_process(dt: float) -> void:
 		trigger_held = false
 
 var trigger_held := false
+var row := 0.0           # Fahrt des Boots
+var row_yaw := 0.0
+var stroke := 0.0
+var edge_t := 0.0
+
+## Im Boot: Der erste Platz rudert mit W und S und lenkt mit A und D. Umsehen und stechen gehen weiter.
+func _in_boat(dt: float, b: Thing, active: bool) -> void:
+	var i: int = b.data.find(peer)
+	var before := b.rotation.y
+	if i == 0:
+		var push := (_key(KEY_W) - _key(KEY_S) * 0.6) if active else 0.0
+		var steer := (_key(KEY_A) - _key(KEY_D)) if active else 0.0
+		if bot_wish != Vector3.ZERO:   # nur für automatische Tests
+			push = -bot_wish.z
+			steer = -bot_wish.x
+		row = move_toward(row, push * Catalog.BOAT_SPEED, dt * 3.0)
+		row_yaw = move_toward(row_yaw, steer * 1.1, dt * 3.0)
+		var yaw := wrapf(before + row_yaw * dt, -PI, PI)
+		var to := b.position - Vector3(sin(yaw), 0, cos(yaw)) * row * dt
+		var out := Vector2(to.x, to.z)
+		edge_t -= dt
+		if out.length() > Catalog.BOAT_LIMIT and out.length() > Vector2(b.position.x, b.position.z).length():
+			to = b.position
+			row = 0.0
+			if edge_t <= 0.0 and push != 0.0:
+				edge_t = 6.0
+				game.message.emit("Weiter hinaus trägt dich das Fischerboot nicht. Dafür brauchst du den Einmaster.", Color(1, 0.85, 0.6))
+		var room := game.boat_room(to, yaw)
+		if room >= 0.0 or room >= game.boat_room(b.position, before):
+			b.position = to
+			b.rotation.y = yaw
+		else:
+			row = 0.0
+			row_yaw = 0.0
+		stroke += dt * absf(row)
+		if stroke > 6.0:
+			stroke = 0.0
+			game.fx.sound("splash", b.position)
+	else:
+		row = 0.0
+	rotation.y += angle_difference(before if i == 0 else boat_yaw, b.rotation.y) if boat_yaw != INF else 0.0
+	boat_yaw = b.rotation.y
+	position = b.to_global(Catalog.SEATS[clampi(i, 0, Catalog.SEATS.size() - 1)])
+	velocity = Vector3.ZERO
+
+var boat_yaw := INF      # Richtung des Boots beim letzten Mal
 
 func _move(dt: float, wish: Vector3, active: bool) -> void:
 	var sprint := Input.is_physical_key_pressed(KEY_SHIFT) and active
@@ -345,6 +406,9 @@ func _ray(length: float, mask: int) -> Dictionary:
 	var from := cam.global_position
 	var q := PhysicsRayQueryParameters3D.create(from, from - cam.global_basis.z * length, mask)
 	q.exclude = [get_rid()]
+	var b := game.boat_of(peer)
+	if b:
+		q.exclude = [get_rid(), b.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
 func reach() -> float:
@@ -421,6 +485,10 @@ func find_spot(type: String) -> Dictionary:
 	var dir := -cam.global_basis.z
 	var h := _ray(6.5, Catalog.SOLID)
 	var p: Vector3 = h.position if not h.is_empty() else from + dir * 4.5
+	if type == "boat":   # dort, wo der Blick das Wasser trifft
+		var far := clampf((Terrain.WATER - from.y) / dir.y, 1.0, 5.0) if dir.y < -0.02 else 5.0
+		var at := from + dir * far
+		return {"pos": Vector3(at.x, Catalog.BOAT_Y, at.z), "yaw": rotation.y + turn, "parent": 0}
 	if type == "hammock":
 		return Building.hang(game, h.position if not h.is_empty() else from + dir * 2.5, rotation.y)
 	if type in Game.PLACED:

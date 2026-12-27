@@ -200,6 +200,54 @@ func _ready() -> void:
 	await wait(6.0)
 	check(g.stats[1].hp > 99.0, "An Land greift kein Hai an")
 	p.set_physics_process(true)
+	# Fischerboot
+	inv().slots[30] = ["wood", 5]
+	while inv().count("rope") < 1:
+		harvest("tuft", "grass", 3, "")
+		craft("rope")
+	check(craft("boat"), "Fischerboot aus 5 Holz und einem Seil")
+	put(g.terrain.at(g.camp.x, g.camp.z))
+	check(g.check_place("boat", p.position + Vector3(1, 0, 0), 0.0, 0, p.position) != "", "An Land lässt es sich nicht absetzen")
+	var ba := Vector2(g.camp.x, g.camp.z).angle()
+	var away := Vector2.from_angle(ba)
+	var bay := away * (g.terrain.shore(ba) + 7.0)
+	put(Vector3(bay.x - away.x * 5.0, 0, bay.y - away.y * 5.0))
+	g.srv_place("boat", Vector3(bay.x, 0, bay.y), atan2(-away.x, -away.y), 0, hold("boat"))
+	check(g.boats.size() == 1, "Boot liegt im Wasser")
+	if g.boats.size() == 1:
+		var boat: Thing = g.boats.values()[0]
+		g.srv_use(boat.id, 8)
+		check(g.boat_of(1) == boat, "Eingestiegen")
+		var start := boat.position
+		p.bot_wish = Vector3(0, 0, -1)   # rudern
+		await wait(3.0)
+		check(boat.position.distance_to(start) > 8.0 and p.position.distance_to(boat.position) < 2.0, "Boot fährt %.1f m und nimmt mit" % boat.position.distance_to(start))
+		for e in g.fishes.values():
+			if e.kind == "shark":
+				e.position = boat.position + Vector3(3, -1, 0)
+				e.tired = 0.0
+		g.stats[1].hp = 100.0
+		await wait(4.0)
+		check(g.stats[1].hp > 99.0, "Im Boot greift kein Hai an")
+		await wait(8.0)
+		check(Vector2(boat.position.x, boat.position.z).length() < Catalog.BOAT_LIMIT + 1.0, "Weit draußen ist Schluss")
+		p.bot_wish = Vector3(1, 0, 0)
+		var dir := boat.rotation.y
+		await wait(1.0)
+		check(absf(angle_difference(dir, boat.rotation.y)) > 0.5, "Boot lässt sich lenken")
+		boat.rotation.y = atan2(away.x, away.y)   # zurück zum Strand
+		p.bot_wish = Vector3(0, 0, -1)
+		await wait(12.0)
+		check(g.boat_room(boat.position, boat.rotation.y) > -0.4 and p.row == 0.0, "Am Strand läuft es auf")
+		g.srv_demolish(boat.id)
+		check(g.boats.size() == 1, "Besetztes Boot lässt sich nicht einpacken")
+		p.bot_wish = Vector3.ZERO
+		g.srv_leave()
+		await wait(1.0)
+		check(g.boat_of(1) == null and p.position.distance_to(boat.position) > 1.0, "Ausgestiegen")
+		g.srv_demolish(boat.id)
+		check(g.boats.is_empty() and inv().count("boat") == 1, "Boot wieder eingepackt")
+	inv().slots[hold("boat")] = null
 	# Haus: Boden, vier Wände, Dach
 	inv().slots[30] = ["wood", 64]
 	inv().slots[31] = ["wood", 64]

@@ -9,11 +9,14 @@ var def := {}
 var hp := 0.0        # bei Fundstücken die Anzahl
 var parent_id := 0
 var crew := 0        # Bündnis, dem es gehört. 0: niemandem
-var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände
+var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände. Boot: wer darin sitzt
 var model: Node3D
 var door: Node3D
 var door_shape: CollisionShape3D
 var lid: Node3D
+var net_pos := Vector3.ZERO   # Boot: Ort und Richtung vom Server
+var net_yaw := 0.0
+var roll := 0.0
 var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
 var light: OmniLight3D
@@ -25,6 +28,8 @@ func setup(d: Array, visual: bool) -> void:
 	def = Catalog.thing(type)
 	position = d[2]
 	rotation.y = d[3]
+	net_pos = position
+	net_yaw = d[3]
 	hp = d[4]
 	parent_id = d[5]
 	crew = d[7]
@@ -238,6 +243,14 @@ func _process(dt: float) -> void:
 				add_child(m)
 				c[0].queue_free()
 				c[0] = m
+	if def.kind == "boat" and game:
+		if not game.is_server and (data.is_empty() or data[0] != game.me):
+			position = position.lerp(net_pos, minf(1, dt * 10)) if position.distance_to(net_pos) < 6.0 else net_pos
+			rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 10))
+		roll += dt
+		if model:
+			model.position.y = sin(roll * 1.3) * 0.015
+			model.rotation = Vector3(sin(roll * 0.9) * 0.015, 0, sin(roll * 1.1) * 0.025)
 	if model == null:
 		return
 	if shake > 0.0:

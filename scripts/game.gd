@@ -7,7 +7,7 @@ enum { PLAY, SAIL, WON }
 const PHASE_NAME := ["Gestrandet", "Legt ab", "Entkommen"]
 const SAVE_FORMAT := 1
 const SAIL_TIME := 17.0
-const PLACED := ["fire", "desk", "hammock"]   # wird aus der Hand aufgestellt
+const PLACED := ["fire", "desk", "hammock", "boat"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
@@ -27,6 +27,7 @@ var fx: Fx
 const CREW_MAX := 6
 var owner_crew := 1
 var things := {}
+var boats := {}     # Nummer → Boot, steht auch in things
 var crabs := {}
 var fishes := {}
 var players := {}   # Peer-Nummer → Player
@@ -275,6 +276,8 @@ func _load() -> bool:
 	_build_world(d.map)
 	quiet = true
 	for t in d.things:
+		if t[1] == "boat":
+			t[6] = []   # niemand sitzt mehr darin
 		cl_thing(t)
 		next_id = maxi(next_id, t[0] + 1)
 	regrow = d.regrow
@@ -322,6 +325,8 @@ func cl_thing(d: Array) -> void:
 	t.setup(d, visual)
 	add_child(t)
 	things[d[0]] = t
+	if t.def.kind == "boat":
+		boats[t.id] = t
 	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
 		fx.sound("build", t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
@@ -330,6 +335,7 @@ func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
 	if t:
 		things.erase(id)
+		boats.erase(id)
 		t.queue_free()
 
 @rpc("authority", "reliable")
@@ -452,6 +458,7 @@ func _peer_left(id: int) -> void:
 	if not roster.has(id):
 		return
 	stats[id].inv.close()
+	_leave_boat(id)
 	_remember(id)
 	var n: String = roster[id].name
 	roster.erase(id)
@@ -530,6 +537,13 @@ func _process(dt: float) -> void:
 		phase_t += dt
 	if env:
 		env.update(self)
+	if visual and terrain and terrain.sea_mat:
+		var list := PackedVector4Array()
+		for b in boats.values():
+			if list.size() < 8:
+				list.append(Vector4(b.position.x, b.position.z, b.rotation.y, 1.0))
+		list.resize(8)
+		terrain.sea_mat.set_shader_parameter("boats", list)
 	var p: Player = players.get(me)
 	if visual and p and terrain:
 		var flat := Vector2(p.position.x, p.position.z)
@@ -601,6 +615,73 @@ func _grow() -> void:
 	if rng.randf() < 0.01:
 		_stock()
 
+# --- Fischerboot ------------------------------------------------------------------
+
+func boat_of(id: int) -> Thing:
+	for b in boats.values():
+		if id in b.data:
+			return b
+	return null
+
+func _leave_boat(id: int) -> Thing:
+	var b := boat_of(id)
+	if b:
+		_set_data(b.id, b.data.filter(func(e): return e != id))
+	return b
+
+## Aussteigen: neben das Boot, möglichst zum Ufer hin
+@rpc("any_peer", "call_local", "reliable")
+func srv_leave() -> void:
+	var id := _acting()
+	if id == 0:
+		return
+	var b := _leave_boat(id)
+	if b == null:
+		return
+	var best := Vector3.ZERO
+	var top := -1e9
+	for v in [Vector3(1.4, 0, 0), Vector3(-1.4, 0, 0), Vector3(0, 0, -2.7), Vector3(0, 0, 2.7)]:
+		var p: Vector3 = b.position + v.rotated(Vector3.UP, b.rotation.y)
+		var h := terrain.height(p.x, p.z)
+		if h > top:
+			top = h
+			best = Vector3(p.x, maxf(h + 0.1, Terrain.WATER - 1.2), p.z)
+	_put(id, best)
+
+## Wasser unter dem Kiel. Unter 0 sitzt das Boot auf.
+func boat_room(p: Vector3, yaw: float) -> float:
+	var room := 1e9
+	for z in [-1.9, 0.0, 1.9]:
+		var q := p + Vector3(0, 0, z).rotated(Vector3.UP, yaw)
+		room = minf(room, Terrain.WATER - 0.2 - terrain.height(q.x, q.z))
+	var s := ship()
+	if s:
+		room = minf(room, Vector2(p.x - s.position.x, p.z - s.position.z).length() - 6.0)
+	return room
+
+## Wer rudert, meldet den Weg des Boots. Der Server prüft Platz und Tempo und gibt ihn weiter.
+@rpc("any_peer", "call_local", "unreliable_ordered")
+func srv_boat(pos: Vector3, yaw: float) -> void:
+	var id := _acting()
+	var b := boat_of(id) if id != 0 else null
+	if b == null or b.data[0] != id or not pos.is_finite() or not is_finite(yaw):
+		return
+	pos.y = Catalog.BOAT_Y
+	var flat := Vector2(pos.x, pos.z)
+	if id != 1 and (pos.distance_to(b.position) > 4.0 or flat.length() > Catalog.BOAT_LIMIT + 1.0 or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
+		return
+	b.position = pos
+	b.rotation.y = yaw
+	for r in roster:
+		if r != 1 and r != id:
+			cl_boat.rpc_id(r, b.id, pos, yaw)
+
+@rpc("authority", "unreliable_ordered")
+func cl_boat(tid: int, pos: Vector3, yaw: float) -> void:
+	if boats.has(tid):
+		boats[tid].net_pos = pos
+		boats[tid].net_yaw = yaw
+
 func _hide_chest() -> void:
 	for tries in 60:
 		var q := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
@@ -644,6 +725,7 @@ func _players_tick(dt: float) -> void:
 			s.hp = minf(100.0, s.hp + dt * 1.2)
 
 func _die(id: int, how: String) -> void:
+	_leave_boat(id)
 	stats[id].hp = 0.0
 	stats[id].alive = false
 	stats[id].respawn = 8.0
@@ -1021,6 +1103,9 @@ func srv_use(tid: int, sel: int) -> void:
 				_give(id, l[0], rng.randi_range(l[1], l[2]))
 				if rng.randf() < Catalog.SPYGLASS_CHANCE:
 					_give(id, "spyglass", 1)
+		"boat":
+			if boat_of(id) == null and t.data.size() < Catalog.SEATS.size():
+				_set_data(tid, t.data + [id])
 		"hammock":
 			s.bed = tid
 			_all("cl_sound", ["rustle", t.position])
@@ -1114,6 +1199,15 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 		return ""
 	if type == "hammock":
 		return "Zu weit weg." if pos.distance_to(who) > 6.0 else Building.hang(self, pos, yaw).why
+	if type == "boat":
+		if pos.distance_to(who) > 8.0:
+			return "Zu weit weg."
+		if boat_room(pos, yaw) < 0.0:
+			return "Das Boot braucht tieferes Wasser."
+		for b in boats.values():
+			if b.position.distance_to(pos) < 3.5:
+				return "Hier liegt schon ein Boot."
+		return ""
 	if type in PLACED:
 		if pos.distance_to(who) > 6.0:
 			return "Zu weit weg."
@@ -1147,13 +1241,15 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	if why != "":
 		_tell(id, why)
 		return
-	var data = {"stage": 0, "have": {}} if type == "ship" else ([] if type == "fire" else null)
+	var data = {"stage": 0, "have": {}} if type == "ship" else ([] if type in ["fire", "boat"] else null)
 	if type == "hammock":
 		var h := Building.hang(self, pos, yaw)
 		pos = h.pos
 		yaw = h.yaw
 		parent = 0
 		data = h.data
+	if type == "boat":
+		pos.y = Catalog.BOAT_Y
 	if type in PLACED:
 		inv.use_slot(sel)
 	elif type != "ship":
@@ -1173,6 +1269,9 @@ func srv_demolish(tid: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
 	if id == 0 or not _reach(id, t) or not ((t.def.kind == "build" or t.type in PLACED)):
+		return
+	if t.type == "boat" and not t.data.is_empty():
+		_tell(id, "Es sitzt noch jemand im Boot.")
 		return
 	if t.def.kind != "build":
 		for e in _pack_up(t):
@@ -1219,7 +1318,7 @@ func _tear(tid: int) -> int:
 ## Feuer oder Tisch wegräumen, liefert die Gegenstände
 func _pack_up(t: Thing) -> Array:
 	var out := [Catalog.PLACE.find_key(t.type)]
-	for c in (t.data if t.data is Array else []):
+	for c in (t.data if t.type == "fire" else []):
 		out.append(c[0] if c[1] > 0.0 else Catalog.ITEMS[c[0]].cooks)
 	_all("cl_gone", [t.id, true])
 	return out

@@ -147,6 +147,7 @@ render_mode cull_disabled, specular_schlick_ggx;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D ripple : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform float light = 1.0;
+uniform vec4 boats[8];   // Ort (x, z), Drehung, 1 wenn belegt: Im Boot steht kein Wasser
 varying vec3 w;
 void vertex() {
 	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -154,6 +155,15 @@ void vertex() {
 	VERTEX.y += (sin(w.x * 0.11 + TIME * 0.9) + sin(w.z * 0.14 + w.x * 0.05 + TIME * 0.7)) * 0.07 * near;
 }
 void fragment() {
+	for (int i = 0; i < 8; i++) {
+		vec2 d = w.xz - boats[i].xy;
+		if (boats[i].w > 0.5 && dot(d, d) < 5.0) {
+			float s = sin(boats[i].z), c = cos(boats[i].z);
+			vec2 q = vec2(d.x * c - d.y * s, d.x * s + d.y * c);   // im Boot gemessen, Bug bei -y
+			float k = q.y < 0.0 ? q.y / 1.95 : q.y / 3.2;
+			if (q.y < 1.9 && abs(q.x) < 0.74 * (1.0 - k * k)) discard;
+		}
+	}
 	if (!FRONT_FACING) {   // von unten: heller, bewegter Wasserspiegel
 		vec2 q = w.xz * 0.12;
 		float g = texture(ripple, q + TIME * 0.015).x * 0.5 + texture(ripple, q * 1.7 - TIME * 0.02).y * 0.5;

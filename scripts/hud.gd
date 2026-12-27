@@ -405,7 +405,7 @@ B   Hausbau. 1 bis 7 oder Mausrad wählt das Teil, R dreht, X reißt ab
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
-2. Aus Gras wird Seil. Mit Stein, Seil und Bambus entsteht der Speer.
+2. Aus Gras wird Seil. Mit Stein, Seil und Bambus entsteht der Speer, aus 5 Holz und einem Seil das Fischerboot.
 3. Zwei Steine, Seil und Bambus ergeben die Spitzhacke. Damit gibt es Holz und Feuerstein.
 4. Drei Holz und ein Feuerstein ergeben ein Lagerfeuer. Krabben brauchen darauf 10 Sekunden.
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
@@ -548,6 +548,8 @@ func next_goal() -> String:
 		if b.count("rope") == 0:
 			return "Seil aus 3 Gras (Gras schlagen, dann Tab)" if b.count("grass") < 3 else "Tab drücken und aus Gras ein Seil machen"
 		return "Speer aus Stein, Seil und Bambus"
+	if game.boats.is_empty():
+		return "Fischerboot aus 5 Holz und einem Seil, Treibholz liegt am Strand" if b.count("boat") == 0 else "Boot in die Hand nehmen und ins Wasser setzen"
 	if b.count("pick") == 0:
 		return "Spitzhacke aus 2 Steinen, Seil und Bambus"
 	var fire := false
@@ -593,6 +595,10 @@ func _ship_info(p: Player, playing: bool) -> void:
 func _prompt(p: Player) -> String:
 	if not p.alive():
 		return ""
+	if game.boat_of(p.peer) and not (is_instance_valid(p.look) and p.look is Thing):
+		return "E  aussteigen" + (", W und S rudern, A und D lenken" if absf(p.row) < 0.5 and game.boat_of(p.peer).data[0] == p.peer else "") if absf(p.row) < 3.0 else ""
+	if p.ghost_type == "boat":
+		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Boot ins Wasser setzen, R: drehen"
 	if p.ghost_type == "hammock":
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Hängematte spannen"
 	if p.ghost_type in Game.PLACED:
@@ -611,6 +617,7 @@ func _prompt(p: Player) -> String:
 			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Die Truhe ist leer"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
+			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
 			"hammock": return "E  schlafen, danach wachst du immer hier auf"
 			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
 			"ship":

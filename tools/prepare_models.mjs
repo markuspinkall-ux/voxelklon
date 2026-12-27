@@ -473,3 +473,8 @@ if (want('spyglass')) { // die grosse Linse zeigt nach -Z
   plain(d, 0.6); await reduce(d, 5000, 0.01);
   await d.transform(tex(512), prune()); await save(d, 'spyglass');
 }
+if (want('boat')) { // Fischerboot, Bug nach -Z
+  const d = await io.read(`${src}/fishing_boat.glb`);
+  await writeStatic(d, 'boat', [{ name: 'boat', merge: true, prims: turned(d, rotY(Math.PI)), scale: longest(4.2) }]);
+  plain(d); await d.transform(tex(1024), prune()); await save(d, 'boat');
+}

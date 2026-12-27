@@ -359,3 +359,24 @@ func v_delfine() -> void:
 	var w := Sealife.dolphin(1, t)
 	free_cam(Vector3(w.x * 0.92, 1.3, w.z * 0.92), w + Vector3.UP * 0.2)
 	await frames(60)
+
+func _boat(who: int) -> Thing:
+	var a := Vector2(g.camp.x, g.camp.z).angle() + 0.35
+	var d := Vector2.from_angle(a) * (g.terrain.shore(a) + 9.0)
+	var id := g._spawn("boat", Vector3(d.x, Catalog.BOAT_Y, d.y), a + 0.4, 0, 1.0, [who] if who else [], 1)
+	return g.things[id]
+
+func v_boot() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var b := _boat(0)
+	free_cam(b.position + Vector3(-3.2, 2.4, 3.6), b.position + Vector3(0, 0.3, 0))
+
+func v_rudern() -> void:   # Blick aus dem Boot, Speer in der Hand
+	own_cam()
+	g.clock = Catalog.DAY * 0.2
+	for b in g.boats.keys():
+		g.cl_gone(b, false)
+	var b := _boat(1)
+	hold("spear")
+	p.rotation.y = b.rotation.y
+	p.pitch = -0.35

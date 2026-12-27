@@ -113,6 +113,48 @@ func _ready() -> void:
 			await wait(0.35)
 		check(not g.crabs.has(cid), "Krabbe erlegt")
 	check(await until(func(): return not things("p_crab_raw").is_empty(), 25), "sieht die erlegte Krabbe liegen")
+	# Zusammen Boot fahren
+	if Cfg.player_name == "A":
+		await harvest("tuft", "grass", 3, 5)
+		for op in ["fill", "craftall", "close"]:
+			g.srv_inv.rpc_id(1, op, 0)
+		for t in things("p_wood"):
+			if g.bag.count("wood") >= 5:
+				break
+			await go(t.position)
+			g.srv_use.rpc_id(1, t.id, 0)
+			await wait(0.2)
+		var r := 0
+		while Catalog.RECIPES[r].out != "boat":
+			r += 1
+		for op in ["fill", "craftall", "close"]:
+			g.srv_inv.rpc_id(1, op, r)
+		check(await until(func(): return g.bag.count("boat") == 1, 5), "Fischerboot gemacht")
+		for i in Inv.BAR:
+			if g.bag.item_at(i) == "boat":
+				var out := Vector2.from_angle(0.5)
+				var q: Vector2 = out * (g.terrain.shore(0.5) + 8.0)
+				await go(Vector3(q.x - out.x * 4.0, 0, q.y - out.y * 4.0))
+				g.srv_place.rpc_id(1, "boat", Vector3(q.x, 0, q.y), atan2(-out.x, -out.y), 0, i)
+	check(await until(func(): return g.boats.size() == 1, 30), "sieht das Boot")
+	if g.boats.size() == 1:
+		var b: Thing = g.boats.values()[0]
+		var start := b.position
+		if Cfg.player_name == "B":
+			await until(func(): return b.data.size() == 1, 10)
+			await go(b.position + Vector3(1.5, 0, 0))
+		g.srv_use.rpc_id(1, b.id, 0)
+		check(await until(func(): return b.data.size() == 2, 12), "beide sitzen im Boot")
+		if Cfg.player_name == "A":
+			for i in 40:
+				b.position += Vector3(cos(0.5), 0, sin(0.5)) * 0.25
+				g.srv_boat.rpc_id(1, b.position, b.rotation.y)
+				await wait(0.05)
+		check(await until(func(): return b.position.distance_to(start) > 7.0, 12), "Boot fährt")
+		check(other.position.distance_to(b.position) < 2.5, "der andere fährt mit")
+		await wait(1.0)
+		g.srv_leave.rpc_id(1)
+		check(await until(func(): return b.data.is_empty(), 10), "beide ausgestiegen")
 	await wait(1.5)
 	print("ERGEBNIS %s: %d Fehler" % [Cfg.player_name, fails])
 	get_tree().quit(mini(fails, 1))
