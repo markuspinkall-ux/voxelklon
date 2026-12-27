@@ -102,8 +102,17 @@ func _ready() -> void:
 	await key(KEY_2)
 	g._start_wave()
 	g.queue = []
-	var d := -p.global_basis.z
-	g._spawn_alien("runner", g.terrain.at(p.position.x + d.x * 8, p.position.z + d.z * 8) + Vector3.UP * 0.2)
+	# Freie Schusslinie suchen, damit keine Mauer und kein Baum dazwischen steht
+	var spawn := Vector3.INF
+	for i in 24:
+		var d := Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 24)
+		var at := g.terrain.at(p.position.x + d.x * 8, p.position.z + d.z * 8)
+		await aim(at + Vector3.UP * 0.9)
+		if p._ray(7.5, Catalog.SOLID).is_empty():
+			spawn = at
+			break
+	check(spawn != Vector3.INF, "Freie Schusslinie gefunden")
+	g._spawn_alien("runner", spawn + Vector3.UP * 0.2)
 	var id: int = g.aliens.keys()[0]
 	# Fünf Meldungen auf einmal, wie nach einem Aussetzer im Netz: der Server darf höchstens vier annehmen
 	var took := 0
@@ -111,13 +120,18 @@ func _ready() -> void:
 		took += int(g._cooldown(1, 140))
 	check(took == 4, "Gebündelte Schüsse zählen, Dauerfeuer bleibt begrenzt (%d von 5)" % took)
 	await frames(10)
+	var hit_log := []
 	for i in 30:
 		if not g.aliens.has(id):
 			break
 		await aim(g.aliens[id].center())
+		var h := p._ray(80, Catalog.SOLID | Catalog.L_ALIEN)
+		hit_log.append(h.collider.get("type") if h else "nichts")
 		await mouse(MOUSE_BUTTON_LEFT)
 		await frames(12)
 	check(not g.aliens.has(id) and g.roster[1].kills == 1, "Pistole erledigt einen Gegner, %d Schuss übrig" % p.mag.pistol)
+	if g.aliens.has(id):
+		print("Im Visier: ", hit_log, " Gegner ", g.aliens[id].position - p.position, " hp ", g.aliens[id].hp, " Spieler lebt ", p.alive())
 	var m: int = p.mag.pistol
 	await key(KEY_R)
 	await frames(90)
