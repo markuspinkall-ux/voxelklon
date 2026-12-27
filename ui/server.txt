@@ -1,0 +1,2 @@
+# Spieleserver, mit dem sich das Spiel beim Start verbindet: "name" oder "name:port" (sonst Port 24680, UDP).
+creaos.duckdns.org

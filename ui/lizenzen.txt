@@ -1,0 +1,35 @@
+Modelle von Sketchfab, für das Spiel bearbeitet (vereinfacht, zugeschnitten, neu ausgerichtet):
+
+„Stone“ von Xephira, CC BY 4.0
+sketchfab.com/3d-models/stone-2e966dce9db34fecad1290452bdab165
+„Dirty stones pile“ von matousekfoto, CC BY 4.0
+sketchfab.com/3d-models/dirty-stones-pile-893e64e62f414b439672a8770dd2869d
+„Wood walls“ von DJMaesen, CC BY 4.0
+sketchfab.com/3d-models/wood-walls-597732332ee54076898345de1d82530d
+„Tree Animate“ von RandyGF, CC BY 4.0
+sketchfab.com/3d-models/tree-animate-f0f9eb5e6c104bbb8e1f41c97019e6f2
+„Monster Human“ von LK Studio, CC BY 4.0
+sketchfab.com/3d-models/monster-human-dcf6329cb23f45f2a4cee0ecce734a13
+„Boxer 3D - Human Riged Model“ von jerlymans, CC BY-SA 4.0. Die bearbeitete Fassung steht unter derselben Lizenz.
+sketchfab.com/3d-models/boxer-3d-human-riged-model-51edfec934004084b0ec3ec13e0b87bc
+„Church-Ruins-X-'St.AnnA'“ von -X-ScornGames, CC BY 4.0
+sketchfab.com/3d-models/church-ruins-x-stanna-322377c0c5c14e3396a7cac184fe810a
+„Kiltenanlea Church (CL054-010001-)“ von Archaeological Survey of Ireland, CC BY 4.0
+sketchfab.com/3d-models/kiltenanlea-church-cl054-010001-954f74de69754f2abb11e3b142348527
+„Industrual Style Weapon“ von Lucy Baranova, CC BY 4.0
+sketchfab.com/3d-models/industrual-style-weapon-93212efa63bc49129ea673924015d3f4
+„Cyborg Weapon“ von Enalrem, CC BY 4.0
+sketchfab.com/3d-models/cyborg-weapon-8bf111f38ff34ad38068739819fdaf0d
+„Scifi Weapon NO.2“ von No.cccccc, CC BY 4.0
+sketchfab.com/3d-models/scifi-weapon-no2-c44822dbdbc84a0197b37107940bd4cf
+„WEAPONS: MISSILE TURRET“ von Nayo Skumfuk, CC BY 4.0
+sketchfab.com/3d-models/weapons-missile-turret-c5504e5ca6d742008eda50e9bfd942f4
+„Generic passenger car pack“ von Comrade1280, CC BY 4.0
+sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+„Realistics grass 06“ von Digital screen official, CC BY 4.0
+sketchfab.com/3d-models/realistics-grass-06-b5956b7d4d1f4ff6ae1dd1320dab0d12
+
+Lizenztexte: creativecommons.org/licenses/by/4.0 und creativecommons.org/licenses/by-sa/4.0
+
+Erstellt mit der Godot Engine (MIT-Lizenz), godotengine.org/license
+Logo „Destroy All“: von Markus gestellt.
