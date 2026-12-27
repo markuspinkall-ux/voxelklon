@@ -6,6 +6,23 @@ sammelt Rohstoffe und Waffen, baut die Ruine aus und verteidigt nachts den Gener
 Ablauf: Warteraum, 30 Minuten Vorbereitung, 5 Wellen mit je 3 Minuten Pause. Verloren ist die Partie, wenn der
 Generator zerstört ist oder alle gleichzeitig gefallen sind. Danach beginnt eine neue Runde auf einer neuen Karte.
 
+## Spielen
+
+Paket aus dem [neuesten Release](https://github.com/markuspinkall-ux/voxelklon/releases/latest) in einen festen Ordner entpacken und
+`DestroyAll.exe` (Windows) oder `DestroyAll.x86_64` (Linux) starten. Beim ersten Start trägt sich das Spiel ins
+Startmenü ein, eine Installation braucht es nicht. Nach dem Verschieben des Ordners einmal von Hand starten, dann stimmt
+der Eintrag wieder. Abschalten: Einstellungen, „Im Startmenü anzeigen“.
+
+Unter Linux im Terminal, auch zum Aktualisieren:
+
+```sh
+mkdir -p ~/DestroyAll && cd ~/DestroyAll
+curl -fL https://github.com/markuspinkall-ux/voxelklon/releases/latest/download/destroy-all-linux.tar.gz | tar xz
+./DestroyAll.x86_64
+```
+
+`install.sh` gehört zum Spielserver und wird zum Spielen nicht gebraucht.
+
 ## Steuerung
 
 | Taste | Wirkung |

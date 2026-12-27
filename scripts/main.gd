@@ -21,6 +21,14 @@ func _ready() -> void:
 			return
 		_begin()
 		return
+	if Net.args.has("startmenu"):   # nur eintragen oder entfernen, ohne zu spielen
+		Cfg.menu_entry = Net.args["startmenu"] != "aus"
+		Cfg.save()
+		Startmenu.update(true)
+		get_tree().quit()
+		return
+	if DisplayServer.get_name() != "headless":
+		Startmenu.update()
 	if Net.args.has("name"):
 		Cfg.player_name = Net.args["name"]
 	_to_menu("")
