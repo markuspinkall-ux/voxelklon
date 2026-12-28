@@ -9,6 +9,8 @@ const find = n => users.find(u => [u.name, u.email].includes(n));
 const mine = (d, f) => !tokens.has(d.token) ? no('abgemeldet', 'Du bist nicht mehr angemeldet.')
   : tokens.get(d.token).ban ? no('gesperrt', 'Dieses Konto ist gesperrt. Grund: ' + tokens.get(d.token).ban) : f(tokens.get(d.token));
 const now = () => Date.now() / 1000 | 0;
+threads.push({ id: 1, forum: 1, titel: 'Version 9.9.9: Test', von: 'Hijacked Ship', zeit: now(), fest: false, zu: false, stand: '',
+  posts: [{ id: 1, von: 'Hijacked Ship', rolle: 'mitglied', zeit: now(), text: 'Neu\n• Papageien', bild: false, wartet: false }] });
 const chief = (d, f) => mine(d, me => me.id !== 1 ? no('rechte', 'Dafür fehlen dir die Rechte.') : f(users[d.konto - 1]));
 const api = {
   info: () => ({ ok: true, registrierung: true, min: 3, max: 24 }),
@@ -23,7 +25,7 @@ const api = {
   ausloggen: d => { tokens.delete(d.token); return { ok: true }; },
   ticket: d => mine(d, u => { const ticket = key(); tickets.set(ticket, u); return { ok: true, ticket }; }),
   pruefen(d) { const u = tickets.get(d.ticket); tickets.delete(d.ticket); return u ? { ok: true, konto: konto(u) } : no('ticket', 'Diese Anmeldung ist abgelaufen.'); },
-  foren: d => mine(d, () => ({ ok: true, foren: [[1, 'Ankündigungen', false], [2, 'Fehler melden', true]].map(([id, titel, fehler]) => ({ id, titel, text: '', fehler, schreiben: fehler })) })),
+  foren: d => mine(d, () => ({ ok: true, neu: { id: 1, titel: threads[0].titel, zeit: now() }, foren: [[1, 'Ankündigungen', false], [2, 'Fehler melden', true]].map(([id, titel, fehler]) => ({ id, titel, text: '', fehler, schreiben: fehler })) })),
   themen: d => mine(d, () => ({ ok: true, seite: 1, seiten: 1, themen: threads.filter(t => t.forum === d.forum).map(t => ({ ...t, antworten: t.posts.length - 1 })) })),
   thema: d => mine(d, u => ({ ok: true, seite: 1, seiten: 1, thema: { ...threads[d.thema - 1], schreiben: true, moderieren: u.id === 1, loeschen: u.id === 1 }, beitraege: threads[d.thema - 1].posts })),
   schreiben: d => mine(d, u => {

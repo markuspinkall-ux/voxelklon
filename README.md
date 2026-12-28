@@ -126,6 +126,9 @@ Passwort und Spielerzahl stehen in `/var/srv/sites/destroy-all/data/server.cfg`.
 Rechner, nicht am Namen. Sobald das Forum aus [ui/forum.txt](ui/forum.txt) antwortet, braucht man zum Mitspielen ein Konto
 dieses Forums. Beim ersten Einloggen übernimmt das Konto den Stand, der ohne Konto auf diesem Rechner entstanden ist.
 
+**Neue Version ankündigen:** Zu jeder Versionsnummer gehört ein Eintrag in [neuerungen.json](neuerungen.json) mit `neu`, `verbessert` und
+`behoben`, sonst schlägt die Prüfung auf GitHub fehl. Das Forum trägt ihn von selbst unter „Ankündigungen“ ein, sobald die Version erschienen ist.
+
 **Forum einrichten:** Das Forum liegt im Ordner [forum](forum) (PHP und MariaDB) und hat eigene Konten, getrennt von anderen Foren.
 Auf einem Gibeon OS Server legen diese beiden Befehle es an und fragen nach dem Admin-Konto. Noch einmal ausgeführt aktualisieren sie es:
 

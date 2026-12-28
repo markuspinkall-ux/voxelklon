@@ -225,8 +225,8 @@ function api_plain(string $text): string
     $text = preg_replace('~\[quote=(?:")?([^\]"]{1,40})(?:")?\](.*?)\[/quote\]\s*~is', "„$2“ ($1)\n", $text);
     $text = preg_replace('~\[quote\](.*?)\[/quote\]\s*~is', "„$1“\n", $text);
     $text = preg_replace('~\[url=(https?://[^\]\s]+)\](.*?)\[/url\]~i', '$2 ($1)', $text);
-    $text = preg_replace('~\[\*\]\s*~', "\n• ", $text);
-    return trim(preg_replace('~\[/?(b|i|u|s|code|list|url|img|quote)\]~i', '', $text));
+    $text = preg_replace('~\s*\[\*\]\s*~', "\n• ", $text);
+    return trim(preg_replace(['~\[/?(b|i|u|s|code|list|url|img|quote)\]~i', '~\n{3,}~'], ['', "\n\n"], $text));
 }
 
 function api_pages(int $total, int $per, int $page): array
@@ -246,7 +246,8 @@ function api_forums(array $in): never
                 'schreiben' => can_post() && ($f['allow_threads'] || can_moderate((int)$f['id'], 'close_pin'))];
         }
     }
-    api_ok(['foren' => $list, 'konto' => api_account($u)]);
+    $news = home_announcement();
+    api_ok(['foren' => $list, 'konto' => api_account($u), 'neu' => $news ? ['id' => (int)$news['id'], 'titel' => $news['title'], 'zeit' => (int)$news['at']] : null]);
 }
 
 function api_threads(array $in): never
@@ -386,7 +387,7 @@ function api_target(array $in, array $me): array
 function api_members(array $in): never
 {
     $me = api_staff($in);
-    $where = match (api_text($in, 'filter')) {
+    $where = "u.password_hash <> '' AND " . match (api_text($in, 'filter')) {   // ohne das Konto für Ankündigungen
         'moderatoren' => 'g.is_moderator = 1',
         'gesperrt' => "u.status = 'banned'",
         default => '1=1',

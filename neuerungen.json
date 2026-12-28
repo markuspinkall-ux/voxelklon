@@ -1,0 +1,43 @@
+[
+  {
+    "version": "0.8.1",
+    "titel": "Neuigkeiten im Forum",
+    "neu": [
+      "Jede neue Version wird von selbst unter „Ankündigungen“ vorgestellt, mit neuen Funktionen und behobenen Fehlern",
+      "Die neueste Ankündigung steht auch oben im Forum im Spiel"
+    ]
+  },
+  {
+    "version": "0.8.0",
+    "titel": "Das Forum im Spiel",
+    "neu": [
+      "Forum im Spiel: Themen lesen, antworten und Vorschläge schreiben, im Startmenü oder mit Esc",
+      "Fehler melden, auf Wunsch mit Bild vom Spiel und Angaben zu deinem Rechner",
+      "Fehler und Vorschläge zeigen ihren Stand, zum Beispiel „In Arbeit“ oder „Behoben“",
+      "Verwaltung für Admin und Moderatoren: Ränge vergeben, Spieler sperren und entsperren"
+    ]
+  },
+  {
+    "version": "0.7.1",
+    "titel": "Bündnisse und Musik",
+    "neu": [
+      "Mitspieler ins Bündnis einladen, die gerade online sind, und einen Namen vorschlagen",
+      "Eine Flagge mit dem Namen des Bündnisses weht auf eurer Insel, auch auf der Seekarte",
+      "Wer allein war, bringt Insel und Schiff ins Bündnis ein und bekommt sie beim Verlassen zurück",
+      "Leise Musik im Spiel mit eigenem Regler"
+    ],
+    "verbessert": [
+      "Wer neu ist, beginnt sofort auf einer eigenen Insel",
+      "Das Forum sieht jetzt aus wie die Webseite des Spiels"
+    ]
+  },
+  {
+    "version": "0.7.0",
+    "titel": "Konten und Forum",
+    "neu": [
+      "Eigenes Konto: registrieren, einloggen und angemeldet bleiben, direkt im Startmenü",
+      "Eigenes Forum für das Spiel, mit demselben Konto",
+      "Jeden Charakternamen gibt es auf dem Server nur einmal"
+    ]
+  }
+]

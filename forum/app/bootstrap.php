@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 const APP_ROOT = __DIR__ . '/..';
-const APP_VERSION = '0.8.0';   // wie das Spiel, siehe project.godot
+const APP_VERSION = '0.8.1';   // wie das Spiel, siehe project.godot
 
 $configFile = APP_ROOT . '/config.php';
 if (!is_file($configFile)) {

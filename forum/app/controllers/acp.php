@@ -400,12 +400,12 @@ function acp_team(): void
 /* ---------- Einstellungen ---------- */
 function acp_settings(): void
 {
-    $fields = ['board_name', 'board_description', 'allow_registration', 'require_email_verification', 'approval_mode', 'username_min', 'username_max', 'posts_per_page', 'threads_per_page', 'website_url', 'brand_name', 'hero_title1', 'hero_title2', 'hero_text'];
+    $fields = ['board_name', 'board_description', 'news_on', 'allow_registration', 'require_email_verification', 'approval_mode', 'username_min', 'username_max', 'posts_per_page', 'threads_per_page', 'website_url', 'brand_name', 'hero_title1', 'hero_title2', 'hero_text'];
     if (is_post()) {
         foreach ($fields as $f) {
             $v = input($f);
             $v = match ($f) {
-                'allow_registration', 'require_email_verification' => $v === '1' ? '1' : '0',
+                'news_on', 'allow_registration', 'require_email_verification' => $v === '1' ? '1' : '0',
                 'approval_mode' => in_array($v, ['auto', 'manual'], true) ? $v : 'auto',
                 'brand_name', 'hero_title1', 'hero_title2' => mb_substr(trim($v), 0, 80),
                 'hero_text' => mb_substr(trim($v), 0, 300),
@@ -424,6 +424,8 @@ function acp_settings(): void
     foreach ($fields as $f) {
         $vals[$f] = setting($f, '');
     }
+    $vals['news_on'] = setting('news_on', '1');
+    $vals['news_status'] = setting('news_status', 'noch nicht');
     $vals['brand_name'] = setting('brand_name', 'Hijacked Ship');
     $vals['hero_title1'] = setting('hero_title1', 'Willkommen an Bord.');
     $vals['hero_title2'] = setting('hero_title2', 'Gemeinsam gestrandet.');

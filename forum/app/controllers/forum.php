@@ -115,8 +115,8 @@ function page_home(): void
     $online = q("SELECT u.id, u.username, g.name_color FROM users u JOIN usergroups g ON g.id = u.group_id
                  WHERE u.last_active_at > NOW() - INTERVAL 15 MINUTE ORDER BY u.username")->fetchAll();
     $stats = q('SELECT (SELECT COUNT(*) FROM threads) AS threads, (SELECT COUNT(*) FROM posts WHERE is_approved = 1) AS posts,
-                       (SELECT COUNT(*) FROM users WHERE status = "active") AS members')->fetch();
-    $newest = q('SELECT id, username FROM users WHERE status = "active" ORDER BY id DESC LIMIT 1')->fetch();
+                       (SELECT COUNT(*) FROM users WHERE status = "active" AND password_hash <> "") AS members')->fetch();
+    $newest = q('SELECT id, username FROM users WHERE status = "active" AND password_hash <> "" ORDER BY id DESC LIMIT 1')->fetch();
     view('home', [
         'title' => 'Forum',
         'news' => home_announcement(),
@@ -134,7 +134,7 @@ function home_announcement(): ?array
     if (!$forum || !can_view_forum($forum)) {
         return null;
     }
-    $t = q('SELECT t.id, t.title, t.created_at, t.reply_count, u.username, p.body
+    $t = q('SELECT t.id, t.title, t.created_at, UNIX_TIMESTAMP(t.created_at) AS at, t.reply_count, u.username, p.body
             FROM threads t JOIN users u ON u.id = t.user_id
             JOIN posts p ON p.id = (SELECT MIN(id) FROM posts WHERE thread_id = t.id)
             WHERE t.forum_id = ? ORDER BY t.created_at DESC LIMIT 1', [$forum['id']])->fetch();
