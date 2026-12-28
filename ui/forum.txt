@@ -1,2 +1,2 @@
-# Forum, dessen Konten im Spiel gelten. Muss mit https:// beginnen, denn hierhin gehen E-Mail und Passwort.
-https://creaos.duckdns.org/forum
+# Eigenes Forum des Spiels, dessen Konten im Spiel gelten. Muss mit https:// beginnen, denn hierhin gehen E-Mail und Passwort.
+https://creaos.duckdns.org/hijacked-ship

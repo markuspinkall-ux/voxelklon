@@ -1,4 +1,4 @@
-// Nachgestelltes Forum für tests/konto.sh: dieselbe Schnittstelle wie app/controllers/api.php im Klassik Neo Forum,
+// Nachgestelltes Forum für tests/konto.sh: dieselbe Schnittstelle wie forum/app/controllers/api.php,
 // alles nur im Speicher. Aufruf: node tests/forum.mjs <Port>
 import http from 'http'; import crypto from 'crypto';
 const users = [], tokens = new Map(), tickets = new Map(), key = () => crypto.randomBytes(32).toString('hex');

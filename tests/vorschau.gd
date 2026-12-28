@@ -113,9 +113,9 @@ func v_einloggen() -> void:
 func v_konto() -> void:
 	menu._open(null)
 	Cfg.look = LOOKS[0]
-	Cfg.player_name = "Käpt'n Markus"
+	Cfg.player_name = "Käpt'n Rotbart"
 	Account.token = "-"
-	Account.user = "Markus"
+	Account.user = "Rotbart"
 	Account.role = "admin"
 	menu._account_changed()
 
@@ -127,8 +127,8 @@ func v_angemeldet() -> void:
 	h.add_child(CharPanel.stage(LOOKS[0], Vector2(84, 84), true))
 	var t := VBoxContainer.new()
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
-	t.add_child(Style.label("Käpt'n Markus", 21, Style.GLOW))
-	t.add_child(Style.label("Angemeldet als Markus, Admin", 14, Style.MUTED))
+	t.add_child(Style.label("Käpt'n Rotbart", 21, Style.GLOW))
+	t.add_child(Style.label("Angemeldet als Rotbart, Admin", 14, Style.MUTED))
 	h.add_child(t)
 	_left(["beitreten", "solospiel", "charakter", ["forum", "verwaltung"], ["einstellungen", "lizenzen"], ["abmelden", "beenden"]], [card])
 
@@ -145,7 +145,7 @@ func _page(look: Dictionary) -> void:
 		if c is CharPanel:
 			c.queue_free()
 	Cfg.look = look
-	Cfg.player_name = "Käpt'n Markus"
+	Cfg.player_name = "Käpt'n Rotbart"
 	menu._character()
 	menu.get_child(-1).tag.text = Cfg.player_name
 
@@ -175,7 +175,7 @@ func v_verwaltung() -> void:
 	top.add_child(find)
 	for t in ["Alle", "Moderatoren", "Gesperrt", "Protokoll"]:
 		top.add_child(Style.button(t, Callable(), t == "Alle"))
-	for e in [["Markus", "Käpt'n Markus", "Admin", "gerade im Spiel"], ["Anna", "Rote Anna", "Moderator", "gerade im Spiel"],
+	for e in [["Markus", "Käpt'n Rotbart", "Admin", "gerade im Spiel"], ["Anna", "Rote Anna", "Moderator", "gerade im Spiel"],
 			["Ben", "Einauge Ben", "Spieler", "vor 2 Stunden"], ["Clara", "Clara Klippe", "Spieler", "gestern"],
 			["Stinkstiefel", "Der Plünderer", "Gesperrt", "bis 4. Januar, Grund: Beleidigung"]]:
 		var p := PanelContainer.new()
@@ -299,7 +299,7 @@ func v_forum() -> void:
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(gap)
 	top.add_child(Style.button("Neuer Beitrag", Callable()))
-	for e in [["Speer lässt sich nicht aufheben", "Rote Anna, heute 13:40", "In Arbeit", 4], ["Am Ende des Stollens sieht man durch die Insel", "Käpt'n Markus, heute 14:02", "Behoben", 2],
+	for e in [["Speer lässt sich nicht aufheben", "Rote Anna, heute 13:40", "In Arbeit", 4], ["Am Ende des Stollens sieht man durch die Insel", "Käpt'n Rotbart, heute 14:02", "Behoben", 2],
 			["Krokodil steckt im Felsen fest", "Einauge Ben, gestern", "Neu", 0], ["Boot fährt rückwärts zu schnell", "Clara Klippe, gestern", "Neu", 1], ["Regen ist unter Deck zu hören", "Rote Anna, 26. Dezember", "Geplant", 6]]:
 		var p := PanelContainer.new()
 		p.add_theme_stylebox_override("panel", Style.box(Color(0.23, 0.155, 0.09, 0.9), 8, 11))
@@ -314,7 +314,7 @@ func v_forum() -> void:
 		h.add_child(t)
 		_cell(h, "1 Antwort" if e[3] == 1 else "%d Antworten" % e[3], 130, Style.MUTED, 15)
 		_cell(h, e[2], 90, {"Behoben": Color(0.55, 0.9, 0.5), "In Arbeit": Style.GLOW, "Geplant": Style.ACCENT}.get(e[2], Style.INK))
-	var foot := Style.label("Angemeldet als Markus. Esc schließt das Forum.", 14, Style.MUTED)
+	var foot := Style.label("Angemeldet als Rotbart. Esc schließt das Forum.", 14, Style.MUTED)
 	v.add_child(foot)
 
 func v_melden() -> void:

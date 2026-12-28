@@ -945,7 +945,18 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 		if not d.ok:
 			why = d.fehler
 		else:
+			var mine := "konto:%d" % int(d.konto.id)
+			var before: Dictionary = known.get(mine, known.get(pid, {}))
+			pname = _clean(pname, 16, "Spieler")
+			if pname == "Spieler" or look.is_empty() and pname == str(d.konto.get("name", "")).left(16):   # neuer Rechner, der Charakter gehört zum Konto
+				pname = _clean(before.get("name", pname), 16, "Spieler")
+			why = _name_trouble(pname, mine)
+			if why != "":
+				_turn_away(id, why)
+				return
 			pid = _claim(int(d.konto.id), pid)
+			if known.has(pid):
+				known[pid].name = pname
 			for other in stats.keys():   # auch nach einem Absturz, wenn die alte Verbindung noch hängt
 				if stats[other].pid == pid:
 					_peer_left(other)
@@ -981,6 +992,33 @@ func _claim(account: int, old: String) -> String:
 		claimed[old] = known[old].duplicate(true)
 		known.erase(old)
 	return pid
+
+## Darf dieses Konto so heißen? Sagt sonst, warum nicht. Namen gehören Konten, auch wenn sie gerade nicht spielen
+func _name_trouble(pname: String, pid: String) -> String:
+	if pname == "Spieler":
+		return "Gib deinem Charakter zuerst einen Namen. Das geht im Startmenü unter „Charakter“."
+	var key := _name_key(pname)
+	if key == "" or RegEx.create_from_string("[^A-Za-z0-9À-ÖØ-öø-ÿ _.'-]").search(pname):
+		return "Dieser Name geht nicht. Erlaubt sind Buchstaben, Ziffern, Leerzeichen, Punkt, Strich und Unterstrich. Ändere ihn unter „Charakter“."
+	var used := {}
+	for k in known:
+		used[k] = known[k].get("name", "")
+	for id in stats:
+		used[stats[id].pid] = roster[id].name
+	for c in choosing.values():
+		used[c.pid] = c.name
+	for k in used:
+		if k != pid and k.begins_with("konto:") and _name_key(used[k]) == key:
+			return "Den Namen „%s“ hat schon jemand. Wähle unter „Charakter“ einen anderen." % pname
+	return ""
+
+## Namen, die man leicht verwechselt, haben denselben Schlüssel: „Anna“, „ANNA“ und „An-na“, auch l, I und 1 oder O und 0
+static func _name_key(pname: String) -> String:
+	var out := ""
+	for c in pname.to_lower():
+		if not c in " _.'-":
+			out += {"l": "i", "1": "i", "0": "o"}.get(c, c)
+	return out
 
 func _enter(id: int, pname: String, pid: String, crew: int, look: Dictionary) -> void:
 	callv("rpc_id", [id, "cl_world"] + world_state(crew))
@@ -1019,8 +1057,6 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 		if s.pid == pid and not pid.begins_with("konto:"):   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
 			pid += "+"
 	var old: Dictionary = known.get(pid, {})
-	if look.is_empty() and pid.begins_with("konto:"):   # neuer Rechner, der Charakter gehört zum Konto
-		pname = _clean(old.get("name", pname), 16, "Spieler")
 	var s := _kit()
 	if not old.is_empty():
 		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "bed": old.get("bed", 0)}, true)

@@ -176,7 +176,7 @@ func _submit(b: Control, title: String, fields: Array, work: Callable) -> void:
 	b.add_child(btn)
 
 func _login() -> Control:
-	var b := _form("einloggen", "Es gilt dasselbe Konto wie im Forum. Du bleibst angemeldet, bis du dich abmeldest.")
+	var b := _form("einloggen", "Das Konto gilt im Spiel und im Forum von Hijacked Ship. Du bleibst angemeldet, bis du dich abmeldest.")
 	var n := _field(b, "Benutzername oder E-Mail", "", 190)
 	var p := _field(b, "Passwort", "", 200)
 	n.name = "name"
@@ -191,7 +191,7 @@ func _login() -> Control:
 	return b
 
 func _register() -> Control:
-	var b := _form("registrieren", "Das Konto gilt im Spiel und im Forum.")
+	var b := _form("registrieren", "Das Konto gilt im Spiel und im Forum von Hijacked Ship. Danach gestaltest du deinen Charakter.")
 	var m := _field(b, "E-Mail, sieht niemand außer dir und der Verwaltung", "", 190)
 	var n := _field(b, "Benutzername, sichtbar für alle", "", 32)
 	var p := _field(b, "Passwort, mindestens 8 Zeichen", "", 200)
@@ -219,8 +219,7 @@ func _register() -> Control:
 		if why == "" and is_instance_valid(self):
 			p.text = ""
 			again.text = ""
-			if Cfg.look.is_empty():
-				_character()   # gleich den Charakter erstellen
+			_character()   # gleich Name und Aussehen im Spiel festlegen
 		return why)
 	return b
 
@@ -236,7 +235,7 @@ func _show_who() -> void:
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
 	t.add_child(Style.label(Cfg.player_name, 21, Style.GLOW))
 	if Account.on():
-		var l := Style.label(Account.title(), 14, Style.MUTED)
+		var l := Style.label("Konto: " + Account.title(), 14, Style.MUTED)
 		for c in [l, t.get_child(0)]:   # lange Namen schieben die Karte nicht breiter
 			c.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		t.add_child(l)

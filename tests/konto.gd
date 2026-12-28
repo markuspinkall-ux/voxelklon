@@ -2,6 +2,7 @@ extends "res://tests/netz.gd"
 ## Mitspieler für tests/konto.sh. --schritt nennt, was er tut:
 ## gast    spielt ohne Konto und hinterlässt Holz
 ## neu     registriert sich auf demselben Rechner, übernimmt den Stand und bleibt, bis ein anderer Rechner ihn ablöst
+## doppelt legt ein zweites Konto an und bekommt den Namen des ersten Spielers nicht
 ## umzug   loggt sich auf einem neuen Rechner ein, findet alles vor und meldet sich ab
 ## falsch  ohne Konto oder mit einer erfundenen Kennung kommt man nicht hinein
 const PASS := "geheim123"
@@ -61,16 +62,36 @@ func s_neu() -> void:
 	check("Datenschutz" in await fill(m.join_box, form), "Zustimmung ist Pflicht")
 	part(m.join_box, "zustimmung").button_pressed = true
 	check(await fill(m.join_box, form) == "" and Account.on() and Account.user == "Anna.B" and (Account.id == 1) == (Account.role == "admin"), "registriert, nur das erste Konto ist Admin")
+	check(m.get_children().any(func(c): return c is CharPanel and c.name_edit.text == "Anna"), "danach legt man den Namen im Spiel fest")
 	check(not m.pop.visible and not m.guest_signs.visible and part(m.who, "abmelden") != null and part(m.join_box, "passwort").text == "", "Menü zeigt das Konto und vergisst das Passwort")
 	check(Cfg.player_name == "Anna" and Cfg.look.model == "captain", "Charakter bleibt")
 	var text := FileAccess.get_file_as_string(Account.PATH) + FileAccess.get_file_as_string(Cfg.PATH)
 	check(Account.token in text and not PASS in text, "gespeichert ist nur der Schlüssel, nicht das Passwort")
 	m._play()
 	check(await inside(), "Beitreten mit Konto")
-	check(g.bag.count("pistol") == 0 and g.bag.count("blueprint") == 1, "Rucksack aus der Zeit ohne Konto ist da")
+	check(g.bag.count("pistol") == 0 and g.bag.count("blueprint") == 1 and g.roster[g.me].name == "Anna", "Rucksack aus der Zeit ohne Konto ist da")
 	print("SCHRITT drin")
-	check(await until(func(): return main.menu != null and "anderen Rechner" in main.menu.notice, 40), "ein zweiter Rechner löst den ersten ab")
+	check(await until(func(): return main.menu != null and "anderen Rechner" in main.menu.notice, 90), "ein zweiter Rechner löst den ersten ab")
 	check(Account.on(), "angemeldet bleibt er trotzdem")
+
+## Während Anna spielt: niemand heißt wie Anna
+func s_doppelt() -> void:
+	await menu_there()
+	part(main.menu.join_box, "zustimmung").button_pressed = true
+	check(await fill(main.menu.join_box, {"email": "ben@beispiel.de", "name": "Ben.Forum", "passwort": PASS, "noch_einmal": PASS}) == "", "zweites Konto")
+	check(Cfg.player_name == "Ben.Forum", "der Benutzername ist der Vorschlag für den Namen")
+	for e in [["Spieler", "zuerst einen Namen"], ["AN-NA", "schon jemand"], ["Аnna", "geht nicht"]]:   # das letzte A ist kyrillisch
+		Cfg.player_name = e[0]
+		main.menu._play()
+		check(await until(func(): return main.menu and e[1] in main.menu.notice, 20), "„%s“ wird abgelehnt" % e[0])
+		await menu_there()
+	Cfg.player_name = "Kalle"
+	main.menu._play()
+	check(await inside(), "ein freier Name geht")
+	var names: Array = g.roster.values().map(func(r): return r.name)
+	names.sort()
+	check(names == ["Anna", "Kalle"], "im Spiel stehen nur die Namen der Charaktere")
+	check(g._name_key("Lilo 10") == g._name_key("lIl0-1O"), "leicht verwechselte Namen gelten als gleich")
 
 func s_umzug() -> void:
 	check(await menu_there(), "neuer Rechner")

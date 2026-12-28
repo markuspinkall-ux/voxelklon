@@ -1,5 +1,5 @@
 extends Node
-## Konto beim Klassik Neo Forum. Passwort und E-Mail gehen nur über HTTPS an das Forum. Auf dem Rechner bleibt
+## Konto beim Forum von Hijacked Ship (Ordner forum). Passwort und E-Mail gehen nur über HTTPS an das Forum. Auf dem Rechner bleibt
 ## ein zufälliger Schlüssel. Der Spielserver bekommt eine Kennung, die einmal gilt, und fragt damit beim Forum nach.
 
 signal changed
