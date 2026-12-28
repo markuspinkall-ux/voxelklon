@@ -148,12 +148,13 @@ func _ready() -> void:
 	g._give(1, "wood", 40)
 	await key(KEY_B)
 	check(p.building, "B öffnet den Bau")
-	for i in 30:
-		var q := Vector2.from_angle(i * 0.7) * (14 + i)
+	for i in 60:
+		var q := Vector2.from_angle(i * 0.7) * (14 + i * 0.6)
 		p.position = g.terrain.at(q.x, q.y) + Vector3.UP * 0.15
 		p.pitch = -0.4
 		await frames(6)
-		if p.spot.get("why", "x") == "":
+		# Ebener Platz: Am Hang läge der Boden so hoch, dass man ihn von unten nicht trifft
+		if p.spot.get("why", "x") == "" and p.spot.pos.y - Building._ground(g, p.spot.pos, p.spot.yaw)[0] < 0.5:
 			break
 	await mouse(MOUSE_BUTTON_LEFT)
 	var floors := g.things.values().filter(func(o): return o.type == "h_floor")
