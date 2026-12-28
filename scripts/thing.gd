@@ -52,9 +52,14 @@ func setup(d: Array, visual: bool) -> void:
 	match def.kind:
 		"pickup":
 			collision_layer = Catalog.L_PICKUP
-			var s := SphereShape3D.new()
-			s.radius = 0.35
-			_shape(s, Vector3(0, 0.15, 0))
+			if Catalog.LONG.has(def.item):   # greifbar über die ganze Länge
+				var bar := BoxShape3D.new()
+				bar.size = Vector3(0.6, 0.6, Catalog.LONG[def.item] + 0.3)
+				_shape(bar, Vector3.ZERO).transform = _lie()
+			else:
+				var s := SphereShape3D.new()
+				s.radius = 0.35
+				_shape(s, Vector3(0, 0.15, 0))
 		"hammock":   # man stösst nicht dagegen
 			collision_layer = Catalog.L_PICKUP
 		"build":
@@ -87,10 +92,22 @@ func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
 	add_child(c)
 	return c
 
+func _slope() -> Vector3:
+	return Vector3(game.height(position.x - 0.5, position.z) - game.height(position.x + 0.5, position.z), 1.0, game.height(position.x, position.z - 0.5) - game.height(position.x, position.z + 0.5))
+
+## Lage eines langen Fundstücks: am Hang geneigt, im Haus flach
+func _lie() -> Transform3D:
+	var up := Vector3.UP
+	if game and absf(position.y - game.height(position.x, position.z)) < 0.3:
+		up = _slope() * Basis(Vector3.UP, rotation.y)
+	return Transform3D(Basis(Quaternion(Vector3.UP, up.normalized())), Vector3(0, 0.1, 0))
+
 static func make_model(t: String) -> Node3D:
 	var d := Catalog.thing(t)
 	if d.kind == "pickup":
 		return Catalog.item_model(d.item)
+	if d.has("clay"):
+		return Stonework.clay(d)
 	if d.has("hole"):
 		return Stonework.model(d.hole, d.get("top", Catalog.WALL_H))
 	if t == "mine":
@@ -118,6 +135,9 @@ static func _leaf() -> Node3D:
 func _visual() -> void:
 	model = make_model(type)
 	add_child(model)
+	if def.kind == "pickup" and Catalog.LONG.has(def.item):
+		var size: float = Catalog.LONG[def.item]
+		model.transform = _lie() * Transform3D(Basis(Vector3.RIGHT, PI / 2).scaled(model.scale), Vector3(0, 0, -size / 2))
 	if def.kind == "node":
 		var rng := RandomNumberGenerator.new()
 		rng.seed = id
@@ -134,11 +154,16 @@ func _visual() -> void:
 		for mi in model.find_children("*", "GeometryInstance3D", true, false):
 			if not mi.has_meta("far"):
 				mi.visibility_range_end = far
+	elif def.has("lean"):   # schmiegt sich an den Hang
+		if game:
+			model.quaternion = Quaternion(Vector3.UP, (_slope() * Basis(Vector3.UP, rotation.y)).normalized())
 	elif type == "h_floor":
 		if game and position.y - game.height(position.x, position.z) < 2.2:
 			model.add_child(Catalog.scene("house#h_stilts"))
 	elif def.kind == "fire":
 		_flames()
+	elif def.kind == "furnace":
+		_embers()
 	elif def.kind == "ship":
 		cloth = ShipLook.apply(model)
 		inside = ShipDeck.furnish(model, ShipLook.plain())
@@ -174,7 +199,21 @@ func _flames() -> void:
 	light.shadow_enabled = Cfg.quality > 1
 	add_child(light)
 	add_child(Sfx.fire())
-	for e in [[Color(1, 0.55, 0.12), 0.16, 26, 0.75, 1.5], [Color(1, 0.85, 0.35), 0.09, 14, 0.5, 1.2], [Color(0.25, 0.25, 0.25, 0.35), 0.22, 10, 2.6, 1.3]]:
+	_burn([[Color(1, 0.55, 0.12), 0.16, 26, 0.75, 1.5], [Color(1, 0.85, 0.35), 0.09, 14, 0.5, 1.2], [Color(0.25, 0.25, 0.25, 0.35), 0.22, 10, 2.6, 1.3]], Vector3(0, 0.3, 0), 0.22)
+
+## Glut im Schmelzofen und Rauch aus dem Schornstein
+func _embers() -> void:
+	light = OmniLight3D.new()
+	light.light_color = Color(1, 0.5, 0.2)
+	light.omni_range = 7
+	light.position = Vector3(0, 0.8, 0.9)
+	add_child(light)
+	add_child(Sfx.fire())
+	_burn([[Color(0.3, 0.3, 0.3, 0.4), 0.2, 14, 3.4, 1.2]], Vector3(0, 1.65, -0.36), 0.07)
+	_burn([[Color(1, 0.5, 0.12), 0.09, 12, 0.6, 0.6]], Vector3(0, 0.62, 0.15), 0.3)
+
+func _burn(list: Array, at: Vector3, wide: float) -> void:
+	for e in list:
 		var p := CPUParticles3D.new()
 		var q := QuadMesh.new()
 		q.size = Vector2.ONE * e[1] * 2.0
@@ -205,8 +244,8 @@ func _flames() -> void:
 		p.initial_velocity_min = e[4] * 0.6
 		p.initial_velocity_max = e[4]
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-		p.emission_sphere_radius = 0.22
-		p.position.y = 0.3
+		p.emission_sphere_radius = wide
+		p.position = at
 		add_child(p)
 
 func set_data(v) -> void:
@@ -238,6 +277,7 @@ func set_data(v) -> void:
 			if model:
 				_show_ship()
 				_leaks()
+				_boxes()
 		"desk":
 			if model and v == true and not model.has_node("Plan"):
 				var plan := Catalog.item_model("blueprint")
@@ -293,6 +333,45 @@ func _show_ship() -> void:
 		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
 		n.material_override = ghost_mat if i >= stage else null
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if i >= stage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## Holzkisten unter Deck, siehe Crate
+func _boxes() -> void:
+	var list: Array = data.get("boxes", [])
+	for b in list:
+		if inside.has_node("Box%d" % b[0]):
+			continue
+		var m := Catalog.scene("box")
+		m.name = "Box%d" % b[0]
+		m.position = b[1]
+		m.rotation.y = b[2]
+		inside.add_child(m)
+	for c in inside.get_children():
+		if c.name.begins_with("Box") and Crate.find(self, int(c.name.trim_prefix("Box"))) < 0:
+			c.name = "Weg"
+			c.queue_free()
+
+var worn := 0.0      # Risse, siehe Crate
+var worn_at := 0
+
+## Zeigt den Schaden. Ohne weitere Schläge verschwindet er wieder, auf dem Server genauso
+func crack(share: float) -> void:
+	worn = share
+	worn_at = Time.get_ticks_msec()
+	if model == null:
+		return
+	wear(model, share)
+	if share > 0.0:
+		var stamp := worn_at
+		await get_tree().create_timer(Game.HEAL).timeout
+		if worn_at == stamp:
+			crack(0.0)
+
+static func wear(node: Node, share: float) -> void:
+	if node == null:
+		return
+	var mat: Material = Crate.cracks(share) if share > 0.0 else null
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		mi.material_overlay = mat
 
 var holes := {}      # Schiff: Ort des Lecks → Wasserstrahl und Loch
 

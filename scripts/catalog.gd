@@ -18,13 +18,14 @@ const DAY := 1200.0   # Sekunden für Tag und Nacht
 
 ## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
 ## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
-const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat"}   # Gegenstand in der Hand → Ding auf der Insel
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box"}   # Gegenstand in der Hand → Ding auf der Insel
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
 const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
+	"shovel": {"name": "Spaten", "max": 1, "model": "shovel", "dmg": 10.0, "hold": [Vector3(0.52, 1.5, 0.5), Vector3(-18, 20, 8), 0.8]},
 	"grass": {"name": "Gras", "max": 64, "model": "grass", "zoom": 0.4},
 	"rope": {"name": "Seil", "max": 64, "model": "flotsam#rope"},
 	"bamboo": {"name": "Bambus", "max": 64, "model": "bamboo_pole", "hold": [Vector3(0.55, 1.4, 0.45), Vector3(-25, 0, 12), 0.7]},
@@ -49,11 +50,20 @@ const ITEMS := {
 	"pitcher": {"name": "Krug (leer)", "max": 1, "model": "pitcher"},
 	"pitcher_full": {"name": "Krug mit Wasser", "max": 1, "model": "pitcher", "food": [0.0, 60.0], "leaves": "pitcher"},
 	"powder": {"name": "Schwarzpulver", "max": 64, "model": "powder"},
+	"ore": {"name": "Erz", "max": 64, "model": "ore_pile", "zoom": 0.3},
+	"earth": {"name": "Erde", "max": 64, "model": "earth", "mud": Color(0.42, 0.33, 0.27)},
+	"clay": {"name": "Lehm", "max": 64, "model": "clay", "mud": Color(0.95, 0.92, 0.9)},
+	"bucket": {"name": "Eimer (leer)", "max": 1, "model": "bucket", "hold": [Vector3(0.6, 0.95, 0.55), Vector3(10, 30, 0), 0.8]},
+	"bucket_full": {"name": "Eimer mit Wasser", "max": 1, "model": "bucket", "hold": [Vector3(0.6, 0.95, 0.55), Vector3(10, 30, 0), 0.8], "water": true, "food": [0.0, 100.0], "leaves": "bucket"},
+	"furnace": {"name": "Schmelzofen", "max": 1, "model": "furnace", "zoom": 0.24},
+	"box": {"name": "Holzkiste", "max": 4, "model": "box", "zoom": 0.5, "hold": [Vector3(0.62, 0.95, 0.7), Vector3(14, 25, 0), 0.62]},
 	"ball": {"name": "Kanonenkugel", "max": 32, "model": "ball"},
+	"ink": {"name": "Tinte", "max": 16, "model": "ink", "hold": [Vector3(0.6, 0.95, 0.5), Vector3(12, 20, 0), 0.8]},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
+	"finger": {"name": "Arnis Wurstfinger", "max": 1, "model": "finger", "stuck": true, "hold": [Vector3(0.55, 1.0, 0.5), Vector3(-20, 200, 0), 0.8]},
 }
 
-## Was man aus dem Rucksack herstellen kann und was es kostet
+## Was man aus dem Rucksack herstellen kann und was es kostet. "at": geht nur neben diesem Ding, "n": Anzahl, "back": kommt zurück
 const RECIPES := [
 	{"out": "rope", "need": {"grass": 3}},
 	{"out": "spear", "need": {"bamboo": 1, "stone": 1, "rope": 1}},
@@ -62,6 +72,11 @@ const RECIPES := [
 	{"out": "boat", "need": {"wood": 5, "rope": 1}},
 	{"out": "desk", "need": {"wood": 5, "rope": 1}},
 	{"out": "hammock", "need": {"grass": 10}},
+	{"out": "furnace", "need": {"stone": 12, "powder": 2, "flint": 2}},
+	{"out": "box", "need": {"wood": 15, "ore": 3}},
+	{"out": "shovel", "need": {"stone": 3, "bamboo": 1}, "at": "furnace"},
+	{"out": "bucket", "need": {"ore": 5}, "at": "furnace"},
+	{"out": "clay", "n": 4, "need": {"bucket_full": 1, "earth": 4}, "back": "bucket"},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -75,6 +90,7 @@ const SHIP := [
 
 const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(0, 2.36, 0), Vector3(1.4, 0.48, 0.2)]]
 const STONE_HALF := [[Vector3(-1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(0, 2.43, 0.2), Vector3(1.44, 0.54, 0.22)]]
+const CLAY_HALF := [[Vector3(-1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(0, 2.43, 0.1), Vector3(1.44, 0.54, 0.12)]]
 const THINGS := {
 	# Zum Ernten
 	"palm": {"kind": "node", "name": "Palme", "model": "palm", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 2, 0), Vector3(0.55, 4, 0.55)]]},
@@ -82,15 +98,20 @@ const THINGS := {
 	"tuft": {"kind": "node", "name": "Hohes Gras", "model": "grass", "hp": 1, "regrow": 150.0, "soft": true, "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.6)]]},
 	"pile": {"kind": "node", "name": "Steinhaufen", "model": "stone_pile", "hp": 9, "regrow": 300.0, "col": [[Vector3(0, 0.22, 0), Vector3(1.6, 0.44, 2.0)], [Vector3(0, 0.42, 0), Vector3(0.8, 0.3, 0.9)]]},
 	"powder": {"kind": "node", "name": "Schwarzpulver", "model": "ore", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 0.3, 0), Vector3(0.75, 0.6, 0.65)]]},
+	"ore_pile": {"kind": "node", "name": "Erz", "model": "ore_pile", "hp": 6, "regrow": 600.0, "col": [[Vector3(0, 0.25, 0), Vector3(1.5, 0.5, 1.4)]]},
 	# Feste Dinge
 	"mine": {"kind": "mine", "name": "Stollen", "col": []},
 	"spring": {"kind": "spring", "name": "Quelle", "col": [[Vector3(0, 0.05, 0.1), Vector3(2.7, 0.3, 2.6)], [Vector3(0, 0.55, -1.35), Vector3(1.9, 1.1, 0.7)]]},
 	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
 	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
+	"bones": {"kind": "deco", "name": "Skelett", "model": "bones", "lean": true, "col": []},
+	"bones_tree": {"kind": "deco", "name": "Skelett", "model": "bones_tree", "lean": true, "col": []},
 	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
+	"furnace": {"kind": "furnace", "name": "Schmelzofen", "model": "furnace", "col": [[Vector3(0, 0.55, -0.05), Vector3(1.9, 1.1, 1.9)], [Vector3(0, 1.3, -0.25), Vector3(1.1, 0.7, 1.1)], [Vector3(0, 0.2, 1.63), Vector3(0.55, 0.4, 1.4)]]},
+	"box": {"kind": "box", "name": "Holzkiste", "model": "box", "col": [[Vector3(0, 0.26, 0), Crate.SIZE]]},
 	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
 	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
 	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 2.4, 0.4), Vector3(5.4, 4.4, 16.0)], [Vector3(0, 5.4, -7.2), Vector3(5.4, 3.4, 6.0)]]},
@@ -108,17 +129,29 @@ const THINGS := {
 	"h_stone_low": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Halbhohe Steinwand", "hole": Rect2(), "top": 1.35, "mid": 1.3, "cost": {"stone": 4}, "col": [[Vector3(0, 0.67, 0.2), Vector3(3.1, 1.35, 0.22)]]},
 	"h_stone_door_low": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Halbhohe Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 1.35), "top": 1.35, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(-1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)], [Vector3(1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)]]},
 	"h_stone_window_low": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Halbhohe Steinwand unter dem Fenster", "hole": Rect2(), "top": 0.92, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(0, 0.46, 0.2), Vector3(3.1, 0.92, 0.22)]]},
+	# Lehm: verkleidet Holz oder schließt eine offene Stelle. "solid": von beiden Seiten verputzt
+	"h_clay": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Lehmputz", "hole": Rect2(), "clay": true, "mid": 1.3, "cost": {"clay": 3}, "col": [[Vector3(0, 1.35, 0.1), Vector3(3.1, 2.7, 0.12)]]},
+	"h_clay_door": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Lehmputz um die Tür", "hole": Rect2(-0.72, 0.0, 1.44, 2.16), "clay": true, "mid": 1.3, "cost": {"clay": 2}, "col": CLAY_HALF},
+	"h_clay_window": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Lehmputz um das Fenster", "hole": Rect2(-0.72, 0.92, 1.44, 1.24), "clay": true, "mid": 1.3, "cost": {"clay": 2}, "col": CLAY_HALF + [[Vector3(0, 0.46, 0.1), Vector3(1.44, 0.92, 0.12)]]},
+	"h_clay_cover": {"kind": "build", "slot": "stone", "on": "h_gable", "name": "Lehmputz am Giebel", "clay": true, "solid": 0.17, "mid": 0.7, "cost": {"clay": 2}, "hull_z": [Vector3(-1.5, 0, 0.17), Vector3(1.5, 0, 0.17), Vector3(-1.5, 2.1, 0.17)]},
+	"h_clay_fill": {"kind": "build", "slot": "wall", "name": "Lehmwand", "hole": Rect2(), "clay": true, "solid": 0.13, "mid": 1.3, "cost": {"clay": 6}, "col": [[Vector3(0, 1.35, 0), Vector3(3, 2.7, 0.26)]]},
+	"h_clay_gable": {"kind": "build", "slot": "gable", "name": "Lehmgiebel", "clay": true, "solid": 0.12, "mid": 0.7, "cost": {"clay": 3}, "hull_z": [Vector3(-1.5, 0, 0.12), Vector3(1.5, 0, 0.12), Vector3(-1.5, 2.1, 0.12)]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
-const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone"]
+const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_clay"]
 const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
+const CLAYS := ["h_clay", "h_clay_door", "h_clay_window", "h_clay_cover", "h_clay_fill", "h_clay_gable"]   # ebenso
 
 ## Inhalt der Schatztruhen: Gold, Holz und Seile sind immer dabei, manchmal noch anderes Baumaterial.
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
 const LOOT := [["gold", 8, 25], ["wood", 8, 16], ["rope", 3, 6]]
 const LOOT_EXTRA := [["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const FINGER_CHANCE := 0.8   # Arnis Wurstfinger findet jeder nur einmal und wird ihn nicht mehr los ("stuck")
 const POWDER := ["powder", 2, 5]   # liegt in jeder zweiten Truhe
 const POWDER_ORE := 2   # aus einem Brocken im Stollen
+const ORE := 2          # Erz aus einem Haufen
+const ORES := 5         # Haufen auf der Heimatinsel
+const DIRT := 1.7       # ab dieser Höhe liegt Erde unter dem Gras, darunter Sand
 const POWDER_CHANCE := 0.5
 const EXTRA_CHANCE := 0.4
 const SPYGLASS_CHANCE := 0.04
@@ -148,6 +181,13 @@ const BALLS := 3
 
 const CRAB_HP := 40.0
 
+## Was in angeschwemmten Fässern und Kisten steckt: zwei verschiedene Sachen, ab und zu etwas Schwarzpulver dazu
+const FLOTSAM := [["wood", 1, 4], ["rope", 1, 2], ["leaf", 2, 5], ["bamboo", 1, 3], ["flint", 1, 2], ["stone", 2, 5], ["coconut", 1, 2], ["gold", 1, 4]]
+const FLOTSAM_POWDER := 0.2
+
+## Langes liegt am Boden, statt aufrecht zu stehen: Länge des Modells
+const LONG := {"spear": 2.02, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
+
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
 	if type.begins_with("p_"):
@@ -156,7 +196,7 @@ static func thing(type: String) -> Dictionary:
 	return THINGS[type]
 
 ## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
-const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)]}
+const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)], "kraken": [0.36, PI]}
 
 static func has_model(model: String) -> bool:
 	return ResourceLoader.exists("res://models/%s.glb" % model.split("#")[0])
@@ -238,6 +278,16 @@ static func item_model(item: String) -> Node3D:
 			red_mat.emission = Color(0.16, 0.03, 0.0)
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
 			mi.material_override = red_mat
+	if d.has("water"):
+		m.add_child(_puddle())
+	if d.has("mud"):   # Erde und Lehm tragen die Lehmtextur
+		var mud := Stonework.material("clay").duplicate() as StandardMaterial3D
+		mud.albedo_color = d.mud
+		mud.uv1_triplanar = true
+		mud.uv1_scale = Vector3.ONE * 2.5
+		mud.normal_scale = 2.0
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			mi.material_override = mud
 	if d.has("tint"):
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
 			for i in mi.mesh.get_surface_count():
@@ -246,6 +296,23 @@ static func item_model(item: String) -> Node3D:
 				mi.set_surface_override_material(i, mat)
 	m.scale = Vector3.ONE * d.get("zoom", 1.0)
 	return m
+
+## Wasser im Eimer
+static func _puddle() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = 0.148
+	c.bottom_radius = 0.12
+	c.height = 0.05
+	c.radial_segments = 24
+	var w := StandardMaterial3D.new()
+	w.albedo_color = Color(0.16, 0.42, 0.5)
+	w.roughness = 0.08
+	w.metallic_specular = 0.8
+	c.material = w
+	mi.mesh = c
+	mi.position.y = 0.235
+	return mi
 
 ## Woraus ein Bauteil besteht, zum Beispiel „Holz“
 static func stuff(type: String) -> String:

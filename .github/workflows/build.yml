@@ -41,6 +41,8 @@ jobs:
           timeout 300 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd | tee lauf.txt
           for t in an_bord tiere papageien gefecht; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd | tee -a lauf.txt
+          timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd | tee -a lauf.txt
+          for t in kiste krake ablegen; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           ! grep "SCRIPT ERROR" lauf.txt
 
       - name: Tastatur und Maus prüfen

@@ -145,7 +145,7 @@ func vary(c: Color, a := 0.08) -> Color:
 
 func _init() -> void:
 	var only := OS.get_cmdline_user_args()
-	for f in ["log", "spear", "stone", "flint", "leaf", "bamboo_pole", "powder", "ball", "mussel", "mussel_open"]:
+	for f in ["log", "spear", "stone", "flint", "leaf", "bamboo_pole", "powder", "ball", "mussel", "mussel_open", "shovel", "earth", "clay"]:
 		if not only.is_empty() and not f in only:
 			continue
 		rng.seed = hash(f)
@@ -208,6 +208,33 @@ func m_powder(b: Builder) -> void:   # Beutel aus Leinen, oben zugebunden, etwas
 
 func m_ball(b: Builder) -> void:
 	b.ball(Vector3(0, 0.11, 0), Vector3(0.11, 0.11, 0.11), Color(0.1, 0.1, 0.11), "matt", 0.0, 18, 12)
+
+func m_shovel(b: Builder) -> void:   # Blatt oben wie bei der Spitzhacke, Ursprung am unteren Ende
+	cane(b, 0.024, 0.0, 1.05)
+	lash(b, 0.95, 0.034, 9)
+	var c := Color(0.52, 0.52, 0.54)
+	var last := []
+	for e in [[0.92, 0.045, 0.0], [0.99, 0.1, 0.008], [1.12, 0.115, 0.022], [1.24, 0.09, 0.02], [1.35, 0.018, 0.004]]:
+		for s in [-1, 1]:   # zwei Hälften, in der Mitte vertieft
+			var ring := [Vector3(0, e[0], -0.012), Vector3(s * e[1], e[0], e[2] + 0.012), Vector3(s * e[1], e[0], e[2] + 0.024), Vector3(0, e[0], 0.008)]
+			if last.size() >= 2:
+				b.rings([last[-2], ring], vary(c, 0.05), "metal", Transform3D.IDENTITY)
+			last.append(ring)
+
+func m_earth(b: Builder) -> void:
+	b.smooth = 1
+	b.ball(Vector3(0, 0.02, 0), Vector3(0.2, 0.13, 0.18), Color(0.45, 0.32, 0.22), "matt", 0.12, 13, 8)
+	for i in 14:
+		var a := i * 2.4
+		var r := 0.1 + 0.012 * (i % 9)
+		b.ball(Vector3(cos(a) * r, 0.02 + 0.1 * maxf(0.0, 1.0 - r * 4.4), sin(a) * r), Vector3.ONE * rng.randf_range(0.018, 0.04), vary(Color(0.5, 0.36, 0.25), 0.25), "matt", 0.2, 6, 4)
+	b.smooth = -1
+
+func m_clay(b: Builder) -> void:   # drei feuchte Klumpen
+	for e in [[Vector3(-0.09, 0.07, 0.02), 0.11], [Vector3(0.09, 0.065, 0.05), 0.1], [Vector3(0.0, 0.16, 0.0), 0.1]]:
+		b.smooth = 1
+		b.ball(e[0], Vector3(1.1, 0.72, 0.95) * e[1], vary(Color(0.72, 0.56, 0.4), 0.06), "matt", 0.05, 12, 8)
+	b.smooth = -1
 
 func m_leaf(b: Builder) -> void:
 	var g := Color(0.3, 0.5, 0.16)

@@ -19,9 +19,7 @@ func _init(from := []) -> void:
 			if i < PACK:
 				slots[i] = [s[0], int(s[1])]
 			else:   # hing am Mauszeiger oder lag bis 0.2.3 im Handwerksfeld
-				var over := add(s[0], int(s[1]))
-				if over > 0:
-					spill.append([s[0], over])
+				_stow(s[0], int(s[1]))
 
 static func limit(item: String) -> int:
 	return Catalog.ITEMS[item].max
@@ -49,6 +47,10 @@ func count(item: String) -> int:
 		if slots[i] != null and slots[i][0] == item:
 			n += slots[i][1]
 	return n
+
+## Auch am Mauszeiger
+func owns(item: String) -> bool:
+	return slots.any(func(s): return s != null and s[0] == item)
 
 func has_all(cost: Dictionary) -> bool:
 	for k in cost:
@@ -127,10 +129,10 @@ func craft(i: int, all := false) -> int:
 		var before := slots.duplicate(true)
 		for k in r.need:
 			take(k, r.need[k])
-		if add(r.out, 1) > 0:   # kein Platz
+		if add(r.out, r.get("n", 1)) > 0 or (r.has("back") and add(r.back, 1) > 0):   # kein Platz
 			slots = before
 			break
-		made += 1
+		made += r.get("n", 1)
 		if not all:
 			break
 	return made
@@ -149,6 +151,20 @@ func close() -> void:
 	var s = slots[HAND]
 	if s != null:
 		slots[HAND] = null
-		var n := add(s[0], s[1])
-		if n > 0:
-			spill.append([s[0], n])
+		_stow(s[0], s[1])
+
+## Legt ab, was in der Hand hing. Was man nicht loswird, verdrängt notfalls etwas anderes.
+func _stow(item: String, n: int) -> void:
+	n = add(item, n)
+	if n <= 0:
+		return
+	if stuck(item):
+		for i in range(PACK - 1, -1, -1):
+			if not stuck(slots[i][0]):
+				spill.append(slots[i])
+				slots[i] = [item, n]
+				return
+	spill.append([item, n])
+
+static func stuck(item: String) -> bool:
+	return Catalog.ITEMS[item].has("stuck")

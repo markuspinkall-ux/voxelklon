@@ -188,39 +188,12 @@ func srv_store(op: String, i: int) -> void:
 	var inv: Inv = game.stats[who[0]].inv
 	var store: Array = who[1].data.get("store", []).duplicate(true)
 	store.resize(STORE)
-	match op:
-		"swap":
-			if i < 0 or i >= STORE:
-				return
-			var h = inv.slots[Inv.HAND]
-			if h != null and store[i] != null and h[0] == store[i][0]:
-				var n: int = mini(h[1], Inv.limit(h[0]) - store[i][1])
-				store[i][1] += n
-				inv.use_slot(Inv.HAND, n)
-			else:
-				inv.slots[Inv.HAND] = store[i]
-				store[i] = h
-		"out":
-			if i < 0 or i >= STORE or store[i] == null:
-				return
-			var rest: int = inv.add(store[i][0], store[i][1])
-			store[i] = [store[i][0], rest] if rest > 0 else null
-		"in":
-			if i < 0 or i >= Inv.PACK or inv.slots[i] == null:
-				return
-			var item: String = inv.slots[i][0]
-			for fresh in [false, true]:
-				for k in STORE:
-					var left: int = inv.slots[i][1] if inv.slots[i] != null else 0
-					if left == 0:
-						break
-					if (fresh and store[k] == null) or (not fresh and store[k] != null and store[k][0] == item):
-						var n: int = mini(left, Inv.limit(item) - (0 if fresh else store[k][1]))
-						if n > 0:
-							store[k] = [item, n + (0 if fresh else store[k][1])]
-							inv.use_slot(i, n)
-		_:
-			return
+	var mine: String = inv.item_at(Inv.HAND if op == "swap" else i) if op in ["swap", "in"] else ""
+	if mine != "" and Inv.stuck(mine):
+		game._tell(who[0], "%s wirst du nicht mehr los." % Catalog.ITEMS[mine].name)
+		return
+	if not Crate.move(inv, store, op, i):
+		return
 	_change(who[1], {"store": store})
 	game._send_inv(who[0])
 
