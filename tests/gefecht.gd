@@ -1,0 +1,159 @@
+extends "res://tests/runden.gd"
+## Kanonen, Kugeln, Vorratskiste, Lecks und das feindliche Schiff.
+## godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/gefecht.gd
+
+var b: Battle
+var s: Thing
+
+func _ready() -> void:
+	var main := get_node("/root/Main")
+	while not (main.game and main.game.ready_to_play and main.game.big):
+		await get_tree().physics_frame
+	g = main.game
+	p = g.players[1]
+	b = g.battle
+	await wait(0.5)
+	g.save_path = ""
+	s = g.big
+	g._board(1, s)
+	await wait(0.2)
+	await _gear()
+	await _fight()
+	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
+	get_tree().quit(mini(fails, 1))
+
+func _give(d: Dictionary) -> void:
+	for k in d:
+		g.stats[1].inv.add(k, d[k])
+	g._send_inv(1)
+
+func _stand(at: Vector3) -> void:
+	p.deck = at
+	await wait(0.3)
+
+func _gear() -> void:
+	var gun: Vector3 = ShipDeck.GUNS[2]
+	await _stand(Vector3(1.1, ShipDeck.HOLD, gun.z))
+	check(ShipDeck.spot(p.deck) == "gun" and ShipDeck.gun_at(p.deck) == 2, "Am Kanonenplatz")
+	p._use_deck()
+	check(s.data.get("guns", {}).is_empty(), "Ohne Material keine Kanone")
+	_give({"powder": 40, "flint": 20, "stone": 64, "rope": 10, "wood": 20, "fish_cooked": 5})
+	p._use_deck()
+	check(s.data.guns.has(2) and g.bag.count("powder") == 36 and g.bag.count("stone") == 54 and g.bag.count("flint") == 18, "Kanone gebaut, Material verbraucht")
+	p._use_deck()
+	check(b.shots.is_empty(), "Ohne Kugel kein Schuss")
+	await _stand(ShipDeck.BENCH + Vector3(0, 0, 0.9))
+	check(ShipDeck.spot(p.deck) == "bench", "An der Werkbank")
+	for i in 3:
+		p._use_deck()
+	check(g.bag.count("ball") == 9 and g.bag.count("rope") == 7, "Neun Kugeln hergestellt")
+	await _stand(ShipDeck.STORE + Vector3(0, 0, 0.9))
+	check(ShipDeck.spot(p.deck) == "store", "An der Vorratskiste")
+	var at := -1
+	for i in Inv.PACK:
+		if g.bag.item_at(i) == "fish_cooked":
+			at = i
+	b.srv_store("in", at)
+	check(g.bag.count("fish_cooked") == 0 and s.data.store[0] == ["fish_cooked", 5], "Essen eingelagert")
+	b.srv_store("swap", 0)
+	check(g.bag.slots[Inv.HAND] == ["fish_cooked", 5] and s.data.store[0] == null, "Mit der Maus herausgenommen")
+	b.srv_store("swap", 7)
+	b.srv_store("out", 7)
+	check(g.bag.count("fish_cooked") == 5 and s.data.store[7] == null, "In den Rucksack geholt")
+	b.srv_store("out", 99)
+	b.srv_store("in", -4)
+	var d: Dictionary = s.data.duplicate(true)
+	d.guns = {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}
+	g._set_data(s.id, d)
+
+func _fight() -> void:
+	# aufs offene Meer
+	var a := Vector2(s.position.x, s.position.z).angle()
+	for r in range(100, 600, 10):
+		var q := Vector3(cos(a) * r, Catalog.SHIP_Y, sin(a) * r)
+		if b.open_sea(q):
+			g.cl_halt(s.id, q, 0.0)
+			break
+	await wait(0.3)
+	b.calm = 1e9
+	var r := b.attack(s)
+	check(r != null, "Ein Feind greift an")
+	await _stand(ShipDeck.HELM)
+	g.srv_helm(true)
+	await wait(0.2)
+	# Der Feind liegt querab, die Breitseite muss ihn treffen
+	for side in [1.0, -1.0]:
+		for dist in [30.0, 60.0, 90.0]:
+			for k in b.loading.keys():
+				b.loading.erase(k)
+			_give({"ball": 3})
+			r.hp = Raider.HITS
+			r.wait = 99.0
+			r.net_speed = 0.0
+			r.net_pos = s.to_global(Vector3(side * dist, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
+			r.position = r.net_pos
+			r.set_physics_process(false)
+			p.rotation.y = s.rotation.y - side * PI / 2
+			b.srv_broadside((p.global_basis * Vector3.FORWARD).dot(s.global_basis.x) > 0.0)
+			var n := b.shots.size()
+			for i in 200:
+				r.net_pos = s.to_global(Vector3(side * dist, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
+				await get_tree().physics_frame
+			check(n == 3 and r.hp <= Raider.HITS - 2, "Breitseite %s auf %d m: %d von %d Treffern" % ["rechts" if side > 0 else "links", dist, Raider.HITS - r.hp, n])
+	# Von Hand unter Deck, geradeaus gezielt
+	g.srv_helm(false)
+	await _stand(Vector3(1.1, ShipDeck.HOLD, 0.5))
+	b.loading.clear()
+	r.net_pos = s.to_global(Vector3(30, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
+	r.position = r.net_pos
+	r.hp = 1
+	r.wait = 99.0
+	p.rotation.y = s.rotation.y - PI / 2
+	p.pitch = 0.0
+	await wait(0.1)
+	r.net_pos = s.to_global(Vector3(30, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
+	var balls := g.bag.count("ball")
+	p._use_deck()
+	check(g.bag.count("ball") == balls - 1 and b.shots.size() == 1, "Von Hand gefeuert")
+	p._use_deck()
+	check(b.shots.size() == 1, "Nachladen dauert")
+	await wait(1.5)
+	check(r.sinking > 0.0, "Der Feind sinkt")
+	var loot := {}
+	for e in s.data.store:
+		if e != null:
+			loot[e[0]] = loot.get(e[0], 0) + e[1]
+	check(loot.get("gold", 0) >= 20 and loot.get("powder", 0) >= 4, "Beute in der Kiste: %s" % loot)
+	await wait(15.0)
+	check(b.raiders.is_empty(), "Das Wrack ist weg")
+	# Ein neuer Feind schiesst zurück
+	r = b.attack(s)
+	var t := 0.0
+	while s.data.get("leaks", []).is_empty() and t < 180.0:
+		await wait(1.0)
+		t += 1.0
+	check(not s.data.get("leaks", []).is_empty(), "Getroffen nach %d s" % t)
+	t = 0.0
+	while s.data.leaks.size() < 3 and t < 240.0:
+		await wait(1.0)
+		t += 1.0
+	check(s.data.leaks.size() >= 3, "%d Lecks nach weiteren %d s" % [s.data.leaks.size(), t])
+	b._drop(r.id)
+	await wait(10.0)
+	var w: float = s.data.water
+	check(w > 0.03 and g.ship_limit(s) < Catalog.SHIP_SPEED * 0.97, "Wasser im Schiff: %d %%, höchstens %.1f m/s" % [w * 100, g.ship_limit(s)])
+	g.stats[1].inv.take("wood", 99)
+	_give({"wood": 20})
+	var leaks: int = s.data.leaks.size()
+	for i in leaks:
+		var at: Vector3 = s.data.leaks[0]
+		await _stand(Vector3(signf(at.x) * 1.6, ShipDeck.HOLD, at.z))
+		if Battle.leak_at(s, p.deck) < 0:
+			print("LECK nicht erreichbar ", at, " steht bei ", p.deck)
+		p._use_deck()
+	check(s.data.leaks.is_empty() and g.bag.count("wood") == 20 - leaks * Battle.PATCH, "Alle Lecks mit Holz geflickt")
+	w = s.data.water
+	await wait(5.0)
+	check(s.data.water < w, "Das Wasser läuft ab")
+	await wait(45.0)
+	check(s.data.water == 0.0 and g.ship_limit(s) == Catalog.SHIP_SPEED, "Trocken und wieder schnell")

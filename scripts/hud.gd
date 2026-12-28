@@ -280,6 +280,21 @@ func _bag() -> void:
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 8)
 	cols.add_child(left)
+	store_box = VBoxContainer.new()   # nur an der Vorratskiste zu sehen
+	store_box.add_theme_constant_override("separation", 8)
+	store_box.add_child(Style.label("Vorratskiste", 20, Style.GLOW))
+	var g := GridContainer.new()
+	g.columns = 9
+	for i in Battle.STORE:
+		var s := Slot.new()
+		s.gui_input.connect(_store_input.bind(i))
+		s.mouse_entered.connect(func(): _tip(s.item))
+		s.mouse_exited.connect(func(): _tip(""))
+		g.add_child(s)
+		store_cells.append(s)
+	store_box.add_child(g)
+	store_box.visible = false
+	left.add_child(store_box)
 	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
 	left.add_child(_grid(Inv.BAR, Inv.PACK - Inv.BAR, 9))
 	left.add_child(Style.label("Schnellleiste", 16, Style.MUTED))
@@ -378,12 +393,26 @@ func _tip(item: String) -> void:
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
 
+var store_box: VBoxContainer
+var store_cells: Array[Slot] = []
+
+func _store_input(e: InputEvent, i: int) -> void:
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		game.battle.srv_store.rpc_id(1, "out" if e.shift_pressed else "swap", i)
+
+func open_store() -> void:
+	store_box.visible = true
+	open_bag(true)
+
 func _slot_input(e: InputEvent, i: int) -> void:
 	if not e is InputEventMouseButton or not e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
 	if e.pressed:
 		if e.shift_pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			game.srv_inv.rpc_id(1, "quick", i)
+			if store_box.visible:
+				game.battle.srv_store.rpc_id(1, "in", i)
+			else:
+				game.srv_inv.rpc_id(1, "quick", i)
 			return
 		press_slot = i if game.bag.slots[Inv.HAND] == null else -1
 		press_at = Time.get_ticks_msec()
@@ -427,6 +456,7 @@ func open_bag(on: bool) -> void:
 		return
 	bag.visible = on
 	if not on:
+		store_box.visible = false
 		game.srv_inv.rpc_id(1, "close", 0)
 	_mouse()
 
@@ -456,6 +486,7 @@ F1   Hilfe,   Esc   Pause
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
+8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab.
 Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr mit der Spitzhacke auf, Steinwände halten dreimal so lange.
@@ -621,7 +652,7 @@ func _process(_dt: float) -> void:
 	map.visible = map.visible and p.alive()
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
 	sail_text.visible = game.aboard(p.peer)
-	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt")] if sail_text.visible else ""
+	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
 	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
 	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
 	bars.hp.value = maxf(p.hp, 0)
@@ -658,6 +689,15 @@ func _process(_dt: float) -> void:
 	_ship_info(p)
 	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""
 	prompt.visible = true
+	if store_box.visible:
+		if not game.aboard(p.peer):
+			open_bag(false)
+		else:
+			var store: Array = game.big.data.get("store", [])
+			for i in store_cells.size():
+				store_cells[i].put(store[i] if i < store.size() else null)
+	if not p.opened.is_connected(open_store):
+		p.opened.connect(open_store)
 	if bag.visible:
 		cursor.global_position = root.get_global_mouse_position()
 	if not p.alive():
@@ -731,6 +771,19 @@ func _ship_info(p: Player) -> void:
 		lines.append("\n" + ("Links klicken: Bauplatz abstecken" if p.spot.get("why", "") == "" and p.ghost_type == "ship" else ("Am Strand kannst du bauen" if game.has_plan() else "Erst einen Tisch aufstellen und\ndie Blaupause darauf ausbreiten")))
 	ship_text.text = "\n".join(lines)
 
+func _have(cost: Dictionary) -> Dictionary:
+	var out := {}
+	for k in cost:
+		out[k] = game.bag.count(k)
+	return out
+
+func _balls(ship: Thing) -> int:
+	var n := game.bag.count("ball")
+	for e in ship.data.get("store", []):
+		if e != null and e[0] == "ball":
+			n += e[1]
+	return n
+
 func _prompt(p: Player) -> String:
 	if not p.alive():
 		return ""
@@ -739,10 +792,22 @@ func _prompt(p: Player) -> String:
 		if game.helmsman() == p.peer:
 			if ship.data.get("anchor", false):
 				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
-			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ""
+			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ("G  Breitseite zu der Seite, auf die du schaust (Kugeln: %d)" % _balls(ship) if ship.data.aboard.size() == 1 and not ship.data.get("guns", {}).is_empty() and not game.battle.raiders.is_empty() else "")
 		if p.climb >= 0.0:
 			return "W  hinauf, S  hinunter"
+		if Battle.leak_at(ship, p.deck) >= 0:
+			return "E  Leck mit %d Holz abdichten (du hast %d)" % [Battle.PATCH, game.bag.count("wood")]
 		match ShipDeck.spot(p.deck):
+			"gun":
+				var i := ShipDeck.gun_at(p.deck)
+				if not ship.data.get("guns", {}).has(i):
+					return "E  Kanone bauen: %s" % Catalog.cost_text(Catalog.GUN_COST, _have(Catalog.GUN_COST))
+				var rest := game.battle.ready_in(ship, i)
+				if rest > 0.0:
+					return "Wird geladen, noch %d s" % ceili(rest)
+				return "E  feuern, gezielt wird mit dem Blick (Kugeln: %d)" % _balls(ship)
+			"bench": return "E  %d Kanonenkugeln herstellen: %s" % [Catalog.BALLS, Catalog.cost_text(Catalog.BALL_COST, _have(Catalog.BALL_COST))]
+			"store": return "E  Vorratskiste öffnen"
 			"helm": return "E  ans Steuer" if game.helmsman() == 0 else "%s steuert" % game.roster[game.helmsman()].name
 			"anchor": return "E  Anker einholen" if ship.data.get("anchor", false) else "E  Anker werfen"
 			"nest": return ("F  Segel einholen" if ship.data.get("sails", true) else "F  Segel setzen") + ", E  hinunterklettern"

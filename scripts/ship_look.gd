@@ -37,6 +37,7 @@ bool open(vec3 p) {
 		float lean = (6.4 - p.y) * 0.16;
 		if (arch(p.z + 9.82 - lean, p.y, 0.33, 5.95, 7.12) || arch(p.z + 9.04 - lean, p.y, 0.33, 5.82, 6.93) || arch(p.z + 8.24 - lean, p.y, 0.33, 5.62, 6.76)) return true;
 	}
+	if (abs(p.x) > 2.3 && p.y > 2.2 && p.y < 2.95 && (abs(p.z + 2.25) < 0.36 || abs(p.z - 0.5) < 0.36 || abs(p.z - 5.8) < 0.36)) return true;   // Schussluken, siehe ShipDeck.GUNS
 	return false;
 }
 void fragment() {
@@ -89,6 +90,7 @@ shader_type spatial;
 render_mode cull_disabled, shadows_disabled;   // das Modell hat zwei Lagen Tuch, sie würden sich fleckig beschatten
 uniform sampler2D cloth : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cloth_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 dye : source_color = vec3(1.0);
 uniform float reef = 0.0;   // unteres Segel aufgeholt, damit man vom Steuer aus voraus sieht
 uniform float furl = 0.0;   // obere Segel aufgeholt, ohne Fahrt
 varying vec3 at;
@@ -120,7 +122,7 @@ void fragment() {
 	vec3 c = mix(vec3(0.76, 0.68, 0.52), vec3(0.55, 0.45, 0.3), smoothstep(0.42, 0.9, dirt) * 0.75);
 	c *= 0.62 + weave * 0.85;
 	c *= 1.0 - seam * 0.2 - stitch * 0.3;
-	ALBEDO = c;
+	ALBEDO = c * dye;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.1;
 	BACKLIGHT = vec3(0.3, 0.25, 0.17);

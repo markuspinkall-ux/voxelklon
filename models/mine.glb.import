@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dwknv61ivm4v"
-path="res://.godot/imported/blueprint.glb-791bfa12389caa27b7bac6809b607395.scn"
+uid="uid://c3604bwvwkhsc"
+path="res://.godot/imported/mine.glb-5d640380783aef69d7637e0c2f214950.scn"
 
 [deps]
 
-source_file="res://models/blueprint.glb"
-dest_files=["res://.godot/imported/blueprint.glb-791bfa12389caa27b7bac6809b607395.scn"]
+source_file="res://models/mine.glb"
+dest_files=["res://.godot/imported/mine.glb-5d640380783aef69d7637e0c2f214950.scn"]
 
 [params]
 

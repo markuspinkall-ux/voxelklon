@@ -22,7 +22,7 @@ const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat"
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
 const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
-	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "blueprint", "hold": [Vector3(0.42, 1.12, 0.5), Vector3(-14, -12, 0), 0.75]},
+	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
 	"grass": {"name": "Gras", "max": 64, "model": "grass", "zoom": 0.4},
@@ -46,6 +46,8 @@ const ITEMS := {
 	"spyglass": {"name": "Fernglas", "max": 1, "model": "spyglass", "hold": [Vector3(0.5, 1.0, 0.45), Vector3(12, 14, 0), 0.9]},
 	"pitcher": {"name": "Krug (leer)", "max": 1, "model": "pitcher"},
 	"pitcher_full": {"name": "Krug mit Wasser", "max": 1, "model": "pitcher", "food": [0.0, 60.0], "leaves": "pitcher"},
+	"powder": {"name": "Schwarzpulver", "max": 64, "model": "powder"},
+	"ball": {"name": "Kanonenkugel", "max": 32, "model": "ball"},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
 }
 
@@ -108,6 +110,8 @@ const STONES := ["h_stone", "h_stone_door", "h_stone_window"]   # im Baumenü ei
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
 const LOOT := [["gold", 8, 25], ["wood", 8, 16], ["rope", 3, 6]]
 const LOOT_EXTRA := [["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const POWDER := ["powder", 2, 5]   # liegt in jeder zweiten Truhe
+const POWDER_CHANCE := 0.5
 const EXTRA_CHANCE := 0.4
 const SPYGLASS_CHANCE := 0.04
 const CHESTS := 3
@@ -127,6 +131,11 @@ const BOAT_LIMIT := 90.0
 const SHIP_SPEED := 10.0
 const SHIP_Y := -ShipDeck.DRAUGHT
 const SHIP_LAND := -0.9     # auf der Helling am Strand
+
+## Kanonen unter Deck: Baukosten, und was die Werkbank für einen Schwung Kugeln braucht
+const GUN_COST := {"powder": 4, "flint": 2, "stone": 10}
+const BALL_COST := {"powder": 1, "flint": 1, "stone": 2, "rope": 1}
+const BALLS := 3
 
 const CRAB_HP := 40.0
 

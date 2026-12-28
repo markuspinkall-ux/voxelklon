@@ -39,7 +39,7 @@ jobs:
         run: |
           set -o pipefail
           timeout 300 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd | tee lauf.txt
-          for t in an_bord tiere; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
+          for t in an_bord tiere gefecht; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           ! grep "SCRIPT ERROR" lauf.txt
 
       - name: Tastatur und Maus prüfen
@@ -51,6 +51,8 @@ jobs:
         run: sh tests/netz.sh
       - name: Zu zweit auf See
         run: sh tests/schiff.sh
+      - name: Zu zweit im Gefecht
+        run: sh tests/gefecht.sh
       - name: Zwei Bündnisse
         run: sh tests/buendnis.sh
 

@@ -14,7 +14,6 @@ const LOOKS := [
 	[Color(0.24, 0.3, 0.17), Color(0.36, 0.35, 0.24)],
 	[Color(0.4, 0.42, 0.14), Color(0.52, 0.47, 0.2)],
 ]
-const SAND := Color(0.7, 0.61, 0.46)
 var heights := PackedFloat32Array()
 var look := 0
 var mid := Vector2.ZERO   # Mitte in der Welt, die Heimatinsel liegt im Ursprung
@@ -189,9 +188,9 @@ func _color(p: Vector3, tint: FastNoiseLite, steep: float) -> Color:
 	var t := tint.get_noise_2d(p.x, p.z) * 0.5 + 0.5
 	var col: Color = LOOKS[look][0].lerp(LOOKS[look][1], t)
 	col = col.lerp(Color(0.42, 0.39, 0.34), smoothstep(1.7, 2.6, steep))
-	col = col.lerp(SAND, 1.0 - smoothstep(1.35, 2.1, p.y + t * 0.5 - 0.25))
-	col = col.lerp(SAND * Color(0.68, 0.7, 0.72), 1.0 - smoothstep(-0.05, 0.22, p.y))   # nasser Sand
-	return (col * 1.35).srgb_to_linear()
+	var c := (col * 1.35).srgb_to_linear()
+	c.a = 1.0 - smoothstep(1.35, 2.1, p.y + t * 0.5 - 0.25)   # Anteil Sand, siehe GROUND
+	return c
 
 ## Netz und Dreiecke für den Zusammenstoss
 func _net() -> Array:
@@ -222,26 +221,57 @@ func _net() -> Array:
 	st.generate_tangents()
 	return [st.commit_to_arrays(), faces]
 
-static var ground_mat: StandardMaterial3D
+## Gras kommt aus den Farben der Ecken. Wo Sand liegt, steht im Alphawert, dort zeigt sich die Sandtextur
+## in zwei Drehungen übereinander, damit sich das Muster nicht sichtbar wiederholt.
+const GROUND := """
+shader_type spatial;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D sand : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+varying vec3 at;
+void vertex() {
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float rough = texture(noise, UV).r;
+	vec3 grass = COLOR.rgb * mix(0.33, 1.0, rough);
+	vec2 a = at.xz * 0.42;
+	vec2 b = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * at.xz * 0.27 + 0.37;
+	float m = smoothstep(0.35, 0.65, texture(noise, at.xz * 0.021).r);
+	vec3 s = mix(texture(sand, a).rgb, texture(sand, b).rgb, m);
+	float dune = texture(noise, at.xz * 0.05).r * 0.6 + texture(noise, at.xz * 0.23).r * 0.4;
+	s *= vec3(0.80, 0.72, 0.58) * mix(0.72, 1.12, dune);
+	float wet = 1.0 - smoothstep(-0.05, 0.24, at.y + (rough - 0.5) * 0.12);
+	s = mix(s, s * vec3(0.52, 0.5, 0.5), wet);
+	float edge = clamp(COLOR.a + (rough - 0.5) * 0.5 * (1.0 - abs(COLOR.a * 2.0 - 1.0)), 0.0, 1.0);
+	edge = smoothstep(0.25, 0.75, edge);
+	ALBEDO = mix(grass, s, edge);
+	vec3 n = mix(texture(sand_n, a).xyz, texture(sand_n, b).xyz, m);
+	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n, edge);
+	NORMAL_MAP_DEPTH = 0.9;
+	ROUGHNESS = mix(1.0, 0.45, wet * edge);
+	SPECULAR = mix(0.1, 0.4, wet * edge);
+}
+"""
+static var ground_mat: ShaderMaterial
 
 func _show(arrays: Array) -> MeshInstance3D:
 	if ground_mat == null:
-		ground_mat = StandardMaterial3D.new()
-		ground_mat.vertex_color_use_as_albedo = true
-		ground_mat.roughness = 1.0
 		var nt := NoiseTexture2D.new()
 		nt.seamless = true
 		nt.width = 512
 		nt.height = 512
+		nt.generate_mipmaps = true
 		var fn := FastNoiseLite.new()
 		fn.frequency = 0.03
 		fn.fractal_octaves = 5
 		nt.noise = fn
-		var ramp := Gradient.new()
-		ramp.set_color(0, Color(0.6, 0.6, 0.6))
-		ramp.set_color(1, Color(1.0, 1.0, 0.98))
-		nt.color_ramp = ramp
-		ground_mat.albedo_texture = nt
+		ground_mat = ShaderMaterial.new()
+		ground_mat.shader = Shader.new()
+		ground_mat.shader.code = GROUND
+		ground_mat.set_shader_parameter("noise", nt)
+		ground_mat.set_shader_parameter("sand", load("res://textures/sand.jpg"))
+		ground_mat.set_shader_parameter("sand_n", load("res://textures/sand_n.jpg"))
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mi := MeshInstance3D.new()

@@ -246,6 +246,9 @@ func _unhandled_input(e: InputEvent) -> void:
 						game.srv_sails.rpc_id(1)
 					elif climb < 0.0:
 						game.srv_helm.rpc_id(1, game.helmsman() != peer)
+			KEY_G:
+				if game.aboard(peer) and alive() and game.helmsman() == peer:
+					game.battle.srv_broadside.rpc_id(1, (global_basis * Vector3.FORWARD).dot(game.big.global_basis.x) > 0.0)
 			KEY_X:
 				if is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
 					game.srv_demolish.rpc_id(1, look.id)
@@ -383,6 +386,7 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 	s.net_turn = rudder
 	_stand()
 
+signal opened            # die Vorratskiste
 var steers := false
 var climb := -1.0         # in den Wanten: 0 unten, 1 im Ausguck, sonst -1
 var climb_side := 1.0
@@ -425,6 +429,8 @@ func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
 		walker.position = ShipDeck.AWAY + deck
 		walker.velocity = Vector3.ZERO
 	var sp := 5.6 if active and Input.is_physical_key_pressed(KEY_SHIFT) else 3.8
+	if deck.y < 2.5 and game.big.data.get("water", 0.0) > 0.3:   # durchs Wasser waten
+		sp *= 0.6
 	walker.velocity.x = move_toward(walker.velocity.x, wish.x * sp, 40.0 * dt)
 	walker.velocity.z = move_toward(walker.velocity.z, wish.z * sp, 40.0 * dt)
 	if not walker.is_on_floor():
@@ -445,9 +451,19 @@ func _use_deck() -> void:
 	if game.helmsman() == peer:
 		game.srv_helm.rpc_id(1, false)
 		return
+	if Battle.leak_at(game.big, deck) >= 0:
+		game.battle.srv_patch.rpc_id(1)
+		return
 	match ShipDeck.spot(deck):
 		"helm": game.srv_helm.rpc_id(1, true)
 		"anchor": game.srv_anchor.rpc_id(1)
+		"gun":   # gezielt wird mit dem Blick, so weit es die Luke zulässt
+			var i := ShipDeck.gun_at(deck)
+			var out := signf(ShipDeck.GUNS[i].x)
+			var way_ := game.big.global_basis.inverse() * -cam.global_basis.z
+			game.battle.srv_gun.rpc_id(1, i, -atan2(way_.z * out, way_.x * out), pitch + 0.04)
+		"bench": game.battle.srv_bench.rpc_id(1)
+		"store": opened.emit()
 		"climb", "nest":
 			climb_side = -1.0 if deck.x < 0.0 else 1.0
 			climb = 0.001 if deck.y < 12.0 else 0.97

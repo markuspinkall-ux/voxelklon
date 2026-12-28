@@ -311,6 +311,64 @@ func v_schiff_koje() -> void: await _deck(Vector3(0.1, 5.8, -4.6), Vector3(0, 5.
 func v_schiff_koje2() -> void: await _deck(Vector3(0.9, 6.0, -8.9), Vector3(-0.6, 5.3, -5.0))
 func v_schiff_unten() -> void: await _deck(Vector3(1.2, 3.2, -3.2), Vector3(-0.3, 2.4, 5.0))
 func v_schiff_unten2() -> void: await _deck(Vector3(-1.4, 3.2, 6.4), Vector3(0.3, 2.4, -2.0))
+func _armed() -> void:
+	var d: Dictionary = g.big.data.duplicate(true)
+	d["guns"] = {2: 0.0, 5: 0.0, 1: 0.0}
+	g._set_data(g.big.id, d)
+func v_kanone() -> void:
+	await _deck(Vector3(-0.9, 3.15, 1.7), Vector3(1.75, 2.1, -1.0))
+	_armed()
+func v_kanone2() -> void:
+	await _deck(Vector3(-1.3, 3.25, 3.0), Vector3(3.0, 2.2, 0.2))
+	_armed()
+func v_kanone_ecke() -> void:
+	await _deck(Vector3(0.9, 3.0, -1.4), Vector3(-0.1, 2.1, -3.4))
+	_armed()
+func v_luke_a() -> void:
+	await _deck(Vector3(8, 3.6, 6.5), Vector3(3, 2.6, 5.8))
+	_armed()
+func v_luke_b() -> void:
+	await _deck(Vector3(7, 3.4, 2.3), Vector3(3, 2.6, 0.5))
+	_armed()
+func v_feind() -> void:
+	var s: Thing = await _sea(0.3, 230.0, false)
+	_armed()
+	g.battle.calm = 1e9
+	var r := g.battle.attack(s)
+	r.net_pos = s.to_global(Vector3(42, 0, 6)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
+	r.net_yaw = s.rotation.y + 0.1
+	r.wait = 99.0
+	free_cam(s.to_global(Vector3(-9, 11, -14)), s.to_global(Vector3(22, 3.5, 5)))
+	await frames(60)
+	for i in [0, 2, 4]:
+		g.battle._fire(s, i, 0.0, 0.05)
+	g.battle._fire(r, 1, 0.0, 0.05)
+	RenderingServer.render_loop_enabled = true
+	await frames(5)
+	RenderingServer.render_loop_enabled = false
+func v_leck() -> void:
+	var s: Thing = await _deck(Vector3(-1.2, 3.2, 1.2), Vector3(2.4, 2.0, -1.2))
+	_armed()
+	var d: Dictionary = s.data.duplicate(true)
+	d.leaks = [Vector3(2.72, 2.05, -0.9), Vector3(2.72, 2.05, 1.7)]
+	d.water = 0.22
+	g._set_data(s.id, d)
+	RenderingServer.render_loop_enabled = true
+	await frames(30)
+func v_kiste() -> void:
+	var s: Thing = await _deck(Vector3(0.9, 3.0, -1.4), Vector3(-0.1, 2.1, -3.4))
+	_armed()
+	give({"fish_cooked": 6, "powder": 12, "ball": 9, "flint": 5, "stone": 30, "rope": 8})
+	own_cam()
+	g._leave_ship(1)
+	g._board(1, s)
+	p.deck = ShipDeck.STORE + Vector3(0, 0, 1.0)
+	await frames(30)
+	g.battle.srv_store("in", 2)
+	p._use_deck()
+func v_kanone_aussen() -> void:
+	await _deck(Vector3(8.5, 4.2, 9.5), Vector3(3, 2.6, 2.4))
+	_armed()
 func v_schiff_bug() -> void: await _deck(Vector3(-0.6, 7.0, 5.6), Vector3(1.5, 5.0, 8.4))
 func v_schiff_segel() -> void: await _deck(Vector3(6, 14, 7), Vector3(0, 12.0, -1))
 func v_ausguck() -> void:
@@ -627,3 +685,13 @@ func v_schlange() -> void:
 func put_away(at: Vector3) -> void:
 	p.position = at + Vector3(0, 0.5, 18)
 	p.net_pos = p.position
+
+func v_sand() -> void:
+	g.clock = Catalog.DAY * 0.22
+	var at := shore(0.7, 5.0)
+	free_cam(at + Vector3.UP * 1.7, shore(1.05, 3.0) + Vector3.UP * 0.6)
+
+func v_sand_nah() -> void:
+	g.clock = Catalog.DAY * 0.22
+	var at := shore(0.7, 6.0)
+	free_cam(at + Vector3.UP * 0.9, shore(0.76, 5.0))

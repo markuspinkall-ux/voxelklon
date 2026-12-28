@@ -25,6 +25,13 @@ const SIDE := [[9.6, 0.5], [8.9, 1.9], [7.7, 2.5], [6.6, 2.8], [5.5, 3.1], [-3.3
 ## Dasselbe unter Deck
 const BILGE := [[7.0, 1.95], [5.5, 2.45], [-1.0, 2.5], [-3.9, 2.05]]
 
+## Kanonenplätze unter Deck, drei auf jeder Seite, jeder an seiner Schussluke
+const GUNS := [Vector3(2.5, HOLD, -2.25), Vector3(-2.5, HOLD, -2.25), Vector3(2.5, HOLD, 0.5), Vector3(-2.5, HOLD, 0.5), Vector3(2.4, HOLD, 5.8), Vector3(-2.4, HOLD, 5.8)]
+const GUN_SIZE := 1.35
+const PORT := Vector2(2.2, 2.95)         # Unter- und Oberkante der Luken
+const STORE := Vector3(0.75, HOLD, -3.4) # Vorratskiste
+const BENCH := Vector3(-0.8, HOLD, -3.4) # hier entstehen die Kanonenkugeln
+
 ## Laderaum-Luke, Tür der Koje und Fenster. Der Shader schneidet sie aus dem Modell, siehe ShipLook
 const HATCH := Rect2(-0.62, 1.6, 1.24, 3.3)   # x, z
 const DOOR := 0.52                       # halbe Breite
@@ -75,6 +82,10 @@ static func solids() -> Array:
 	box.call(Vector3(-3, HOLD, -4.0), Vector3(3, 3.95, -3.85))
 	box.call(Vector3(-3, HOLD, 6.95), Vector3(3, 3.95, 7.1))
 	ramp.call(0.0, 1.1, Vector2(h.position.y, MAIN), Vector2(h.end.y - 0.1, HOLD))
+	for g in GUNS:
+		box.call(g + Vector3(-0.95, 0, -0.4), g + Vector3(0.95, 1.0, 0.4))
+	box.call(STORE + Vector3(-0.5, 0, -0.45), STORE + Vector3(0.5, 0.8, 0.35))
+	box.call(BENCH + Vector3(-0.65, 0, -0.45), BENCH + Vector3(0.65, 0.8, 0.35))
 	# Ausguck
 	box.call(Vector3(-1.3, 12.8, -2.0), Vector3(1.3, 13.0, 0.05))
 	for k in 8:
@@ -126,11 +137,47 @@ static func spot(p: Vector3) -> String:
 		return "anchor"
 	if p.y > 12.0:
 		return "nest"
+	if p.y < 3.0:
+		if p.distance_to(STORE) < 1.35 and p.x > 0.0:
+			return "store"
+		if p.distance_to(BENCH) < 1.35:
+			return "bench"
+		var g := gun_at(p)
+		return "gun" if g >= 0 else ""
 	if Vector3(absf(p.x), p.y, p.z).distance_to(FOOT) < 1.1:
 		return "climb"
 	if absf(p.y - MAIN) < 0.5 and absf(p.x) > 2.1 and p.z > -0.6 and p.z < 5.5:
 		return "rail"
 	return ""
+
+## Kanonenplatz in Reichweite, sonst -1
+static func gun_at(p: Vector3) -> int:
+	var best := -1
+	var near := 1.75
+	for i in GUNS.size():
+		var d: float = p.distance_to(GUNS[i])
+		if d < near:
+			near = d
+			best = i
+	return best
+
+const BILGE_WATER := """
+shader_type spatial;
+render_mode cull_disabled, shadows_disabled;
+varying vec3 at;
+void vertex() {
+	at = VERTEX;
+	VERTEX.y += sin(VERTEX.x * 2.3 + TIME * 1.9) * 0.018 + sin(VERTEX.z * 1.7 - TIME * 1.4) * 0.022;
+}
+void fragment() {
+	vec2 g = vec2(cos(at.x * 2.3 + TIME * 1.9) + cos(at.z * 7.0 + TIME * 2.6) * 0.5, cos(at.z * 1.7 - TIME * 1.4) + cos(at.x * 6.0 - TIME * 2.2) * 0.5) * 0.05;
+	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(g.x, 0.0, g.y, 0.0)).xyz);
+	ALBEDO = vec3(0.05, 0.2, 0.24);
+	ROUGHNESS = 0.08;
+	SPECULAR = 0.6;
+	ALPHA = 0.72;
+}
+"""
 
 # --- Aussehen ---------------------------------------------------------------------
 
@@ -176,6 +223,24 @@ static func furnish(model: Node3D, wood: Material) -> Node3D:
 		for s in [-1.0, 1.0]:
 			_box(st, Vector3(s * 3.12, 3.2, z), Vector3(0.14, 1.5, 0.16))
 			_box(st, Vector3(s * 2.78, 2.0, z), Vector3(0.14, 1.25, 0.16), Basis(Vector3.BACK, -s * 0.62))
+	for g in GUNS:   # Rahmen der Schussluken, außen hängt die Klappe hochgezogen
+		var s := signf(g.x)
+		var out: float = 3.68 if g.z < 5.0 else 3.56
+		var wide := out - 2.95
+		for e in [[Vector3(0, PORT.x - 0.03, 0), Vector3(wide, 0.08, 0.84)], [Vector3(0, PORT.y + 0.03, 0), Vector3(wide, 0.08, 0.84)],
+				[Vector3(0, (PORT.x + PORT.y) / 2.0, 0.39), Vector3(wide, 0.8, 0.08)], [Vector3(0, (PORT.x + PORT.y) / 2.0, -0.39), Vector3(wide, 0.8, 0.08)]]:
+			_box(st, e[0] + Vector3(s * (out - wide / 2.0), 0, g.z), e[1])
+		_box(st, Vector3(s * (out + 0.3), PORT.y + 0.22, g.z), Vector3(0.74, 0.06, 0.78), Basis(Vector3.BACK, s * 0.55))
+	# Werkbank für Kanonenkugeln: Tisch, Kiste und Mulden
+	_box(st, BENCH + Vector3(0, 0.72, 0), Vector3(1.3, 0.08, 0.7))
+	for x in [-0.56, 0.56]:
+		for z in [-0.26, 0.26]:
+			_box(st, BENCH + Vector3(x, 0.35, z), Vector3(0.1, 0.7, 0.1))
+	_box(st, BENCH + Vector3(0, 0.2, 0), Vector3(1.15, 0.06, 0.55))
+	for z in [-0.3, 0.3]:
+		_box(st, BENCH + Vector3(0.32, 0.8, z), Vector3(0.6, 0.1, 0.05))
+	for x in [0.02, 0.62]:
+		_box(st, BENCH + Vector3(x, 0.8, 0), Vector3(0.05, 0.1, 0.6))
 	# Treppe in den Laderaum
 	var from := Vector2(HATCH.position.y, MAIN)
 	var to := Vector2(HATCH.end.y - 0.1, HOLD)
@@ -235,9 +300,63 @@ static func furnish(model: Node3D, wood: Material) -> Node3D:
 	white.albedo_color = Color(0.85, 0.8, 0.7)
 	_mesh(root, pillow, white)
 	var plan := Catalog.item_model("blueprint")
-	plan.rotation_degrees = Vector3(-90, 90, 0)
-	plan.position = desk + Vector3(0, 0.81, 0.1)
+	plan.rotation_degrees = Vector3(0, 70, 0)
+	plan.position = desk + Vector3(0, 0.85, 0.1)
 	root.add_child(plan)
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.09, 0.09, 0.1)
+	iron.metallic = 0.6
+	iron.roughness = 0.5
+	var ball := SphereMesh.new()
+	ball.radius = 0.085
+	ball.height = 0.17
+	ball.radial_segments = 16
+	ball.rings = 8
+	ball.material = iron
+	for at in [Vector3(0.14, 0.85, -0.17), Vector3(0.32, 0.85, -0.17), Vector3(0.5, 0.85, -0.17), Vector3(0.14, 0.85, 0.02), Vector3(0.32, 0.85, 0.02), Vector3(0.5, 0.85, 0.02), Vector3(0.23, 0.99, -0.08), Vector3(0.41, 0.99, -0.08)]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = ball
+		mi.position = BENCH + at
+		root.add_child(mi)
+	for e in [["flint", Vector3(-0.42, 0.78, 0.1), 0.8], ["stone", Vector3(-0.2, 0.78, -0.12), 0.8], ["rope", Vector3(-0.3, 0.25, 0.0), 1.0]]:
+		var m := Catalog.item_model(e[0])
+		m.scale *= e[2]
+		m.position = BENCH + e[1]
+		root.add_child(m)
+	var keg := Catalog.scene(Catalog.THINGS.barrel.model)   # Pulverfass
+	keg.scale = Vector3.ONE * 0.55
+	keg.position = BENCH + Vector3(-0.95, 0, -0.1)
+	root.add_child(keg)
+	var chest := Catalog.scene("chest")
+	chest.position = STORE
+	root.add_child(chest)
+	for i in GUNS.size():
+		var gun := Node3D.new()
+		gun.name = "Gun%d" % i
+		gun.position = GUNS[i]
+		gun.rotation.y = -signf(GUNS[i].x) * PI / 2
+		var m := Catalog.scene("cannon")
+		m.scale = Vector3.ONE * GUN_SIZE
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			var metal: BaseMaterial3D = mi.mesh.surface_get_material(0)
+			metal.metallic = 0.35   # sonst spiegelt der blaue Himmel im Laderaum
+			metal.metallic_specular = 0.3
+		gun.add_child(m)
+		root.add_child(gun)
+	# Wasser im Laderaum, siehe Thing._leaks
+	var bilge := MeshInstance3D.new()
+	bilge.name = "Bilge"
+	var pool := PlaneMesh.new()
+	pool.size = Vector2(5.6, 10.9)
+	pool.subdivide_width = 12
+	pool.subdivide_depth = 24
+	bilge.mesh = pool
+	var wet := ShaderMaterial.new()
+	wet.shader = Shader.new()
+	wet.shader.code = BILGE_WATER
+	pool.material = wet
+	bilge.visible = false
+	root.add_child(bilge)
 	# Glas: vier Bogenfenster am Heck, drei auf jeder Seite
 	for x in ShipLook.STERN:
 		_pane(root, Vector3(x, 6.78, -10.24), Vector2(1.1, 1.22), PI, -0.17)
@@ -245,7 +364,7 @@ static func furnish(model: Node3D, wood: Material) -> Node3D:
 		for s in [-1.0, 1.0]:
 			_pane(root, Vector3(s * 3.12, z[1], z[0]), Vector2(0.72, 1.3), s * PI / 2, 0.0)
 	# Laternen unter Deck
-	for at in [Vector3(1.6, 3.5, 0.4), Vector3(0, 5.75, -6.6)]:
+	for at in [Vector3(1.3, 3.5, -0.9), Vector3(0.9, 3.5, 5.3), Vector3(0, 5.75, -6.6)]:
 		var l := OmniLight3D.new()
 		l.position = at
 		l.light_color = Color(1, 0.72, 0.42)

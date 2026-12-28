@@ -33,6 +33,7 @@ var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
 var light: OmniLight3D
 var ghost_mat: StandardMaterial3D
+static var faint_mat: ShaderMaterial
 
 func setup(d: Array, visual: bool) -> void:
 	id = d[0]
@@ -147,7 +148,8 @@ func _visual() -> void:
 		cloth = ShipLook.apply(model)
 		inside = ShipDeck.furnish(model, ShipLook.plain())
 		hook = Catalog.scene(Catalog.THINGS.anchor.model)
-		hook.position = Vector3(3.0, 3.1, 7.4)
+		hook.position = Vector3(3.42, 3.1, 7.4)
+		hook.rotation.y = PI / 2
 		model.add_child(hook)
 		line = MeshInstance3D.new()
 		var c := CylinderMesh.new()
@@ -240,12 +242,13 @@ func set_data(v) -> void:
 				net_turn = 0.0
 			if model:
 				_show_ship()
+				_leaks()
 		"desk":
 			if model and v == true and not model.has_node("Plan"):
 				var plan := Catalog.item_model("blueprint")
 				plan.name = "Plan"
-				plan.rotation_degrees = Vector3(-90, 90, 0)
-				plan.position = Vector3(0, 0.79, 0)
+				plan.rotation_degrees = Vector3(0, 74, 0)
+				plan.position = Vector3(0, 0.84, 0)
 				model.add_child(plan)
 
 static func _food(raw: String, rest: float) -> Node3D:
@@ -253,14 +256,41 @@ static func _food(raw: String, rest: float) -> Node3D:
 	m.scale *= 0.6 if raw == "crab_raw" else 0.8
 	return m
 
+## Noch nicht gebaut: Der erste Durchgang merkt sich nur die Tiefe. So zeigt der zweite allein die vordersten
+## Flächen, und man erkennt die Form.
+const FAINT := """
+shader_type spatial;
+render_mode depth_draw_always, shadows_disabled;
+void fragment() {
+	float rim = pow(1.0 - max(dot(normalize(NORMAL), normalize(VIEW)), 0.0), 1.6);
+	ALBEDO = vec3(0.55, 0.8, 0.95);
+	EMISSION = vec3(0.2, 0.45, 0.6) * (0.15 + rim);
+	ROUGHNESS = 0.7;
+	ALPHA = PASS == 1 ? 0.16 + 0.55 * rim : 0.0;
+}
+"""
+
 func _show_ship() -> void:
 	if ghost_mat == null:
 		ghost_mat = StandardMaterial3D.new()
 		ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ghost_mat.albedo_color = Color(0.6, 0.9, 1.0, 0.42)
 		ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if faint_mat == null:
+		faint_mat = ShaderMaterial.new()
+		faint_mat.shader = Shader.new()
+		faint_mat.shader.code = FAINT.replace("PASS", "0")
+		faint_mat.render_priority = -1
+		faint_mat.next_pass = ShaderMaterial.new()
+		faint_mat.next_pass.shader = Shader.new()
+		faint_mat.next_pass.shader.code = FAINT.replace("PASS", "1")
 	var stage: int = data.stage if data is Dictionary else 0
 	inside.visible = stage >= 3
+	for i in ShipDeck.GUNS.size():   # ungebaute Kanonen sieht man durchscheinend
+		var built: bool = data.get("guns", {}).has(i)
+		for mi in inside.get_node("Gun%d" % i).find_children("*", "MeshInstance3D", true, false):
+			mi.material_override = null if built else faint_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if built else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hook.visible = stage >= Catalog.SHIP.size()
 	line.visible = hook.visible
 	for i in Catalog.SHIP.size():
@@ -268,6 +298,67 @@ func _show_ship() -> void:
 		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
 		n.material_override = ghost_mat if i >= stage else null
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if i >= stage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+var holes := {}      # Schiff: Ort des Lecks → Wasserstrahl und Loch
+
+## Lecks: ein gesplittertes Loch, aus dem Wasser schießt
+func _leaks() -> void:
+	var list: Array = data.get("leaks", [])
+	for at in holes.keys():
+		if not at in list:
+			holes[at].queue_free()
+			holes.erase(at)
+	for at in list:
+		if holes.has(at):
+			continue
+		var n := Node3D.new()
+		n.position = at
+		n.rotation = Vector3(0, -signf(at.x) * PI / 2, 0)   # -z zeigt nach draußen
+		n.rotate_object_local(Vector3.RIGHT, 0.62)
+		var dark := StandardMaterial3D.new()
+		dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dark.albedo_color = Color(0.02, 0.05, 0.06)
+		var st := ShipDeck._tool()
+		for k in 9:   # Splitter rund um das Loch
+			var a := k * TAU / 9.0 + fmod(at.z * 3.7 + k * 1.3, 0.4)
+			ShipDeck._box(st, Vector3(cos(a) * 0.23, sin(a) * 0.19, 0.03), Vector3(0.05, 0.17, 0.03), Basis(Vector3.BACK, a - PI / 2 + sin(k * 5.0) * 0.4) * Basis(Vector3.RIGHT, 0.5))
+		ShipDeck._mesh(n, st, ShipLook.plain())
+		var disc := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 0.2
+		c.bottom_radius = 0.2
+		c.height = 0.02
+		c.radial_segments = 9
+		c.material = dark
+		disc.mesh = c
+		disc.rotation.x = PI / 2
+		disc.scale.z = 0.8
+		n.add_child(disc)
+		var p := CPUParticles3D.new()
+		var drop := SphereMesh.new()
+		drop.radius = 0.035
+		drop.height = 0.12
+		drop.radial_segments = 6
+		drop.rings = 3
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.72, 0.88, 0.94, 0.75)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.roughness = 0.1
+		drop.material = m
+		p.mesh = drop
+		p.amount = 90
+		p.lifetime = 0.55
+		p.direction = Vector3(0, 0.25, 1)
+		p.spread = 9.0
+		p.gravity = Vector3(0, -9.0, 0)
+		p.initial_velocity_min = 2.0
+		p.initial_velocity_max = 3.0
+		p.particle_flag_align_y = true
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.09
+		n.add_child(p)
+		inside.add_child(n)
+		holes[at] = n
 
 func punch() -> void:
 	shake = 0.22
@@ -331,14 +422,18 @@ func _sail(dt: float) -> void:
 	furl = move_toward(furl, rolled, dt * 0.5)
 	sunk = move_toward(sunk, 1.0 if data.get("anchor", false) else 0.0, dt * 0.5)
 	hook.position.y = 3.1 - sunk * 8.0
-	line.position = Vector3(3.0, (4.4 + hook.position.y + 0.6) / 2.0, 7.4)
+	line.position = Vector3(3.42, (4.4 + hook.position.y + 0.6) / 2.0, 7.4)
 	line.scale.y = 4.4 - hook.position.y - 0.6
 	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
 	var afloat := clampf((Catalog.SHIP_LAND - position.y) / 0.5, 0.0, 1.0)
 	roll += dt
 	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 - net_speed * 0.0016) * afloat, minf(1, dt * 3))
 	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
-	model.position.y = sin(roll * 1.1) * 0.03 * afloat
+	model.position.y = (sin(roll * 1.1) * 0.03 - data.get("water", 0.0) * 0.35) * afloat   # voll liegt es tiefer
+	var water: float = data.get("water", 0.0)
+	var pool: MeshInstance3D = inside.get_node("Bilge")
+	pool.visible = water > 0.005
+	pool.position = Vector3(0, ShipDeck.HOLD + 0.02 + water * 1.1, 1.55)
 	if spray.is_empty():
 		for e in [[Vector3(1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(-1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(0, 0.0, -8.6), 110, 5.0, 0.25]]:
 			spray.append(_foam(e))

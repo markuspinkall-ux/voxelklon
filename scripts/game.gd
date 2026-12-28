@@ -24,6 +24,7 @@ var world := 0            # Zahl, aus der die Karte entsteht
 var sea: Sea
 var env: DayNight
 var fx: Fx
+var battle: Battle
 ## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
 ## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
@@ -82,6 +83,10 @@ func _ready() -> void:
 	fx = Fx.new()
 	fx.visual = visual
 	add_child(fx)
+	battle = Battle.new()
+	battle.name = "Battle"   # derselbe Name auf jedem Rechner, sonst finden sich die Aufrufe nicht
+	battle.game = self
+	add_child(battle)
 	if visual:
 		env = DayNight.new()
 		add_child(env)
@@ -307,6 +312,7 @@ func _clear() -> void:
 	dead_crabs.clear()
 	slain.clear()
 	waiting.clear()
+	battle.clear()
 
 func _new_island() -> void:
 	_clear()
@@ -607,7 +613,12 @@ func _gift() -> void:
 			for t in things.values():
 				if t.def.kind in ["node", "deco"] and ShipDeck.gap(s.pos, s.yaw, t.position) < 1.0:
 					cl_gone(t.id, false)
-			_spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, c)
+			var data := {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}
+			if Net.args.has("feind"):   # zum Ausprobieren: bewaffnet, und der Feind kommt sofort
+				data.guns = {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}
+				data.store = [["ball", 20], ["wood", 40], ["fish_cooked", 5]]
+				battle.calm = 3.0
+			_spawn("ship", s.pos, s.yaw, 0, 1.0, data, c)
 			return
 
 # --- Dinge: anlegen, entfernen, ändern --------------------------------------------
@@ -1150,6 +1161,9 @@ func _process(dt: float) -> void:
 		for s in ships.values():
 			if hulls.size() < 4 and s.data.stage >= 2 and (eye == null or eye.global_position.distance_to(s.position) < 200.0):
 				hulls.append(Vector4(s.position.x, s.position.z, s.rotation.y, 1.0))
+		for r in battle.raiders.values():
+			if hulls.size() < 4 and r.sinking <= 0.0:
+				hulls.append(Vector4(r.position.x, r.position.z, r.rotation.y, 1.0))
 		hulls.resize(4)
 		sea.mat_.set_shader_parameter("ships", hulls)
 	var p: Player = players.get(me)
@@ -1450,9 +1464,9 @@ func srv_sails() -> void:
 	for o in s.data.aboard:
 		_tell(o, "%s hat die Segel %s." % [roster[id].name, "gesetzt" if up else "eingeholt"], Color(0.7, 0.9, 1))
 
-## Wie schnell das Schiff höchstens fährt: mit Anker gar nicht, ohne Segel treibt es nur
+## Wie schnell das Schiff höchstens fährt: mit Anker gar nicht, ohne Segel treibt es nur, voll Wasser schleicht es
 func ship_limit(s: Thing) -> float:
-	return 0.0 if s.data.get("anchor", false) else (Catalog.SHIP_SPEED if s.data.get("sails", true) else 1.5)
+	return 0.0 if s.data.get("anchor", false) else (Catalog.SHIP_SPEED if s.data.get("sails", true) else 1.5) * (1.0 - 0.85 * s.data.get("water", 0.0))
 
 var drift_t := 0.0
 
@@ -1497,6 +1511,10 @@ func ship_room(p: Vector3, yaw: float, me_: Thing = null) -> float:
 		if s != me_:
 			for z in [-9.0, -3.0, 3.0, 9.0]:
 				room = minf(room, ShipDeck.gap(s.position, s.rotation.y, p + Vector3(0, 0, z).rotated(Vector3.UP, yaw)) - 3.6)
+	for r in battle.raiders.values():
+		if r.sinking <= 0.0:
+			for z in [-9.0, 0.0, 9.0]:
+				room = minf(room, ShipDeck.gap(r.net_pos, r.net_yaw, p + Vector3(0, 0, z).rotated(Vector3.UP, yaw)) - 3.4)
 	return room
 
 ## Wer steuert, meldet den Weg des Schiffs. Der Server prüft Platz und Tempo und gibt ihn weiter.
@@ -2060,6 +2078,8 @@ func srv_use(tid: int, sel: int) -> void:
 				var loot := Catalog.LOOT.duplicate()
 				if rng.randf() < Catalog.EXTRA_CHANCE:
 					loot.append(Catalog.LOOT_EXTRA[rng.randi() % Catalog.LOOT_EXTRA.size()])
+				if rng.randf() < Catalog.POWDER_CHANCE:
+					loot.append(Catalog.POWDER)
 				if rng.randf() < Catalog.SPYGLASS_CHANCE and s.inv.count("spyglass") == 0:
 					loot.append(["spyglass", 1, 1])
 				var found := []

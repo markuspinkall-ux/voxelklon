@@ -2,7 +2,7 @@ extends Node
 ## Die meisten Klänge werden beim Start berechnet. Holz, Bambus, Gras, Feuer und Möwen kommen aus sounds/.
 
 const RATE := 22050
-const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "gull": 3}   # Aufnahmen je Klang
+const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "eat": 2, "drink": 2, "parrot": 4, "gull": 3, "cannon": 2, "hull": 2, "plunge": 1}   # Aufnahmen je Klang
 var streams := {}
 
 func _ready() -> void:
@@ -22,8 +22,6 @@ func _ready() -> void:
 	streams["deny"] = make(0.18, func(t): return signf(sin(t * TAU * 130)) * exp(-t * 12) * 0.2)
 	streams["empty"] = make(0.05, func(t): return noise() * exp(-t * 120) * 0.4)
 	streams["hurt"] = make(0.3, func(t): return sin(t * 700 * exp(-t * 4)) * exp(-t * 11) * 0.7 + noise() * exp(-t * 30) * 0.4)
-	streams["eat"] = make(0.8, func(t): return noise() * exp(-fmod(t, 0.2) * 32) * 0.4)
-	streams["drink"] = make(0.8, func(t): return sin(t * TAU * (260.0 + 160.0 * fmod(t, 0.2) * 5.0)) * exp(-fmod(t, 0.2) * 16) * 0.4)
 	streams["sizzle"] = make(1.6, func(t): return noise() * (0.6 + 0.4 * sin(t * 71)) * minf(1.0, (1.6 - t) * 1.5) * 0.22)
 	streams["done"] = make(0.5, func(t): return sin(t * TAU * (780.0 if t < 0.14 else 1040.0)) * exp(-fmod(t, 0.14 if t < 0.14 else 2.0) * 9) * 0.35)
 	streams["splash"] = make(0.6, func(t): return noise() * exp(-t * 7) * minf(1.0, t * 30) * 0.35)
@@ -143,8 +141,8 @@ func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
 	p.bus = "Ton"
 	p.stream = _one_of(n)
-	p.unit_size = 14.0
-	p.max_distance = 130.0
+	p.unit_size = 45.0 if n == "cannon" else 14.0
+	p.max_distance = 700.0 if n == "cannon" else (220.0 if n in ["hull", "plunge"] else 130.0)
 	p.volume_db = db
 	p.pitch_scale = randf_range(0.92, 1.08)
 	p.finished.connect(p.queue_free)

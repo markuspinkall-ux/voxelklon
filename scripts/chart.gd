@@ -116,6 +116,9 @@ func _others(p: Player) -> Array:
 				out.append([Vector2(s.position.x, s.position.z), FOE])
 		elif s != game.ship_of(p.peer):
 			out.append([Vector2(s.position.x, s.position.z), Color(1, 0.55, 0.3)])
+	for r in game.battle.raiders.values():
+		if r.sinking <= 0.0 and r.position.distance_to(p.position) < 450.0:
+			out.append([Vector2(r.position.x, r.position.z), Color(1, 0.15, 0.1)])
 	for o in game.players.values():
 		if o != p and game.crew_of(o.peer) == game.crew_of(p.peer) and not (game.aboard(o.peer) and game.aboard(p.peer)):
 			out.append([Vector2(o.position.x, o.position.z), Color(0.5, 0.9, 1.0)])

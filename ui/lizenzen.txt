@@ -24,6 +24,12 @@ sketchfab.com/3d-models/corals-6c3435542cc84a8bb3af366e3ba25b69
 sketchfab.com/3d-models/coral-3f051742aa3b466fa3b8df9bb990d170
 „Crab_Walking“ von majidakbarimoganjogi
 sketchfab.com/3d-models/crab-walking-3f28a26d4565451a8c7f7e19ea403efa
+„Fantasy Scroll“ von A.Kinchella
+sketchfab.com/3d-models/fantasy-scroll-5b37c2eeb6074ee48ee722f23c4c14e3
+„Pirate Cannon“ von Maxwell McCurry
+sketchfab.com/3d-models/pirate-cannon-3c84e18c6b24408fa55156a72bf68b57
+„Cave“ von jameslucino117
+sketchfab.com/3d-models/cave-52389faf349f42969ea915e2968de4a3
 „Fishing boat“ von Pabooklas
 sketchfab.com/3d-models/fishing-boat-f4b38ccf5ffb46018aa7931c0e106654
 „Fish“ von Yimit
@@ -83,6 +89,7 @@ Lizenztext: creativecommons.org/licenses/by/4.0
 
 Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown Planks“ (Dimitrios Savva, Rico Cilliers),
 „Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
+Sand (CC0), ebenfalls Poly Haven: „Sand 02“, für das Spiel umgefärbt.
 Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
 
 Modelle von Sketchfab, CC BY-NC 4.0, nur für nicht kommerzielle Nutzung (creativecommons.org/licenses/by-nc/4.0):
@@ -95,10 +102,16 @@ Möwen (CC BY-SA 3.0, creativecommons.org/licenses/by-sa/3.0): Aufnahme von Jona
 bearbeitet als „Gull Sounds“, opengameart.org/content/gull-sounds, hier gekürzt und in der Lautstärke angepasst.
 Ächzen (CC BY-SA 4.0, creativecommons.org/licenses/by-sa/4.0): „Effort Sounds Male Audio Pack“ von VoiceBosch (SoundBiter),
 opengameart.org/content/effort-sounds-male-audio-pack, hier sechs Aufnahmen, gekürzt, gefiltert und leiser.
+Trinken (CC BY 4.0): „Slurping, Sipping and Gulp 1“ von redafs, freesound.org/s/348648, hier geschnitten und wiederholt.
+Essen (CC0): „7 Eating Crunches“ von StarNinjas, opengameart.org/content/7-eating-crunches.
+Papageien (CC0): „Macaw Parrot screaming in a park“ von felix.blume, freesound.org/s/504988.
+Kanone (CC0): „Cannon Shot“ von qubodup, freesound.org/s/187767. Treffer im Holz (CC0): „Wood Crash“ von benjaminpotter,
+freesound.org/s/343164, „Destroying Wood Frame“ von decadylan, freesound.org/s/825800. Kugel im Wasser (CC0):
+„rock splash“ von 13GPanska_Kubinova_Karolina, freesound.org/s/378262.
 Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 
-Speer, Blaupause, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
+Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Übrige Geräusche: im Spiel berechnet.
 

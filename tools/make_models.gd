@@ -143,7 +143,7 @@ func vary(c: Color, a := 0.08) -> Color:
 
 func _init() -> void:
 	var only := OS.get_cmdline_user_args()
-	for f in ["log", "spear", "stone", "flint", "leaf", "blueprint", "bamboo_pole", "spring"]:
+	for f in ["log", "spear", "stone", "flint", "leaf", "bamboo_pole", "spring", "powder", "ball"]:
 		if not only.is_empty() and not f in only:
 			continue
 		rng.seed = hash(f)
@@ -196,6 +196,17 @@ func m_flint(b: Builder) -> void:
 	b.ball(Vector3(0, 0.05, 0), Vector3(0.11, 0.045, 0.06), Color(0.17, 0.17, 0.2), "metal", 0.25, 7, 4)
 	b.ball(Vector3(0.05, 0.05, 0.01), Vector3(0.05, 0.035, 0.05), Color(0.62, 0.58, 0.5), "matt", 0.2, 6, 3)
 
+func m_powder(b: Builder) -> void:   # Beutel aus Leinen, oben zugebunden, etwas Pulver davor
+	var bag := Color(0.42, 0.31, 0.18)
+	b.ball(Vector3(0, 0.12, 0), Vector3(0.15, 0.125, 0.14), bag, "matt", 0.02, 12, 8)
+	b.cyl(Vector3(0, 0.25, 0), 0.055, 0.045, 0.05, bag, "matt", Vector3.ZERO, 10)
+	b.cyl(Vector3(0, 0.3, 0), 0.05, 0.09, 0.06, bag * 1.15, "matt", Vector3.ZERO, 10, 0.012)
+	b.cyl(Vector3(0, 0.26, 0), 0.062, 0.062, 0.025, Color(0.62, 0.5, 0.3), "matt", Vector3.ZERO, 10)
+	b.ball(Vector3(0.12, 0.012, 0.13), Vector3(0.09, 0.03, 0.07), Color(0.05, 0.05, 0.055), "matt", 0.008, 10, 5)
+
+func m_ball(b: Builder) -> void:
+	b.ball(Vector3(0, 0.11, 0), Vector3(0.11, 0.11, 0.11), Color(0.1, 0.1, 0.11), "matt", 0.0, 18, 12)
+
 func m_leaf(b: Builder) -> void:
 	var g := Color(0.3, 0.5, 0.16)
 	b.cyl(Vector3(0, 0.03, 0.28), 0.014, 0.01, 0.4, Color(0.55, 0.5, 0.22), "matt", Vector3(90, 0, 0), 6)
@@ -203,21 +214,6 @@ func m_leaf(b: Builder) -> void:
 		var a := lerpf(-78, 78, i / 10.0)
 		var d := Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(a))
 		b.box(Vector3(0, 0.03, 0.08) + d * 0.22 + Vector3.UP * (0.04 - absf(a) * 0.0005), Vector3(0.035, 0.006, 0.44), vary(g, 0.2), "matt", Vector3(6, a, 0))
-
-func m_blueprint(b: Builder) -> void:   # Pergament im Hochformat, Blick auf +Z
-	var paper := Color(0.86, 0.76, 0.55)
-	for i in 6:
-		b.box(Vector3(0, 0.035 + i * 0.07, -absf(i - 2.5) * 0.004), Vector3(0.52, 0.074, 0.004), vary(paper, 0.03), "matt", Vector3((i - 2.5) * 2.2, 0, 0))
-	for s in [0.0, 0.42]:
-		b.cyl(Vector3(0, s, -0.005), 0.017, 0.017, 0.56, paper.darkened(0.12), "matt", Vector3(0, 0, 90), 10)
-	var ink := Color(0.16, 0.2, 0.36)
-	var line := func(x0: float, y0: float, x1: float, y1: float) -> void:
-		var d := Vector2(x1 - x0, y1 - y0)
-		b.box(Vector3((x0 + x1) / 2, (y0 + y1) / 2, 0.006), Vector3(d.length(), 0.005, 0.004), ink, "matt", Vector3(0, 0, rad_to_deg(d.angle())))
-	for l in [[-0.17, 0.13, -0.13, 0.07], [-0.13, 0.07, 0.11, 0.07], [0.11, 0.07, 0.17, 0.14], [-0.17, 0.13, 0.17, 0.14], [0.17, 0.14, 0.23, 0.17],   # Rumpf
-			[-0.01, 0.135, -0.01, 0.38], [-0.1, 0.34, 0.08, 0.34], [-0.13, 0.18, 0.11, 0.18], [-0.1, 0.34, -0.13, 0.18], [0.08, 0.34, 0.11, 0.18],
-			[-0.21, 0.045, 0.21, 0.045], [-0.21, 0.035, -0.21, 0.055], [0.21, 0.035, 0.21, 0.055]]:
-		line.call(l[0], l[1], l[2], l[3])
 
 func m_bamboo_pole(b: Builder) -> void:
 	cane(b, 0.035, 0.0, 1.2)
