@@ -200,7 +200,7 @@ static func model() -> Node3D:
 	return root
 
 static func rock(tint: Color) -> Node3D:
-	var r := Catalog.scene("ore")
+	var r := Catalog.scene("powder_rock")
 	for mi in r.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var m: StandardMaterial3D = mi.mesh.surface_get_material(i).duplicate()

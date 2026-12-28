@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c82jwtl0hv3xl"
-path="res://.godot/imported/ore.glb-03f10c3f60c32c26036a106e75cb9567.scn"
+uid="uid://d3j7lcco2wu38"
+path="res://.godot/imported/saber.glb-d7e993dcacc882a464af916007b4a5c9.scn"
 
 [deps]
 
-source_file="res://models/ore.glb"
-dest_files=["res://.godot/imported/ore.glb-03f10c3f60c32c26036a106e75cb9567.scn"]
+source_file="res://models/saber.glb"
+dest_files=["res://.godot/imported/saber.glb-d7e993dcacc882a464af916007b4a5c9.scn"]
 
 [params]
 

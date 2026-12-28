@@ -1009,3 +1009,58 @@ func v_karte_schiff() -> void:
 	stand(g.terrain.coast_at(1.0, -9.0), g.terrain.coast_at(1.0, 20.0))
 	await frames(10)
 	get_node("/root/Main").hud.map.visible = true
+
+func v_saebel() -> void:
+	_dry_spot()
+	hold("saber")
+
+func v_hieb() -> void:
+	_dry_spot()
+	hold("saber")
+	await frames(20)
+	p.swing = 0.5
+	await frames(1)
+	p.set_process(false)
+
+func v_patrone() -> void:
+	_dry_spot()
+	hold("cartridge")
+
+func v_laden() -> void:
+	_dry_spot()
+	g.stats[1].loaded = false
+	give({"cartridge": 3})
+	hold("pistol")
+	await frames(10)
+	p.reload()
+	p.loading = 2.2
+
+func v_rum() -> void:
+	_dry_spot()
+	hold("rum")
+
+## Nach einem Schluck Rum
+func v_verschwommen() -> void:
+	_dry_spot()
+	hold("rum")
+	await frames(20)
+	p.drunk = 4.0
+	await frames(3)
+
+## Alles Neue nebeneinander im Sand
+func v_neues() -> void:
+	_dry_spot()
+	var at: Vector3 = g.terrain.coast_at(0.5, -5.0)
+	clear(at, 5.0)
+	var i := 0
+	for item in ["saber", "bullet", "paper", "cartridge", "rum"]:
+		var q := at + Vector3((i - 2) * 0.42, 0, 0)
+		g._spawn("p_" + item, g.terrain.at(q.x, q.z), 0.4)
+		i += 1
+	free_cam(at + Vector3(0, 0.75, 0.95), at + Vector3(0, 0.05, 0))
+
+## Der Pulverfelsen im Stollen
+func v_pulver() -> void:
+	var o: Thing = g.things.values().filter(func(t): return t.type == "powder")[0]
+	var out: Vector3 = (g.terrain.mine_spot(Vector3(0, 1.4, -3)) - o.position) * Vector3(1, 0, 1)
+	free_cam(o.position + out.normalized() * 2.4 + Vector3.UP * 1.3, o.position + Vector3.UP * 0.35)

@@ -24,6 +24,7 @@ const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
+	"saber": {"name": "Säbel", "max": 1, "model": "saber", "dmg": 40.0, "hold": [Vector3(0.66, 1.18, 0.5), Vector3(-34, 62, 6), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
 	"shovel": {"name": "Spaten", "max": 1, "model": "shovel", "dmg": 10.0, "hold": [Vector3(0.52, 1.5, 0.5), Vector3(-18, 20, 8), 0.8]},
 	"grass": {"name": "Gras", "max": 64, "model": "grass", "zoom": 0.4},
@@ -58,6 +59,10 @@ const ITEMS := {
 	"furnace": {"name": "Schmelzofen", "max": 1, "model": "furnace", "zoom": 0.24},
 	"box": {"name": "Holzkiste", "max": 4, "model": "box", "zoom": 0.5, "hold": [Vector3(0.62, 0.95, 0.7), Vector3(14, 25, 0), 0.62]},
 	"ball": {"name": "Kanonenkugel", "max": 32, "model": "ball"},
+	"bullet": {"name": "Bleikugel", "max": 32, "model": "bullet"},
+	"paper": {"name": "Papier", "max": 32, "model": "paper"},
+	"cartridge": {"name": "Patrone", "max": 12, "model": "cartridge", "hold": [Vector3(0.5, 0.95, 0.45), Vector3(-20, 20, -25), 0.7]},
+	"rum": {"name": "Rumflasche", "max": 4, "model": "rum", "food": [0.0, 10.0], "drunk": true, "hold": [Vector3(0.55, 1.05, 0.5), Vector3(8, 20, 0), 0.8]},
 	"ink": {"name": "Tinte", "max": 16, "model": "ink", "hold": [Vector3(0.6, 0.95, 0.5), Vector3(12, 20, 0), 0.8]},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
 	"finger": {"name": "Arnis Wurstfinger", "max": 1, "model": "finger", "stuck": true, "hold": [Vector3(0.55, 1.0, 0.5), Vector3(-20, 200, 0), 0.8]},
@@ -77,6 +82,10 @@ const RECIPES := [
 	{"out": "shovel", "need": {"stone": 3, "bamboo": 1}, "at": "furnace"},
 	{"out": "bucket", "need": {"ore": 5}, "at": "furnace"},
 	{"out": "clay", "n": 4, "need": {"bucket_full": 1, "earth": 4}, "back": "bucket"},
+	{"out": "saber", "need": {"ore": 6, "wood": 2, "rope": 1}, "at": "furnace"},
+	{"out": "bullet", "need": {"ore": 3}, "at": "furnace"},
+	{"out": "paper", "n": 2, "need": {"bucket_full": 1, "leaf": 4}, "back": "bucket"},
+	{"out": "cartridge", "need": {"bullet": 1, "powder": 2, "paper": 1}},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -97,7 +106,7 @@ const THINGS := {
 	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
 	"tuft": {"kind": "node", "name": "Hohes Gras", "model": "grass", "hp": 1, "regrow": 150.0, "soft": true, "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.6)]]},
 	"pile": {"kind": "node", "name": "Steinhaufen", "model": "stone_pile", "hp": 9, "regrow": 300.0, "col": [[Vector3(0, 0.22, 0), Vector3(1.6, 0.44, 2.0)], [Vector3(0, 0.42, 0), Vector3(0.8, 0.3, 0.9)]]},
-	"powder": {"kind": "node", "name": "Schwarzpulver", "model": "ore", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 0.3, 0), Vector3(0.75, 0.6, 0.65)]]},
+	"powder": {"kind": "node", "name": "Schwarzpulver", "model": "powder_rock", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 0.3, 0), Vector3(0.75, 0.6, 0.65)]]},
 	"ore_pile": {"kind": "node", "name": "Erz", "model": "ore_pile", "hp": 6, "regrow": 600.0, "col": [[Vector3(0, 0.25, 0), Vector3(1.5, 0.5, 1.4)]]},
 	# Feste Dinge
 	"mine": {"kind": "mine", "name": "Stollen", "col": []},
@@ -105,8 +114,8 @@ const THINGS := {
 	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
 	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
-	"bones": {"kind": "deco", "name": "Skelett", "model": "bones", "lean": true, "col": []},
-	"bones_tree": {"kind": "deco", "name": "Skelett", "model": "bones_tree", "lean": true, "col": []},
+	"bones": {"kind": "deco", "name": "Skelett", "model": "bones", "lean": true, "soft": true, "col": [[Vector3(0, 0.2, 0.1), Vector3(1.0, 0.5, 1.8)]]},
+	"bones_tree": {"kind": "deco", "name": "Skelett", "model": "bones_tree", "lean": true, "soft": true, "col": [[Vector3(0, 0.45, 0.35), Vector3(0.8, 0.9, 1.2)]]},
 	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
@@ -156,6 +165,11 @@ const POWDER_CHANCE := 0.5
 const EXTRA_CHANCE := 0.4
 const SPYGLASS_CHANCE := 0.04
 const CHESTS := 3
+const SABER_CHANCE := 0.08   # je Truhe, wer schon einen hat, findet dort keinen zweiten
+const RUM_CHANCE := 0.2      # je Truhe und je aufgeschlagener Kiste
+const BONES_SABER := 0.35    # sonst hat das Skelett ein paar Münzen bei sich
+const DRUNK := 6.0           # so lange ist nach dem Rum alles verschwommen
+const RELOAD := 4.0          # Sekunden, um die Pistole neu zu laden
 const MUSSELS := 16   # Büschel je Insel
 
 ## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen
@@ -186,7 +200,7 @@ const FLOTSAM := [["wood", 1, 4], ["rope", 1, 2], ["leaf", 2, 5], ["bamboo", 1, 
 const FLOTSAM_POWDER := 0.2
 
 ## Langes liegt am Boden, statt aufrecht zu stehen: Länge des Modells
-const LONG := {"spear": 2.02, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
+const LONG := {"spear": 2.02, "saber": 0.9, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
@@ -280,6 +294,10 @@ static func item_model(item: String) -> Node3D:
 			mi.material_override = red_mat
 	if d.has("water"):
 		m.add_child(_puddle())
+	if item == "cartridge":   # vorn steckt die Kugel in der Hülse
+		var ball := scene("bullet")
+		ball.position.y = 0.228
+		m.add_child(ball)
 	if d.has("mud"):   # Erde und Lehm tragen die Lehmtextur
 		var mud := Stonework.material("clay").duplicate() as StandardMaterial3D
 		mud.albedo_color = d.mud
