@@ -2,17 +2,18 @@ class_name Beast
 extends Crab
 ## Schlangen und Krokodile. Wer ihnen zu nahe kommt oder sie angreift, wird gejagt. In Häuser kommen sie nicht.
 
-const KINDS := ["snake", "crocodile"]
-const NAME := {"snake": "Schlange", "crocodile": "Krokodil"}
+const KINDS := ["snake", "crocodile", "monkey"]
+const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "monkey": "Affe"}
 const SNAKES := 4                # auf jeder Insel
 const CROC := 45                 # Prozent der Inseln mit einem Krokodil
-const HITS := {"snake": 2, "crocodile": 7}      # Hiebe mit dem Speer
-const SEES := {"snake": 3.6, "crocodile": 8.0}
-const SPEED := {"snake": 2.7, "crocodile": 4.3}
-const REACH := {"snake": 1.3, "crocodile": 2.3}
-const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0}
-const PAUSE := {"snake": 2.4, "crocodile": 2.2}
-const LEASH := {"snake": 16.0, "crocodile": 34.0}
+const MONKEYS := 3              # auf jeder Insel mit Palmen
+const HITS := {"snake": 2, "crocodile": 7, "monkey": 3}      # Hiebe mit dem Speer
+const SEES := {"snake": 3.6, "crocodile": 8.0, "monkey": 0.0}
+const SPEED := {"snake": 2.7, "crocodile": 4.3, "monkey": 3.9}
+const REACH := {"snake": 1.3, "crocodile": 2.3, "monkey": 1.4}
+const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "monkey": 12.0}
+const PAUSE := {"snake": 2.4, "crocodile": 2.2, "monkey": 1.6}
+const LEASH := {"snake": 16.0, "crocodile": 34.0, "monkey": 40.0}
 
 var kind := "snake"
 var home := Vector3.ZERO
@@ -110,11 +111,7 @@ func think(dt: float) -> void:
 	if p:
 		speed = SPEED[kind]
 		goal = p.net_pos
-		if Vector2(p.net_pos.x - position.x, p.net_pos.z - position.z).length() < REACH[kind]:
-			rotation.y = lerp_angle(rotation.y, atan2(goal.x - position.x, goal.z - position.z), minf(1.0, dt * 6.0))
-			if pinch <= 0.0 and absf(p.net_pos.y - position.y) < 2.0:
-				pinch = PAUSE[kind]
-				game.beast_bites(self, p)
+		if _strike(p, dt):
 			return
 	elif position.distance_to(goal) < 0.4 or angry > 0.0:
 		angry = 0.0
@@ -125,13 +122,27 @@ func think(dt: float) -> void:
 			wait = -31.0
 	if p == null and wait > 0.0:
 		return
-	var step := (goal - position) * Vector3(1, 0, 1)
+	if not _step(goal, speed, dt) and p == null:
+		goal = position
+
+## Beißt zu, sobald der Gejagte nah genug ist. Stimmt auch, wenn es gerade ausholt.
+func _strike(p: Player, dt: float) -> bool:
+	if Vector2(p.net_pos.x - position.x, p.net_pos.z - position.z).length() >= REACH[kind]:
+		return false
+	rotation.y = lerp_angle(rotation.y, atan2(p.net_pos.x - position.x, p.net_pos.z - position.z), minf(1.0, dt * 6.0))
+	if pinch <= 0.0 and absf(p.net_pos.y - position.y) < 2.0:
+		pinch = PAUSE[kind]
+		game.beast_bites(self, p)
+	return true
+
+## Ein Schritt auf ein Ziel zu. Falsch, wenn Wasser oder ein Haus im Weg ist.
+func _step(to_: Vector3, speed: float, dt: float) -> bool:
+	var step := (to_ - position) * Vector3(1, 0, 1)
 	if step.length() < 0.05:
-		return
+		return true
 	var to := isle.at(position.x + step.normalized().x * speed * dt, position.z + step.normalized().z * speed * dt)
-	if to.y < (0.1 if kind == "snake" else -1.1) or game.housed(to, 0.5):
-		if p == null:
-			goal = position
-		return
+	if to.y < (-1.1 if kind == "crocodile" else 0.1) or game.housed(to, 0.5):
+		return false
 	position = to
 	rotation.y = lerp_angle(rotation.y, atan2(step.x, step.z), minf(1.0, dt * 6.0))
+	return true

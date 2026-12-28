@@ -1,8 +1,8 @@
 extends Node
-## Die meisten Klänge werden beim Start berechnet. Holz, Bambus, Gras, Feuer und Möwen kommen aus sounds/.
+## Die meisten Klänge werden beim Start berechnet. Aufnahmen von Tieren, Holz, Wetter und anderem kommen aus sounds/.
 
 const RATE := 22050
-const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "eat": 2, "drink": 2, "parrot": 4, "gull": 3, "cannon": 2, "hull": 2, "plunge": 1, "thunder": 2, "rumble": 2}   # Aufnahmen je Klang
+const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "eat": 2, "drink": 2, "parrot": 4, "gull": 3, "monkey": 3, "cannon": 2, "hull": 2, "plunge": 1, "thunder": 2, "rumble": 2}   # Aufnahmen je Klang
 var streams := {}
 
 func _ready() -> void:

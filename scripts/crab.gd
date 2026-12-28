@@ -28,7 +28,7 @@ func _ready() -> void:
 	add_child(c)
 	net_pos = position
 	goal = position
-	if game.visual:
+	if game.visual and Catalog.has_model(_model()):
 		model = Catalog.scene(_model())
 		add_child(model)
 		anim = model.find_child("AnimationPlayer", true, false)

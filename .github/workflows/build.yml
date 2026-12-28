@@ -39,7 +39,7 @@ jobs:
         run: |
           set -o pipefail
           timeout 300 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd | tee lauf.txt
-          for t in an_bord tiere gefecht; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
+          for t in an_bord tiere affen gefecht; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd | tee -a lauf.txt
           ! grep "SCRIPT ERROR" lauf.txt
 

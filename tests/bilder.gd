@@ -755,3 +755,26 @@ func v_sand_nah() -> void:
 	g.clock = Catalog.DAY * 0.22
 	var at := shore(0.7, 6.0)
 	free_cam(at + Vector3.UP * 0.9, shore(0.76, 5.0))
+
+## Aras: einer in der Krone, einer im Flug
+func v_ara() -> void:
+	await frames(20)
+	var b: Parrots.Bird = g.parrots.birds[0]
+	b.wait = 99.0
+	b.node.rotation.y = 0.6
+	free_cam(b.node.position + Vector3(4.2, 1.8, 4.6), b.node.position)   # näher dran flöge er weg
+	cam.fov = 28
+
+func v_araflug() -> void:
+	var b: Parrots.Bird = g.parrots.birds[1]
+	g.parrots.fly(b)
+	await frames(70)
+	var to := b.way.sample_baked(b.gone + Parrots.SPEED * 0.75)
+	free_cam(to + Vector3(1.6, -1.6, 2.4), to)
+
+func v_araweit() -> void:
+	for i in 3:
+		g.parrots.fly(g.parrots.birds[i])
+	await frames(60)
+	var c: Vector3 = g.parrots.birds[0].node.position
+	free_cam(Vector3(c.x * 1.2, 0, c.z * 1.2) + Vector3.UP * (c.y - 3.0) + Vector3(5, 0, 5), c)

@@ -156,7 +156,10 @@ static func thing(type: String) -> Dictionary:
 	return THINGS[type]
 
 ## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
-const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [1.45, -PI / 2]}
+const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [1.45, -PI / 2], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)]}
+
+static func has_model(model: String) -> bool:
+	return ResourceLoader.exists("res://models/%s.glb" % model.split("#")[0])
 
 static func scene(model: String) -> Node3D:
 	var parts := model.split("#")
