@@ -59,6 +59,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri
           timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bedienung.gd
+          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/eimer.gd
 
       - name: Charakter erstellen
         run: timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --bot=res://tests/charakter.gd

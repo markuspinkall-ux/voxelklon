@@ -2813,6 +2813,25 @@ func srv_eat(sel: int) -> void:
 		_one(id, "cl_drunk", [])
 	_all("cl_sound", ["eat" if d.food[0] > 10.0 else "drink", players[id].net_pos + Vector3.UP * 1.5])
 
+## Füllt den leeren Eimer oder Krug in der Hand, sonst einen aus dem Rucksack
+func _fill(id: int, sel: int) -> bool:
+	var inv: Inv = stats[id].inv
+	var i := inv.empty_vessel(sel)
+	if i >= 0:
+		inv.slots[i] = [inv.item_at(i) + "_full", 1]
+		_send_inv(id)
+	return i >= 0
+
+## Wasser aus dem Meer schöpfen
+@rpc("any_peer", "call_local", "reliable")
+func srv_scoop(pos: Vector3, sel: int) -> void:
+	var id := _acting()
+	if id == 0 or not pos.is_finite() or aboard(id) or players[id].net_pos.distance_to(pos) > 8.0 \
+			or absf(pos.y - Terrain.WATER) > 0.3 or height(pos.x, pos.z) >= Terrain.WATER:
+		return
+	if _fill(id, sel):
+		_all("cl_sound", ["splash", pos])
+
 ## Taste E
 @rpc("any_peer", "call_local", "reliable")
 func srv_use(tid: int, sel: int) -> void:
@@ -2833,10 +2852,7 @@ func srv_use(tid: int, sel: int) -> void:
 				_set_data(tid, t.data != true)
 				_all("cl_sound", ["build", t.position])
 		"spring":
-			if item in ["pitcher", "bucket"]:
-				s.inv.slots[sel] = [item + "_full", 1]
-				_send_inv(id)
-			else:
+			if not _fill(id, sel):
 				s.thirst = minf(100.0, s.thirst + 25.0)
 			_all("cl_sound", ["drink", t.position])
 		"chest":

@@ -1113,3 +1113,12 @@ func v_pulver() -> void:
 	var o: Thing = g.things.values().filter(func(t): return t.type == "powder")[0]
 	var out: Vector3 = (g.terrain.mine_spot(Vector3(0, 1.4, -3)) - o.position) * Vector3(1, 0, 1)
 	free_cam(o.position + out.normalized() * 2.4 + Vector3.UP * 1.3, o.position + Vector3.UP * 0.35)
+
+## Mit dem Eimer am Strand
+func v_schoepfen() -> void:
+	g.bag.slots[0] = ["bucket", 1]
+	p.select(0)
+	p.position = g.home.coast_at(1.0, -1.5) + Vector3.UP * 0.1
+	var to: Vector3 = g.home.coast_at(1.0, 2.5) - p.position
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.pitch = -0.38

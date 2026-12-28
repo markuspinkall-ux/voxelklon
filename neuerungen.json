@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.8.2",
+    "titel": "Eimer und Lehm",
+    "verbessert": [
+      "Den Eimer und den Krug füllst du jetzt auch am Meer",
+      "Zum Füllen reicht E, auch wenn der Eimer im Rucksack steckt. Mit dem Eimer in der Hand geht auch ein Mausklick"
+    ],
+    "behoben": [
+      "Der Eimer ließ sich oft nicht mit Wasser füllen, ohne dass das Spiel den Grund nannte",
+      "Der Spaten zeigte manchmal „Erde stechen“ an, obwohl dort nur Sand lag"
+    ]
+  },
+  {
     "version": "0.8.1",
     "titel": "Neuigkeiten im Forum",
     "neu": [
