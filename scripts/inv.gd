@@ -7,6 +7,7 @@ const BAR := 9
 const PACK := 36
 const HAND := 36
 const SIZE := 37
+const VESSELS := ["bucket", "pitcher"]
 
 var spill := []   # passte nirgends mehr hin, das Spiel legt es auf den Boden
 var slots := []   # leer: null, sonst [Gegenstand, Anzahl]
@@ -74,6 +75,16 @@ func use_slot(i: int, n := 1) -> void:
 
 func item_at(i: int) -> String:
 	return slots[i][0] if i >= 0 and i < SIZE and slots[i] != null else ""
+
+## Platz eines leeren Eimers oder Krugs: zuerst der in der Hand, dann irgendeiner im Rucksack. -1: keiner da
+func empty_vessel(sel: int) -> int:
+	if item_at(sel) in VESSELS:
+		return sel
+	for v in VESSELS:
+		for i in PACK:
+			if item_at(i) == v:
+				return i
+	return -1
 
 ## Mausklick auf einen Platz: links alles, rechts die Hälfte aufnehmen oder ein Stück ablegen.
 func click(i: int, right: bool) -> void:

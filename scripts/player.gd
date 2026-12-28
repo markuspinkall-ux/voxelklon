@@ -268,6 +268,8 @@ func use() -> void:
 		return
 	if is_instance_valid(look) and look is Thing and alive():
 		game.srv_use.rpc_id(1, look.id, sel)
+	elif alive() and scoops() >= 0:
+		game.srv_scoop.rpc_id(1, sea_ahead(), sel)
 
 func _wheel(d: int) -> void:
 	if building:
@@ -276,6 +278,8 @@ func _wheel(d: int) -> void:
 		select(sel + d)
 
 func _eat() -> void:
+	if _fill():
+		return
 	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
 		eating = 0.9
 		game.srv_eat.rpc_id(1, sel)
@@ -676,6 +680,37 @@ func _paint(m: Material) -> void:
 			if m == null and t.worn > 0.0:
 				Thing.wear(t.model, t.worn)
 
+## Das Meer in Reichweite: die angeschaute Stelle, sonst da, wo man selbst im Wasser steht. INF: keins
+func sea_ahead() -> Vector3:
+	var from := cam.global_position
+	var ahead := -cam.global_basis.z
+	if ahead.y < -0.05 and from.y > Terrain.WATER:
+		var way := (from.y - Terrain.WATER) / -ahead.y
+		var to := from + ahead * way
+		if way < 6.0 and game.height(to.x, to.z) < Terrain.WATER and _ray(way, Catalog.SOLID).is_empty():
+			return to
+	return Vector3(position.x, Terrain.WATER, position.z) if Terrain.WATER - position.y > 0.1 else Vector3.INF
+
+## Platz des Eimers oder Krugs, den E hier im Meer füllt, sonst -1. Steckt er im Rucksack, muss man aufs Wasser schauen,
+## sonst stünde der Hinweis beim Schwimmen ständig im Bild.
+func scoops() -> int:
+	if game.aboard(peer) or is_instance_valid(look):
+		return -1
+	var i := game.bag.empty_vessel(sel)
+	return i if i >= 0 and sea_ahead().is_finite() and (i == sel or pitch < -0.2) else -1
+
+## Füllt den Eimer in der Hand per Mausklick. false: hier gibt es kein Wasser
+func _fill() -> bool:
+	if not item() in Inv.VESSELS:
+		return false
+	if is_instance_valid(look) and look is Thing and look.type == "spring":
+		game.srv_use.rpc_id(1, look.id, sel)
+		return true
+	if scoops() < 0:
+		return false
+	game.srv_scoop.rpc_id(1, sea_ahead(), sel)
+	return true
+
 func reach() -> float:
 	if tearing():
 		return 6.0
@@ -728,6 +763,8 @@ func attack() -> void:
 	fire_t = 0.55
 	swing = 1.0
 	Sfx.play("swing", 0.1)
+	if _fill():
+		return
 	if near_box() > 0:
 		game.srv_box_up.rpc_id(1, near_box(), true, sel)
 		return
