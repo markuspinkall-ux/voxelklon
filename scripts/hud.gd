@@ -261,7 +261,13 @@ func _bag() -> void:
 	left.add_child(Style.label("Schnellleiste", 16, Style.MUTED))
 	left.add_child(_grid(0, Inv.BAR, 9))
 	tip = Style.label("", 15, Style.MUTED)
-	left.add_child(tip)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var room := Control.new()   # fester Platz für zwei Zeilen, sonst ändert der Text die Fenstergröße
+	room.custom_minimum_size.y = 46
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	room.add_child(tip)
+	left.add_child(room)
 	_tip("")
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 6)
