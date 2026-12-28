@@ -70,16 +70,18 @@ func _ready() -> void:
 		g._send_inv(1)
 	await frames(10)
 	check(have("furnace") == 1 and have("ore") == 5, "Ofen, Erz, Stein und Bambus im Rucksack")
-	# Einen ebenen Platz im Gras suchen
+	# Einen ebenen Platz im Gras suchen, an dem der Ofen auch wirklich stehen darf
 	var at := Vector3.ZERO
+	await hold("furnace")
 	for i in 6000:
 		at = g.home.coast_at(i * 0.7, -16.0 - (i % 9))
 		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
-			break
-	await go(at, Vector3(0, 0, 3.0))
-	await hold("furnace")
-	await aim(at)
-	await frames(6)
+			await go(at, Vector3(0, 0, 3.0))
+			await aim(at)
+			await frames(6)
+			if p.spot.get("why", "-") == "":
+				break
+			print("Kein Platz für den Ofen: ", p.spot.get("why", "kein Umriss"))
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(30)
 	check(g.things.values().any(func(t): return t.type == "furnace") and have("furnace") == 0, "Ofen aufgestellt")
