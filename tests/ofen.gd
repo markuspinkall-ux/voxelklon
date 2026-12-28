@@ -28,10 +28,13 @@ func _ready() -> void:
 	craft("shovel")
 	check(inv().count("shovel") == 0, "Ohne Ofen kein Spaten")
 	var at := Vector3.ZERO
-	for i in 300:
+	var free := false   # was wächst, liegt jedes Mal woanders, darum so lange suchen, bis wirklich Platz ist
+	for i in 6000:
 		at = g.terrain.coast_at(i * 0.7, -16.0 - (i % 9))
-		if at.y > 2.2 and at.y < 7.0 and g.terrain.slope(at.x, at.z, 3.0) < 0.5 and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 6.0):
+		if at.y > 2.2 and at.y < 7.0 and g.terrain.slope(at.x, at.z, 3.0) < 0.5 and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
+			free = true
 			break
+	check(free, "Ein freier Platz für den Ofen")
 	put(at + Vector3(0, 0.1, 2.5))
 	await wait(0.2)
 	g.srv_place("furnace", at, 0.0, 0, hold("furnace"))

@@ -32,7 +32,7 @@ func _ready() -> void:
 	get_tree().quit(mini(fails, 1))
 
 func _flat() -> Vector3:
-	for i in 400:
+	for i in 4000:
 		var b := g.terrain.coast_at(i * 0.37, -14.0 - (i % 13))
 		b.y = Building._ground(g, b, 0.0)[1] + 0.02
 		if Building.check(g, "h_floor", b, 0.0, 0, b) == "" and g.things.values().all(func(t): return t.def.kind in ["pickup"] or t.def.has("soft") or t.position.distance_to(b) > 5.0):
