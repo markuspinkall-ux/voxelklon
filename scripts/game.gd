@@ -1822,13 +1822,13 @@ func _write_status() -> void:
 	if Net.status_file == "":
 		return
 	var names := []
-	for r in roster.values():
+	for r in roster.values() + choosing.values():   # wer noch ein Bündnis wählt, ist auch da
 		names.append(r.name)
 	var tmp := Net.status_file + ".neu"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": state_name(), "laeuft": not roster.is_empty(),
+	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": state_name(), "laeuft": not names.is_empty(),
 		"tag": day(), "abschnitt": best_stage(), "buendnisse": crews.values().map(func(c): return c.name), "abschnitte": Catalog.SHIP.size(), "spieler": names, "max": Net.max_players, "zeit": int(Time.get_unix_time_from_system())}))
 	f.close()
 	DirAccess.rename_absolute(tmp, Net.status_file)

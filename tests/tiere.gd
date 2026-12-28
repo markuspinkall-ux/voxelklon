@@ -50,6 +50,8 @@ func _ready() -> void:
 	check(g.stats[1].hp >= 99.0 and not g.housed(g.crabs[9002].position), "Im Haus greift das Krokodil nicht an")
 	g._all("cl_gone", [f, false])
 	put(at)
+	g.crabs[9002].position = g.terrain.at(at.x + 5.0, at.z)   # es ist inzwischen umhergelaufen, vielleicht außer Sicht
+	g.crabs[9002].home = g.crabs[9002].position
 	await until(func(): return g.stats[1].hp < 90.0, 12)
 	check(g.stats[1].hp < 90.0, "Draußen beißt es zu, noch %.0f Leben" % g.stats[1].hp)
 	var hits := 0

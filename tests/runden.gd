@@ -123,7 +123,9 @@ func _ready() -> void:
 		for i in 42:   # über je zehn Schritte gemittelt
 			var from := p.position
 			await wait(10.0 / 60.0)
-			top = maxf(top, Vector2(p.position.x - from.x, p.position.z - from.z).length() * 6.0)
+			g.stats[1].hp = 100.0   # wer gebissen wird und stirbt, wacht anderswo auf
+			if p.position.y - from.y > -0.5:   # wer eine Kante hinunterfällt, läuft nicht
+				top = maxf(top, Vector2(p.position.x - from.x, p.position.z - from.z).length() * 6.0)
 	check(top > 4.0 and top < 4.8, "Lauftempo quer über die Insel höchstens %.1f m/s" % top)
 	put(Vector3(0, 50.3, 0))
 	var deck: Array[StaticBody3D] = []
@@ -495,7 +497,8 @@ func _ready() -> void:
 	# Speichern und Laden, mit fertigem Schiff
 	g.save_path = "user://test_stand.dat"
 	g.stats[1].hunger = 55.0
-	var things := g.things.size()
+	var fixed := func(): return all(func(t): return t.type != "p_mussel_raw").size()   # Muscheln wachsen beim Laden nach
+	var things: int = fixed.call()
 	var gold: int = g.stats[1].gold
 	g.save()
 	# So sieht ein Stand aus 0.2.1 aus: Totenköpfe und Gold liegen noch herum
@@ -519,7 +522,7 @@ func _ready() -> void:
 	g.stats.clear()
 	g.roster.clear()
 	g._add_player(1, "Spieler", Cfg.pid)
-	check(ok and g.things.size() == things and g.ship_stage() == Catalog.SHIP.size() and g.stats[1].inv.count("spear") == 1 and absf(g.stats[1].hunger - 55.0) < 1.0 and g.stats[1].gold == gold, "Spielstand geladen: %d Dinge, Schiff und Rucksack sind da" % g.things.size())
+	check(ok and fixed.call() == things and g.ship_stage() == Catalog.SHIP.size() and g.stats[1].inv.count("spear") == 1 and absf(g.stats[1].hunger - 55.0) < 1.0 and g.stats[1].gold == gold, "Spielstand geladen: %d Dinge, Schiff und Rucksack sind da" % g.things.size())
 	g.stats.clear()
 	g._add_player(1, "Fremder", "andere-kennung")
 	check(inv().count("spear") == 0, "Andere Kennung bekommt nicht den Rucksack eines anderen")

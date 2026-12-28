@@ -194,8 +194,9 @@ func _wet(kind: int, from: Vector3, to: Vector3) -> void:
 	await frames(3)
 func v_regen() -> void: await _wet(2, shore(0.5, 12.0) + Vector3.UP * 1.8, shore(1.2, 4.0) + Vector3.UP * 1.5)
 func v_gewitter() -> void:
-	await _wet(3, shore(0.5, 8.0) + Vector3.UP * 1.8, shore(0.6, -90.0) + Vector3.UP * 28.0)
-	var a := 0.62
+	await _wet(3, shore(0.5, 8.0) + Vector3.UP * 1.8, shore(0.5, -90.0) + Vector3.UP * 28.0)
+	var d := -cam.global_basis.z
+	var a := atan2(d.z, d.x) + 0.2
 	g.weather.strike(cam.global_position, a, 330.0)
 	g.weather.set_process(false)
 	g.weather.bolt.visible = true
