@@ -7,7 +7,7 @@
   </div>
   <?php if (can_post() && ($forum['allow_threads'] || can_moderate((int)$forum['id'], 'close_pin'))): ?>
     <a class="btn btn-primary" href="<?= url('newthread', ['forum' => $forum['id']]) ?>">+ Neues Thema</a>
-  <?php elseif (!current_user()): ?>
+  <?php elseif (!current_user() && $forum['allow_threads']): ?>
     <a class="btn" href="<?= url('login') ?>">Anmelden, um zu schreiben</a>
   <?php endif; ?>
 </div>

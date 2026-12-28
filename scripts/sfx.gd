@@ -37,13 +37,15 @@ var sea: AudioStreamPlayer
 var song: AudioStreamPlayer
 var fade: Tween
 
+const SONG := "res://ui/musik.mp3"   # nicht im Repository, siehe tools/musik.sh
+
 ## Lied im Startbildschirm, blendet beim Wechsel ins Spiel aus
 func music(on: bool) -> void:
 	if song == null:
-		if not on or DisplayServer.get_name() == "headless":
+		if not on or DisplayServer.get_name() == "headless" or not ResourceLoader.exists(SONG):
 			return
 		song = AudioStreamPlayer.new()
-		song.stream = load("res://ui/musik.mp3")
+		song.stream = load(SONG)
 		song.stream.loop = true
 		song.bus = "Musik"
 		add_child(song)

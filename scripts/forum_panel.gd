@@ -6,6 +6,7 @@ const STATES := {"": "Kein Stand", "geplant": "Geplant", "in_arbeit": "In Arbeit
 const TINT := {"behoben": Color(0.55, 0.9, 0.5), "in_arbeit": Style.GLOW, "geplant": Style.ACCENT, "abgelehnt": Style.MUTED}
 var shot: Image            # Bild vom Spiel, kurz bevor sich das Forum geöffnet hat
 var forums := []
+var news := {}             # die neueste Ankündigung: id, titel, zeit
 var at := {}               # der offene Bereich
 var page := 1
 var lost_shot := false      # das Forum hat das Bild nicht angenommen
@@ -18,6 +19,8 @@ func start() -> void:
 	text(box, "Das Forum wird geladen …", 17, Style.MUTED)
 	ask("foren", {}, func(d):
 		forums = d.foren
+		if d.get("neu") is Dictionary:
+			news = d.neu
 		if forums.is_empty():
 			tell("Im Forum gibt es noch keine Bereiche.")
 			return
@@ -53,6 +56,12 @@ func show_list(nr: int) -> void:
 			var b := Style.button("Fehler melden" if at.fehler else "Neuer Beitrag", show_write, true)
 			b.name = "neu"
 			h.add_child(b)
+		if not news.is_empty() and at.titel != "Ankündigungen":
+			var b := Style.button("Neu: %s  (%s)" % [news.titel, when(news.zeit)], func(): show_topic(int(news.id), 1))
+			b.name = "neuigkeit"
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			box.add_child(b)
 		var list := scroll()
 		list.name = "themen"
 		for t in d.themen:

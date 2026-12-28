@@ -38,8 +38,8 @@ ob_start();
             <li>
               <div class="brett">
                 <h3><a href="<?= url('forum', ['id' => $f['id']]) ?>"><?= e($f['title']) ?></a>
-                  <?php if ($f['allow_threads'] && forum_is_new($f)): ?><span class="pill">Neu</span><?php endif; ?>
-                  <?php if (!$f['allow_threads']): ?><span class="pill pill-muted">Geschlossen</span><?php endif; ?>
+                  <?php if (forum_is_new($f)): ?><span class="pill">Neu</span><?php endif; ?>
+                  <?php if (!$f['allow_threads']): ?><span class="pill pill-muted">Nur vom Team</span><?php endif; ?>
                   <?php if ($f['visibility'] !== 'all'): ?><span class="pill pill-muted"><?= $f['visibility'] === 'staff' ? 'Team' : 'Mitglieder' ?></span><?php endif; ?></h3>
                 <?php if ($f['description'] !== ''): ?><p><?= e($f['description']) ?></p><?php endif; ?>
               </div>

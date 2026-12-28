@@ -125,7 +125,7 @@ function page_register(): void
         redirect(url());
     }
     if (setting('allow_registration') !== '1') {
-        view('message', ['title' => 'Registrierung geschlossen', 'message' => 'Neue Registrierungen sind im Moment nicht möglich.']);
+        view('hinweis', ['title' => 'Registrierung geschlossen', 'message' => 'Neue Registrierungen sind im Moment nicht möglich.']);
         return;
     }
     $min = (int)setting('username_min', '3');
@@ -154,11 +154,11 @@ function page_register(): void
             $status = $new['status'];
             unset($_SESSION['reg_answer']);
             if ($status === 'pending_email') {
-                view('message', ['title' => 'Fast geschafft', 'message' => 'Wir haben dir eine E-Mail mit einem Bestätigungslink an ' . $f['email'] . ' geschickt. Nach der Bestätigung kannst du dich anmelden.']);
+                view('hinweis', ['title' => 'Fast geschafft', 'message' => 'Wir haben dir eine E-Mail mit einem Bestätigungslink an ' . $f['email'] . ' geschickt. Nach der Bestätigung kannst du dich anmelden.']);
                 return;
             }
             if ($status === 'pending_admin') {
-                view('message', ['title' => 'Registrierung eingegangen', 'message' => 'Danke! Dein Konto wird vom Team geprüft und dann freigeschaltet.']);
+                view('hinweis', ['title' => 'Registrierung eingegangen', 'message' => 'Danke! Dein Konto wird vom Team geprüft und dann freigeschaltet.']);
                 return;
             }
             login_user($new['id']);

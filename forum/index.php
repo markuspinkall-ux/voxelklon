@@ -8,6 +8,9 @@ require __DIR__ . '/app/controllers/acp.php';
 require __DIR__ . '/app/controllers/messages.php';
 require __DIR__ . '/app/controllers/api.php';
 require __DIR__ . '/app/controllers/api_spiel.php';
+require __DIR__ . '/app/neuerungen.php';
+
+register_shutdown_function('news_tick');
 
 $routes = [
     'home' => 'page_home',
