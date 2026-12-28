@@ -19,6 +19,9 @@ curl -fL https://github.com/markuspinkall-ux/voxelklon/releases/latest/download/
 ./HijackedShip.x86_64
 ```
 
+Ab 0.2.1 meldet das Spiel neue Versionen im Startbildschirm und während des Spiels. **Jetzt aktualisieren** lädt die neue
+Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände und Einstellungen bleiben erhalten.
+
 `destroy-all-linux.tar.gz` ist nur für den Spielserver.
 
 ## Steuerung
@@ -96,6 +99,7 @@ godot --path .                                   # spielen
 godot --headless --path . -- --server            # Server
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd   # ganze Kette, ohne Spielstände anzufassen
 sh tests/netz.sh                                 # Server und Mitspieler
+sh tests/update.sh                               # Update im Spiel, nach tools/paket.sh
 ./tools/paket.sh                                 # Pakete nach build/paket/
 ```
 

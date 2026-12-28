@@ -12,6 +12,11 @@ var skull: Node3D
 var skull_light: OmniLight3D
 var play: Button
 var load_new: Button
+var up_box: PanelContainer
+var up_text: Label
+var up_bar: ProgressBar
+var up_btn: Button
+var foot: Label
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 
 func _ready() -> void:
@@ -55,6 +60,7 @@ func _ready() -> void:
 		var why := Style.label(notice, 16, Color(1, 0.6, 0.45))
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(why)
+	_update_box(v)
 	name_edit = _field(v, "Dein Name", Cfg.player_name, 16)
 	pass_box = VBoxContainer.new()
 	v.add_child(pass_box)
@@ -109,7 +115,8 @@ func _ready() -> void:
 	cred.add_child(cl)
 	v.add_child(cred)
 	_btn(v, "Beenden", func(): get_tree().quit())
-	v.add_child(Style.label("Version " + Net.version, 13, Style.MUTED))
+	foot = Style.label("", 13, Style.MUTED)
+	v.add_child(foot)
 
 func _field(v: Control, title: String, value: String, n: int) -> LineEdit:
 	v.add_child(Style.label(title, 14, Style.MUTED))
@@ -118,6 +125,47 @@ func _field(v: Control, title: String, value: String, n: int) -> LineEdit:
 	e.max_length = n
 	v.add_child(e)
 	return e
+
+## Hinweis auf eine neue Version, nur sichtbar, wenn es eine gibt
+func _update_box(v: Control) -> void:
+	up_box = PanelContainer.new()
+	var b := VBoxContainer.new()
+	b.add_theme_constant_override("separation", 8)
+	up_box.add_child(b)
+	up_text = Style.label("", 17, Style.GLOW)
+	up_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.add_child(up_text)
+	up_bar = ProgressBar.new()
+	up_bar.max_value = 1.0
+	up_bar.custom_minimum_size.y = 22
+	b.add_child(up_bar)
+	up_btn = _btn(b, "", _update, true)
+	v.add_child(up_box)
+
+func _update() -> void:
+	if main.updater.state == Updater.READY:
+		_save()
+		main.updater.restart()
+	else:
+		Net.wanted = false   # nicht mitten im Laden ins Spiel springen
+		main.updater.start()
+
+func _show_update() -> void:
+	var u: Updater = main.updater
+	up_box.visible = u.state != Updater.NONE
+	up_bar.visible = u.state == Updater.LOADING
+	up_btn.visible = u.state != Updater.LOADING
+	foot.text = "Version %s%s" % [Net.version, ", die neueste" if u.current else ""]
+	match u.state:
+		Updater.FOUND:
+			up_text.text = "Update %s ist da, du hast %s.%s" % [u.version, Net.version, "\n" + u.error if u.error != "" else ""]
+			up_btn.text = "Jetzt aktualisieren" if u.error == "" else "Noch einmal versuchen"
+		Updater.LOADING:
+			up_bar.value = u.progress()
+			up_text.text = "Update %s wird %s …" % [u.version, "geladen" if up_bar.value < 1.0 else "eingesetzt"]
+		Updater.READY:
+			up_text.text = "Update %s ist fertig." % u.version
+			up_btn.text = "Spiel neu starten"
 
 func _btn(v: Control, text: String, f: Callable, primary := false) -> Button:
 	var b := Style.button(text, f, primary)
@@ -194,8 +242,9 @@ func _process(_dt: float) -> void:
 		status.text += "\nDu kommst automatisch ins Spiel, sobald er antwortet."
 	status.add_theme_color_override("font_color", c)
 	play.text = "Nicht mehr warten" if Net.wanted and not ready else "Mitspielen"
-	play.visible = not old
-	load_new.visible = old
+	_show_update()
+	play.visible = not old and not main.updater.state in [Updater.LOADING, Updater.READY]
+	load_new.visible = old and main.updater.state == Updater.NONE
 	pass_box.visible = i.get("locked", false)
 
 func _play() -> void:

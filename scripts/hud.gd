@@ -427,6 +427,17 @@ func _menus() -> void:
 	v.add_child(Style.button("Weiter", func(): _show_pause(false), true))
 	v.add_child(Style.settings())
 	v.add_child(Style.button("Hilfe", func(): _show_pause(false); help.visible = true))
+	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
+	fresh.visible = false
+	v.add_child(fresh)
+	var offer := func() -> void:
+		fresh.text = "Auf %s aktualisieren" % main.updater.version
+		fresh.visible = true
+	if main.updater.state == Updater.FOUND:
+		offer.call()
+	main.updater.found.connect(func():
+		offer.call()
+		say("Update %s ist da. Mit Esc kannst du es laden." % main.updater.version, Style.GLOW))
 	v.add_child(Style.button("Zum Hauptmenü", func(): main.leave()))
 	pause.add_child(v)
 	root.add_child(pause)
