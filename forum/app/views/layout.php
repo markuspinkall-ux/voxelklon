@@ -13,6 +13,7 @@ $page = $_GET['p'] ?? 'home';
 <link rel="stylesheet" href="assets/css/fonts.css?v=<?= APP_VERSION ?>">
 <link rel="stylesheet" href="assets/css/style.css?v=<?= APP_VERSION ?>">
 <link rel="stylesheet" href="assets/css/schiff.css?v=<?= APP_VERSION ?>">
+<link rel="icon" type="image/png" href="assets/img/symbol.png">
 <script src="assets/js/app.js?v=<?= APP_VERSION ?>" defer></script>
 </head>
 <body>
@@ -29,79 +30,60 @@ if (window.top !== window.self) {
 </script>
 <a class="skip" href="#main">Zum Inhalt springen</a>
 <?php
+  // Das Forum ist ein Teil der Webseite des Spiels: gleicher Kopf, gleiche Schriften, gleicher Fuß.
   // Impressum und Datenschutz stehen auf der Webseite, unter der das Forum liegt
   $site = website_link();
   $siteBase = $site !== null ? rtrim($site, '/') . '/' : null;
-  $brand = setting('brand_name', 'Hijacked Ship') ?: $board;
+  $spielseite = $siteBase !== null ? $siteBase . 'spiele/hijacked-ship/' : 'https://github.com/markuspinkall-ux/voxelklon/releases';
+  $laden = $siteBase !== null ? $spielseite . '#laden' : $spielseite;
+  $start = $page === 'home';
   $sub = ['home' => 'Übersicht', 'newposts' => 'Neue Beiträge', 'members' => 'Mitglieder', 'search' => 'Suche'];
-  if ($u) { $sub['messages'] = 'Nachrichten'; }
+  $pnNeu = $u ? pn_ungelesen((int)$u['id']) : 0;
 ?>
-<header class="sitebar">
-  <div class="wrap sitebar-inner">
-    <a class="site-brand" href="<?= url() ?>">
-      <img src="assets/img/symbol.png" width="32" height="32" alt="">
-      <span><?= e($brand) ?></span>
+<header class="held<?= $start ? ' held-start' : '' ?>">
+  <div class="wrap leiste">
+    <a class="marke" href="<?= e($spielseite) ?>">
+      <?php if (!$start): ?><img src="assets/img/logo.webp" width="720" height="707" alt=""><?php endif; ?>
+      <span>Zur Spielseite</span>
     </a>
-    <nav class="site-nav" aria-label="Hauptnavigation">
-      <a href="<?= url() ?>" aria-current="page">Forum</a>
+    <nav class="wege" aria-label="Forum">
+      <?php foreach ($sub as $p => $label): ?>
+        <a href="<?= url($p) ?>"<?= $page === $p ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
+      <?php endforeach; ?>
+      <?php if ($u): ?><a href="<?= url('messages') ?>"<?= in_array($page, ['messages', 'message', 'newmessage'], true) ? ' aria-current="page"' : '' ?>>Nachrichten<?php if ($pnNeu): ?> <span class="zahl"><?= $pnNeu > 99 ? '99+' : $pnNeu ?><span class="sr-only"> ungelesen</span></span><?php endif; ?></a><?php endif; ?>
     </nav>
-    <div class="site-actions">
+    <div class="konto">
       <?php if ($u): ?>
-        <?php if ($u['is_admin']): ?><a class="btn btn-ghost-light" href="<?= url('acp') ?>">ACP</a><?php endif; ?>
-        <?php $pnNeu = pn_ungelesen((int)$u['id']); ?>
-        <a class="pn-bell" href="<?= url('messages') ?>" aria-label="Nachrichten<?= $pnNeu ? ' – ' . $pnNeu . ' ungelesen' : '' ?>"<?= in_array($page, ['messages', 'message', 'newmessage'], true) ? ' aria-current="page"' : '' ?>>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>
-          <?php if ($pnNeu): ?><span class="pn-count"><?= $pnNeu > 99 ? '99+' : $pnNeu ?></span><?php endif; ?>
-        </a>
         <details class="usermenu">
           <summary><?= avatar($u['username'], 'sm', (int)$u['id']) ?><span class="usermenu-name"><?= e($u['username']) ?></span></summary>
           <div class="usermenu-panel">
             <a href="<?= url('profile', ['id' => $u['id']]) ?>">Mein Profil</a>
-            <a href="<?= url('messages') ?>">Nachrichten</a>
             <a href="<?= url('settings') ?>">Mein Konto</a>
+            <?php if ($u['is_admin']): ?><a href="<?= url('acp') ?>">Verwaltung</a><?php endif; ?>
             <form method="post" action="<?= url('logout') ?>"><?= csrf_field() ?><button type="submit">Abmelden</button></form>
           </div>
         </details>
       <?php else: ?>
-        <a class="btn btn-ghost-light" href="<?= url('login') ?>">Anmelden</a>
-      <?php endif; ?>
-      <a class="btn btn-download" href="https://github.com/markuspinkall-ux/voxelklon/releases">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>Spiel laden</a>
-      <?php if (!$u): ?>
-        <a class="btn btn-primary" href="<?= url('register') ?>">Registrieren</a>
+        <a class="knopf-tief" href="<?= url('login') ?>">Anmelden</a>
       <?php endif; ?>
     </div>
   </div>
-  <?php if ($page !== 'home'): ?>
-  <div class="subbar">
-    <nav class="wrap subbar-inner" aria-label="Forum">
-      <span class="subbar-title">Forum</span>
-      <?php foreach ($sub as $p => $label): ?>
-        <a href="<?= url($p) ?>"<?= $page === $p ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
-      <?php endforeach; ?>
-    </nav>
-  </div>
-  <?php endif; ?>
+  <?= $held ?? '' ?>
+  <svg class="brandung" viewBox="0 0 1200 90" preserveAspectRatio="none" aria-hidden="true"><path fill="#fff" fill-opacity=".55" d="M0 52C160 8 300 14 470 42s330 34 480 2 190-24 250-8v54H0z"/><path fill="#f2dfb2" d="M0 66C170 26 310 30 480 56s330 30 480 4 180-16 240-4v34H0z"/></svg>
 </header>
 
-<main id="main" class="wrap main">
+<main id="main" class="<?= $start ? 'start' : 'wrap main' ?>">
   <?php foreach (take_flashes() as $f): ?>
-    <div class="alert alert-<?= e($f['type']) ?>" role="status"><?= e($f['msg']) ?></div>
+    <div class="alert alert-<?= e($f['type']) ?><?= $start ? ' wrap' : '' ?>" role="status"><?= e($f['msg']) ?></div>
   <?php endforeach; ?>
   <?= $content ?>
 </main>
 
-<footer class="sitefoot">
-  <div class="wrap sitefoot-inner">
-    <strong><?= e($brand) ?></strong>
-    <a href="https://github.com/markuspinkall-ux/voxelklon/releases">Spiel laden</a>
-    <a href="<?= url() ?>">Forum</a>
-    <span class="sitefoot-space"></span>
-    <?php if ($siteBase !== null): ?>
-      <a href="<?= e($siteBase . 'impressum.html') ?>">Impressum</a>
-      <a href="<?= e($siteBase . 'datenschutz.html') ?>">Datenschutz</a>
-    <?php endif; ?>
-    <span class="muted small">Forum <?= APP_VERSION ?></span>
+<footer class="fuss">
+  <div class="wrap">
+    <span>Forum von Hijacked Ship, Version <?= APP_VERSION ?></span>
+    <a href="<?= e($spielseite) ?>">Spielseite</a><a href="<?= e($laden) ?>">Spiel laden</a>
+    <?php if ($siteBase !== null): ?><a href="<?= e($siteBase) ?>">Gibeon OS</a><a href="<?= e($siteBase . 'impressum.html') ?>">Impressum</a><a href="<?= e($siteBase . 'datenschutz.html') ?>">Datenschutz</a><?php endif; ?>
   </div>
 </footer>
 </body>
