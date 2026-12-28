@@ -13,7 +13,7 @@ func _ready() -> void:
 	await wait(0.3)
 	var kinds := func(k: String) -> Array: return g.crabs.values().filter(func(c): return c is Beast and c.kind == k)
 	check(kinds.call("snake").size() == Beast.SNAKES, "Auf der Heimatinsel leben %d Schlangen" % kinds.call("snake").size())
-	check(kinds.call("crocodile").size() == int(g.has_croc(0)), "Krokodil zu Hause: %s" % ("ja" if g.has_croc(0) else "nein"))
+	check(kinds.call("crocodile").size() == int(g.has_croc(0) and Catalog.has_model("crocodile")), "Krokodil zu Hause: %s" % ("ja" if g.has_croc(0) else "nein"))
 	var n := 0
 	var was := g.world
 	for w in 100:

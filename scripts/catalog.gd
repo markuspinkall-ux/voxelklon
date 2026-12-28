@@ -156,7 +156,7 @@ static func thing(type: String) -> Dictionary:
 	return THINGS[type]
 
 ## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
-const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [1.45, -PI / 2], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)]}
+const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)]}
 
 static func has_model(model: String) -> bool:
 	return ResourceLoader.exists("res://models/%s.glb" % model.split("#")[0])
@@ -182,7 +182,7 @@ static func scene(model: String) -> Node3D:
 		turn.add_child(root)
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			var skin := mi.mesh.surface_get_material(0) as BaseMaterial3D
-			skin.metallic = 0.0   # die Vorlage des Krokodils glänzt sonst wie Blech
+			skin.metallic = 0.0
 			skin.roughness = maxf(skin.roughness, 0.7)
 			skin.roughness_texture = null
 		return turn

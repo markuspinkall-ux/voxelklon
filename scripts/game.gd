@@ -417,9 +417,9 @@ func has_croc(nr: int) -> bool:
 
 ## Schlangen und Krokodil auffüllen. Ein erlegtes Krokodil kommt erst nach zwei Tagen wieder.
 func _prowl(isle: Terrain) -> void:
-	var n := {"snake": Beast.SNAKES, "crocodile": 0, "monkey": Beast.MONKEYS if Catalog.has_model("monkey") else 0}
+	var n := {"snake": Beast.SNAKES, "crocodile": 0}
 	var nr := isles.find(isle)
-	if has_croc(nr) and clock - slain.get(nr, -1e9) > Catalog.DAY * 2.0:
+	if Catalog.has_model("crocodile") and has_croc(nr) and clock - slain.get(nr, -1e9) > Catalog.DAY * 2.0:
 		n.crocodile = 1
 	for c in crabs.values():
 		if c is Beast and c.isle == isle:
@@ -436,7 +436,7 @@ func _prowl(isle: Terrain) -> void:
 					break
 
 func _make_beast(id: int, kind: String, p: Vector3) -> Beast:
-	var b := Monkey.new() if kind == "monkey" else Beast.new()
+	var b := Beast.new()
 	b.kind = kind
 	_place_crab(b, id, p)
 	return b
@@ -453,19 +453,19 @@ func housed(p: Vector3, more := 0.0) -> bool:
 	return false
 
 func warn_beast(id: int, b: Beast) -> void:
-	_all("cl_sound", [{"snake": "hiss", "crocodile": "growl", "monkey": "monkey"}[b.kind], b.position])
-	_tell(id, {"snake": "Eine Schlange! Halt Abstand.", "crocodile": "Ein Krokodil greift an! Lauf ins Haus oder wehr dich.", "monkey": "Der Affe wehrt sich!"}[b.kind], Color(1, 0.45, 0.35))
+	_all("cl_sound", ["hiss" if b.kind == "snake" else "growl", b.position])
+	_tell(id, "Eine Schlange! Halt Abstand." if b.kind == "snake" else "Ein Krokodil greift an! Lauf ins Haus oder wehr dich.", Color(1, 0.45, 0.35))
 
 func beast_bites(b: Beast, p: Player) -> void:
 	_all("cl_bite", [b.id])
-	hurt_player(p.peer, Beast.DAMAGE[b.kind], b.position, {"snake": "wurde von einer Schlange gebissen", "crocodile": "wurde von einem Krokodil gefressen", "monkey": "hat sich mit einem Affen angelegt"}[b.kind])
+	hurt_player(p.peer, Beast.DAMAGE[b.kind], b.position, "wurde von einer Schlange gebissen" if b.kind == "snake" else "wurde von einem Krokodil gefressen")
 
 @rpc("authority", "reliable")
 func cl_bite(cid: int) -> void:
 	var b: Crab = crabs.get(cid)
 	if b is Beast:
 		b.bite()
-		fx.sound({"snake": "hiss", "crocodile": "snap", "monkey": "monkey"}[b.kind], b.position)
+		fx.sound("hiss" if b.kind == "snake" else "snap", b.position)
 
 func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
 	var f := Fish.new()

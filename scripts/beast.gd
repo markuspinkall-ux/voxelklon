@@ -2,18 +2,17 @@ class_name Beast
 extends Crab
 ## Schlangen und Krokodile. Wer ihnen zu nahe kommt oder sie angreift, wird gejagt. In Häuser kommen sie nicht.
 
-const KINDS := ["snake", "crocodile", "monkey"]
-const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "monkey": "Affe"}
+const KINDS := ["snake", "crocodile"]
+const NAME := {"snake": "Schlange", "crocodile": "Krokodil"}
 const SNAKES := 4                # auf jeder Insel
 const CROC := 45                 # Prozent der Inseln mit einem Krokodil
-const MONKEYS := 3              # auf jeder Insel mit Palmen
-const HITS := {"snake": 2, "crocodile": 7, "monkey": 3}      # Hiebe mit dem Speer
-const SEES := {"snake": 3.6, "crocodile": 8.0, "monkey": 0.0}
-const SPEED := {"snake": 2.7, "crocodile": 4.3, "monkey": 3.9}
-const REACH := {"snake": 1.3, "crocodile": 2.3, "monkey": 1.4}
-const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "monkey": 12.0}
-const PAUSE := {"snake": 2.4, "crocodile": 2.2, "monkey": 1.6}
-const LEASH := {"snake": 16.0, "crocodile": 34.0, "monkey": 40.0}
+const HITS := {"snake": 2, "crocodile": 7}      # Hiebe mit dem Speer
+const SEES := {"snake": 3.6, "crocodile": 8.0}
+const SPEED := {"snake": 2.7, "crocodile": 4.3}
+const REACH := {"snake": 1.3, "crocodile": 2.3}
+const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0}
+const PAUSE := {"snake": 2.4, "crocodile": 2.2}
+const LEASH := {"snake": 16.0, "crocodile": 34.0}
 
 var kind := "snake"
 var home := Vector3.ZERO

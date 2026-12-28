@@ -96,8 +96,6 @@ Felsen der Quelle (CC0), ebenfalls Poly Haven: „Rock Moss Set 01“ (Kless Gyz
 Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
 
 Modelle von Sketchfab, CC BY-NC 4.0, nur für nicht kommerzielle Nutzung (creativecommons.org/licenses/by-nc/4.0):
-„Crocodile - Stylized 3D Model“ von AnimalMesh 3D, verkleinerte Texturen
-sketchfab.com/3d-models/crocodile-stylized-3d-model-6e7084d2c1594f1c8a92711874fd2db1
 „Rock Stone 09 .::RAWscan::.“ von Andrea Spognetta (Spogna), vereinfacht
 sketchfab.com/3d-models/rock-stone-09-rawscan-571f06d551da489aba6302e3906a5529
 
@@ -108,7 +106,6 @@ opengameart.org/content/effort-sounds-male-audio-pack, hier sechs Aufnahmen, gek
 Trinken (CC BY 4.0): „Slurping, Sipping and Gulp 1“ von redafs, freesound.org/s/348648, hier geschnitten und wiederholt.
 Essen (CC0): „7 Eating Crunches“ von StarNinjas, opengameart.org/content/7-eating-crunches.
 Papageien (CC0): „Macaw Parrot screaming in a park“ von felix.blume, freesound.org/s/504988.
-Affen (CC0): „Monkey Sounds“ von AntumDeluge, opengameart.org/content/monkey-sounds.
 Kanone (CC0): „Cannon Shot“ von qubodup, freesound.org/s/187767. Treffer im Holz (CC0): „Wood Crash“ von benjaminpotter,
 freesound.org/s/343164, „Destroying Wood Frame“ von decadylan, freesound.org/s/825800. Kugel im Wasser (CC0):
 „rock splash“ von 13GPanska_Kubinova_Karolina, freesound.org/s/378262.
