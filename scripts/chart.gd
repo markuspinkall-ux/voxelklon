@@ -109,9 +109,9 @@ func _radar(p: Player) -> void:
 
 ## Flagge des eigenen Bündnisses
 func _flag(at: Vector2) -> void:
-	draw_line(at + Vector2(-5, 13), at + Vector2(-5, -15), Color(0.16, 0.1, 0.06), 3.0, true)
-	draw_colored_polygon(PackedVector2Array([at + Vector2(-6, -15), at + Vector2(-26, -9), at + Vector2(-6, -2)]), HOME)
-	draw_polyline(PackedVector2Array([at + Vector2(-6, -15), at + Vector2(-26, -9), at + Vector2(-6, -2)]), Color(0.05, 0.12, 0.06), 1.5, true)
+	draw_line(at + Vector2(-5, 13), at + Vector2(-5, -15), Color(0.85, 0.75, 0.55), 2.5, true)
+	draw_colored_polygon(PackedVector2Array([at + Vector2(-4, -15), at + Vector2(16, -9), at + Vector2(-4, -2)]), HOME)
+	draw_polyline(PackedVector2Array([at + Vector2(-4, -15), at + Vector2(16, -9), at + Vector2(-4, -2)]), Color(0.05, 0.12, 0.06), 1.5, true)
 
 ## Haus an der eigenen Basis, wo man zuletzt geschlafen hat
 func _base(at: Vector2) -> void:
@@ -188,7 +188,7 @@ func _map(p: Player) -> void:
 	for t in game.isles:
 		var o := game.owner_of(game.isles.find(t))
 		if o != 0 and o == game.crew_of(game.me) and game.allied(o):
-			_flag(c + t.mid * k + Vector2(-1, -0.6) * maxf(t.form.get("radius", 60.0) * k * 2.2, 4.0) - Vector2(8, 4))
+			_flag(c + t.mid * k + Vector2(0.75, -0.75) * maxf(t.form.get("radius", 60.0) * k * 2.2, 4.0) + Vector2(4, -12))
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
 	_arrow(c + Vector2(p.position.x, p.position.z) * k, Vector2(sin(yaw), cos(yaw)).angle(), 11.0, Color.WHITE)
 	_write(Vector2(c.x, 24), "Seekarte: %d von %d Inseln entdeckt" % [n, Isles.COUNT], 19, Style.GLOW)

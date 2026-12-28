@@ -675,7 +675,7 @@ func _union() -> void:
 	check(g._take_back(1, "ben", "Ben") == 0, "Wer nichts mitgebracht hat, bekommt eine neue Insel")
 	# Mehr Spieler als Heimatinseln
 	var used := {}
-	for i in 24:
+	for i in 40:
 		var k := g._found("Gast %d" % i)
 		if k != 0:
 			used[g.crews[k].isle] = true
