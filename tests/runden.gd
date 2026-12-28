@@ -83,11 +83,47 @@ func _ready() -> void:
 			var s := g.ship_spot(Vector3(d.x, 0, d.y))
 			if g.terrain.height(s.pos.x, s.pos.z) < s.pos.y + 1.2:
 				spots += 1
-		check(n.get("palm", 0) >= 50 and n.get("bamboo", 0) >= 15 and n.get("pile", 0) >= 8 and n.get("tuft", 0) >= 40 and n.get("spring", 0) == 1 and n.get("p_stone", 0) >= 20 and g.crabs.size() >= 8 and g.fishes.size() == 14 and spots >= 12,
+		check(n.get("palm", 0) >= 50 and n.get("bamboo", 0) >= 15 and n.get("pile", 0) >= 8 and n.get("tuft", 0) >= 40 and n.get("spring", 0) == 1 and n.get("p_stone", 0) >= 20 and g.crabs.size() >= 8 and g.fishes.size() == 39 and n.get("skull", 0) + n.get("hoard", 0) + n.get("p_gold", 0) == 0 and spots >= 12,
 			"Insel %d: %d Palmen, %d Bambus, %d Steinhaufen, %d Gras, %d Krabben, %d von 24 Uferstellen für das Schiff" % [i + 1, n.get("palm", 0), n.get("bamboo", 0), n.get("pile", 0), n.get("tuft", 0), g.crabs.size(), spots])
 	g._put(1, g.spawn_point(1))
 	await wait(0.5)
 	check(inv().count("pistol") == 1 and inv().count("blueprint") == 1 and g.stats[1].loaded, "Start mit Pistole, einer Kugel und Blaupause")
+	# Laufen: am Hang nicht schneller als in der Ebene, niedrige Kanten ohne Sprung
+	var top := 0.0
+	for k in 4:
+		var d := Vector2.from_angle(k * TAU / 4 + 0.2)
+		d *= g.terrain.shore(d.angle()) - 3.0
+		put(g.terrain.at(d.x, d.y) + Vector3.UP * 0.2)
+		p.bot_wish = Vector3(-d.x, 0, -d.y).normalized()
+		for i in 420:
+			var from := p.position
+			await get_tree().physics_frame
+			top = maxf(top, Vector2(p.position.x - from.x, p.position.z - from.z).length() * 60.0)
+	check(top > 4.0 and top < 4.8, "Lauftempo quer über die Insel höchstens %.1f m/s" % top)
+	put(Vector3(0, 50.3, 0))
+	var deck: Array[StaticBody3D] = []
+	for e in [[Vector3(0, 49.5, 0), Vector3(20, 1, 20)], [Vector3(-4, 50.2, 0), Vector3(4, 0.4, 4)]]:
+		var b := StaticBody3D.new()
+		var c := CollisionShape3D.new()
+		c.shape = BoxShape3D.new()
+		c.shape.size = e[1]
+		b.collision_layer = Catalog.L_STRUCT
+		b.position = e[0]
+		b.add_child(c)
+		g.add_child(b)
+		deck.append(b)
+	p.bot_wish = Vector3.ZERO
+	await wait(0.5)
+	p.bot_wish = Vector3.LEFT
+	await wait(0.9)
+	check(p.position.y > 50.35 and p.position.x < -2.5, "Kante von 40 cm ohne Sprung genommen")
+	p.bot_wish = Vector3.ZERO
+	for b in deck:
+		b.queue_free()
+	g._put(1, g.spawn_point(1))
+	await wait(0.3)
+	var shallow := g.fishes.values().filter(func(o): return o.kind == "fish" and g.terrain.height(o.position.x, o.position.z) > Terrain.WATER - 1.15).size()
+	check(shallow >= 15, "%d Fische dort, wo man stehen kann" % shallow)
 	# Werkzeuge
 	check(not harvest("palm", "wood", 1, ""), "Ohne Spitzhacke gibt die Palme kein Holz")
 	check(all(func(t): return t.type == "p_coconut").size() > 10, "Rütteln an der Palme wirft Kokosnüsse ab")
@@ -309,9 +345,10 @@ func _ready() -> void:
 	var chests := all(func(o): return o.type == "chest")
 	check(chests.size() == Catalog.CHESTS, "%d Schatztruhen auf der Insel" % chests.size())
 	var money := inv().count("gold")
+	var stock := [inv().count("wood"), inv().count("rope")]
 	put(chests[0].position + Vector3(1.2, 0.2, 0))
 	g.srv_use(chests[0].id, 8)
-	check(inv().count("gold") > money and chests[0].data != null, "Truhe gibt Gold")
+	check(inv().count("gold") > money and inv().count("wood") > stock[0] and inv().count("rope") > stock[1] and chests[0].data != null, "Truhe gibt Gold, Holz und Seile")
 	money = inv().count("gold")
 	g.srv_use(chests[0].id, 8)
 	check(inv().count("gold") == money, "aber nur einmal")
@@ -337,7 +374,7 @@ func _ready() -> void:
 	for k in 24:
 		at = p.position + Vector3(3.0, 0, 0).rotated(Vector3.UP, k * TAU / 24)
 		at = g.terrain.at(at.x, at.z)
-		if g.check_place("desk", at, 0.0, 0, p.position) == "" and at.y > 0.8:
+		if g.check_place("desk", at, 0.0, 0, p.position) == "" and at.y > 0.3:
 			break
 	g.srv_place("desk", at, 0.0, 0, hold("desk"))
 	var desks := all(func(o): return o.type == "desk")
@@ -380,6 +417,14 @@ func _ready() -> void:
 	var things := g.things.size()
 	var gold: int = g.stats[1].gold
 	g.save()
+	# So sieht ein Stand aus 0.2.1 aus: Totenköpfe und Gold liegen noch herum
+	var old := Game.saved(g.save_path)
+	old.erase("tidy")
+	for e in ["skull", "hoard", "p_gold"]:
+		old.things.append([90000 + old.things.size(), e, Vector3.ZERO, 0.0, 1.0, 0, null, 0])
+	var file := FileAccess.open(g.save_path, FileAccess.WRITE)
+	file.store_var(old)
+	file.close()
 	g._clear()
 	var ok := g._load()
 	g.stats.clear()

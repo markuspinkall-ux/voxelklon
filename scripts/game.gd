@@ -164,7 +164,6 @@ func _populate() -> void:
 			_spawn(type, at, rng.randf() * TAU)
 			count -= 1
 	place.call("spring", 1, 2.4, 6.0, 6.0)
-	place.call("skull", 3, 0.6, 30.0, 8.0)
 	place.call("chest", Catalog.CHESTS, 1.4, 30.0, 14.0)
 	place.call("palm", 34, 0.9, 1.7, 4.5)
 	place.call("palm", 46, 1.7, 30.0, 4.5)
@@ -174,25 +173,21 @@ func _populate() -> void:
 	place.call("p_stone", 40, 0.5, 30.0, 2.4)
 	place.call("p_wood", 22, 0.3, 1.2, 2.6)
 	place.call("p_coconut", 16, 0.5, 5.0, 2.4)
-	place.call("p_gold", 9, 0.4, 30.0, 6.0)
-	for t in things.values():
-		if t.type == "chest":
-			var p: Vector3 = t.position + Vector3(1.1, 0, 0.4)
-			_spawn("hoard", terrain.at(p.x, p.z), 0.0)
 	for i in 11:
 		_spawn_crab()
 	_stock()
 
 ## Fische und Haie auffüllen
 func _stock() -> void:
-	var n := {"fish": 9, "tuna": 3, "shark": 2}
+	var n := Fish.COUNT.duplicate()
 	for f in fishes.values():
 		n[f.kind] -= 1
 	for k in n:
 		for i in n[k]:
 			var f := _make_fish(next_crab, k, Vector3.ZERO)
 			next_crab = next_crab % 60000 + 1
-			f.position = f._sea(rng.randf() * TAU, rng.randf_range(5.0, 14.0) if k != "shark" else 30.0)
+			f.shy = k == "fish" and i % 4 == 0   # drei von vier Fischen bleiben im flachen Wasser
+			f.position = f._sea(rng.randf() * TAU, f.out())
 			f.roam()
 
 func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
@@ -256,7 +251,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": _thing_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": _thing_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew, "tidy": true})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -276,6 +271,8 @@ func _load() -> bool:
 	_build_world(d.map)
 	quiet = true
 	for t in d.things:
+		if t[1] in ["skull", "hoard"] or (t[1] == "p_gold" and not d.has("tidy")):
+			continue   # lag bis 0.2.1 auf der Insel herum
 		if t[1] == "boat":
 			t[6] = []   # niemand sitzt mehr darin
 		cl_thing(t)
@@ -327,6 +324,8 @@ func cl_thing(d: Array) -> void:
 	things[d[0]] = t
 	if t.def.kind == "boat":
 		boats[t.id] = t
+	if visual and terrain and not t.def.kind in ["node", "pickup", "boat"]:
+		terrain.clear(t.position, {"build": 2.4, "ship": 6.0}.get(t.def.kind, 1.2))
 	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
 		fx.sound("build", t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
@@ -612,7 +611,7 @@ func _grow() -> void:
 		_hide_chest()
 	if crabs.size() < 11 and rng.randf() < 0.03:
 		_spawn_crab()
-	if rng.randf() < 0.01:
+	if rng.randf() < 0.03:
 		_stock()
 
 # --- Fischerboot ------------------------------------------------------------------
@@ -1098,11 +1097,17 @@ func srv_use(tid: int, sel: int) -> void:
 			if t.data == null:
 				_set_data(tid, clock)
 				_all("cl_sound", ["build", t.position])
-				_give(id, "gold", rng.randi_range(8, 25))
-				var l: Array = Catalog.LOOT[rng.randi() % Catalog.LOOT.size()]
-				_give(id, l[0], rng.randi_range(l[1], l[2]))
-				if rng.randf() < Catalog.SPYGLASS_CHANCE:
-					_give(id, "spyglass", 1)
+				var loot := Catalog.LOOT.duplicate()
+				if rng.randf() < Catalog.EXTRA_CHANCE:
+					loot.append(Catalog.LOOT_EXTRA[rng.randi() % Catalog.LOOT_EXTRA.size()])
+				if rng.randf() < Catalog.SPYGLASS_CHANCE and s.inv.count("spyglass") == 0:
+					loot.append(["spyglass", 1, 1])
+				var found := []
+				for l in loot:
+					var n := rng.randi_range(l[1], l[2])
+					_give(id, l[0], n)
+					found.append("%d %s" % [n, Catalog.ITEMS[l[0]].name])
+				_tell(id, "In der Truhe: " + ", ".join(found), Color(1, 0.85, 0.45))
 		"boat":
 			if boat_of(id) == null and t.data.size() < Catalog.SEATS.size():
 				_set_data(tid, t.data + [id])

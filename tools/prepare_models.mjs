@@ -269,27 +269,12 @@ if (want('pitcher')) {
   await d.transform(prune());
   await save(d, 'pitcher');
 }
-if (want('gold')) { // Goldhaufen, unten offen: Ursprung etwas tiefer, damit er im Sand sitzt
-  const d = await io.read(`${src}/pirate_gold_pile.glb`);
-  await writeStatic(d, 'gold', [{ name: 'gold', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 0.9 / (b[0] - a[0]) }]);
-  plain(d, 0.5);
-  await d.transform(tex(512), prune());
-  await save(d, 'gold');
-}
 if (want('coins')) {
   const d = await io.read(`${src}/pirate_gold_coins_-_hand-painted.glb`);
   await writeStatic(d, 'coins', meshNodes(d).slice(0, 1).map(n => ({ name: 'coin', prims: prims(n), scale: longest(0.16) })));
   plain(d, 0.5);
   await d.transform(tex(256), prune());
   await save(d, 'coins');
-}
-if (want('skull')) {
-  const d = await io.read(`${src}/pirate_skull.glb`);
-  await writeStatic(d, 'skull', [{ name: 'skull', prims: meshNodes(d).flatMap(n => prims(n)), scale: height(0.42) }]);
-  plain(d);
-  await reduce(d, 2500, 0.02);
-  await d.transform(tex(512), prune());
-  await save(d, 'skull');
 }
 if (want('flotsam')) { // Einzelteile aus der Sammlung „Pirate Ship Assets“, nach ihrer Lage auf dem Tisch getrennt
   const d = await io.read(`${src}/pirate_ship_assets.glb`), all = meshNodes(d).flatMap(n => prims(n));
@@ -477,4 +462,52 @@ if (want('boat')) { // Fischerboot, Bug nach -Z
   const d = await io.read(`${src}/fishing_boat.glb`);
   await writeStatic(d, 'boat', [{ name: 'boat', merge: true, prims: turned(d, rotY(Math.PI)), scale: longest(4.2) }]);
   plain(d); await d.transform(tex(1024), prune()); await save(d, 'boat');
+}
+if (want('fern')) {
+  const d = await io.read(`${src}/plant_bush.glb`);
+  await writeStatic(d, 'fern', [{ name: 'fern', prims: meshNodes(d).flatMap(n => prims(n)), scale: (a, b) => 1.7 / (b[0] - a[0]) }]);
+  plain(d, 1);
+  for (const m of d.getRoot().listMaterials()) m.setAlphaMode('MASK').setAlphaCutoff(0.4).setDoubleSided(true);
+  await d.transform(tex(512, 'png'), prune());
+  await bleed(d);
+  await save(d, 'fern');
+}
+if (want('wildgrass')) { // aus „Grass“ nur der einzelne Büschel, davon jeder siebte Halm, dafür breiter
+  const d = await io.read(`${src}/grass_neu.glb`);
+  await d.transform(metalRough(), weld());
+  await writeStatic(d, 'wildgrass', [{ name: 'wildgrass', prims: meshNodes(d).filter(n => /^Grass1_/.test(n.getName())).flatMap(n => prims(n)), scale: height(0.9) }]);
+  for (const p of d.getRoot().listMeshes().flatMap(m => m.listPrimitives())) {
+    const I = p.getIndices().getArray(), P = p.getAttribute('POSITION').getArray(), up = Array.from({ length: P.length / 3 }, (_, i) => i);
+    const find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    for (let i = 0; i < I.length; i += 3) { up[find(I[i + 1])] = find(I[i]); up[find(I[i + 2])] = find(I[i]); }
+    const no = new Map(), mid = []; for (let i = 0; i < up.length; i++) { const r = find(i); if (!no.has(r)) { no.set(r, no.size); mid.push([0, 0, 0]); } const m = mid[no.get(r)]; m[0] += P[i * 3]; m[1] += P[i * 3 + 2]; m[2]++; }
+    const stay = i => no.get(find(i)) % 7 === 0;
+    for (let i = 0; i < up.length; i++) { const m = mid[no.get(find(i))]; for (const [k, c] of [[0, m[0] / m[2]], [2, m[1] / m[2]]]) P[i * 3 + k] = c + (P[i * 3 + k] - c) * 1.5; }
+    const idx = []; for (let i = 0; i < I.length; i += 3) if (stay(I[i])) idx.push(I[i], I[i + 1], I[i + 2]);
+    console.log('   Halme', no.size, 'Dreiecke', idx.length / 3);
+    p.getAttribute('POSITION').setArray(P); p.getIndices().setArray(new Uint32Array(idx));
+  }
+  plain(d, 1);
+  for (const m of d.getRoot().listMaterials()) m.setAlphaMode('MASK').setAlphaCutoff(0.3).setDoubleSided(true);
+  await d.transform(tex(256, 'png'), prune());
+  await bleed(d);
+  await save(d, 'wildgrass');
+}
+if (want('starfish')) {
+  const d = await io.read(`${src}/starfish.glb`);
+  await writeStatic(d, 'starfish', [{ name: 'starfish', prims: meshNodes(d).flatMap(n => prims(n)), scale: longest(0.4) }]);
+  plain(d, 0.8); await reduce(d, 1200, 0.02);
+  await d.transform(tex(256), prune()); await save(d, 'starfish');
+}
+if (want('seahorse')) {
+  const d = await io.read(`${src}/seahorse_sf.glb`);
+  await writeStatic(d, 'seahorse', [{ name: 'seahorse', merge: true, prims: meshNodes(d).flatMap(n => prims(n)), scale: height(0.45) }]);
+  plain(d, 0.7); await reduce(d, 2500, 0.02);
+  await d.transform(tex(512), prune()); await save(d, 'seahorse');
+}
+if (want('mermaid')) { // „Ocean's Blossom“, 978.000 Dreiecke
+  const d = await io.read(`${src}/oceans_blossom.glb`);
+  await writeStatic(d, 'mermaid', [{ name: 'mermaid', merge: true, prims: meshNodes(d).flatMap(n => prims(n)), scale: height(2.0) }]);
+  plain(d, 0.55); await reduce(d, 16000, 0.02);
+  await d.transform(tex(1024), prune()); await save(d, 'mermaid');
 }

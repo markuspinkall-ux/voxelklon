@@ -412,7 +412,7 @@ F1   Hilfe,   Esc   Pause
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf.
-In den Schatztruhen steckt Gold, Baumaterial und manchmal ein Fernglas."""
+In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
 	pause = PanelContainer.new()
@@ -626,7 +626,7 @@ func _prompt(p: Player) -> String:
 					return "Links klicken: Steine und Feuerstein" if it == "pick" else "Steinhaufen: Spitzhacke nötig"
 				return "Links klicken: %s ernten" % ("Gras" if t.type == "tuft" else "Bambus")
 			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
-			"chest": return "E  Truhe öffnen" if t.data == null else "Die Truhe ist leer"
+			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
 			"hammock": return "E  schlafen, danach wachst du immer hier auf"

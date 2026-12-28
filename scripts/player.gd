@@ -384,17 +384,23 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 			velocity.y = 5.6
 	else:
 		velocity.y -= 15.0 * dt
-	# Kleine Stufen wie die Kante eines Hausbodens ohne Sprung nehmen
+	# Kleine Stufen wie die Kante eines Hausbodens ohne Sprung nehmen. Nur vor einer Wand, denn Schrägen läuft man
+	# von selbst hinauf, und der Schritt nach vorn zählt vom Weg ab. Sonst würde man am Hang immer schneller.
 	var flat := Vector3(velocity.x, 0, velocity.z)
+	var stepped := false
 	if is_on_floor() and velocity.y <= 0.0 and flat.length() > 0.5:
 		var ahead := flat.normalized() * 0.12
-		if test_move(global_transform, ahead) and not test_move(global_transform, Vector3.UP * 0.45) \
+		var hit := KinematicCollision3D.new()
+		if test_move(global_transform, ahead, hit) and hit.get_normal().y < cos(floor_max_angle) \
+				and not test_move(global_transform, Vector3.UP * 0.45) \
 				and not test_move(global_transform.translated(Vector3.UP * 0.45), ahead * 2.0):
 			var before := position.y
-			position += Vector3.UP * 0.45 + ahead
+			position += Vector3.UP * 0.45 + flat * dt
 			move_and_collide(Vector3.DOWN * 0.45)
 			lift -= position.y - before
-	move_and_slide()
+			stepped = true
+	if not stepped:
+		move_and_slide()
 	var out := Vector2(position.x, position.z)
 	if out.length() > Terrain.LIMIT:
 		out = out.limit_length(Terrain.LIMIT)

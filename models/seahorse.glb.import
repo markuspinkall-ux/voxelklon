@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cg1k4iyextwth"
-path="res://.godot/imported/skull.glb-aa9d42688f7b6a798c4f16b8828c35ed.scn"
+uid="uid://cxy5lxlykhsts"
+path="res://.godot/imported/seahorse.glb-b84629a4690ddb421c145ed353dfd006.scn"
 
 [deps]
 
-source_file="res://models/skull.glb"
-dest_files=["res://.godot/imported/skull.glb-aa9d42688f7b6a798c4f16b8828c35ed.scn"]
+source_file="res://models/seahorse.glb"
+dest_files=["res://.godot/imported/seahorse.glb-b84629a4690ddb421c145ed353dfd006.scn"]
 
 [params]
 

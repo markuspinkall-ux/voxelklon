@@ -139,7 +139,9 @@ func build(visual: bool) -> void:
 	add_child(mi)
 	_sea()
 	_cover()
+	_flora()
 	_reef()
+	_shore_life()
 
 const SEA := """
 shader_type spatial;
@@ -180,9 +182,11 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 0.45;
 	float k = 1.0 - exp(-deep * 0.33);
 	ALBEDO = mix(vec3(0.10, 0.52, 0.50), vec3(0.01, 0.13, 0.24), clamp(k, 0.0, 1.0));
-	float foam = (1.0 - smoothstep(0.0, 0.5 + 0.25 * sin(TIME * 0.8 + w.x * 0.3 + w.z * 0.2), deep)) * smoothstep(0.35, 0.6, n.x * 0.6 + n.y * 0.5);
+	// Durchsichtig ist es nach der Tiefe senkrecht nach unten, damit man vom Ufer aus die Fische sieht
+	float under = deep * abs((INV_VIEW_MATRIX * vec4(normalize(VERTEX), 0.0)).y) / max(-normalize(VERTEX).z, 0.1);
+	float foam = (1.0 - smoothstep(0.0, 0.17 + 0.07 * sin(TIME * 0.8 + w.x * 0.3 + w.z * 0.2), under)) * smoothstep(0.35, 0.6, n.x * 0.6 + n.y * 0.5);
 	ALBEDO = mix(ALBEDO, vec3(0.92), foam * 0.75);
-	ALPHA = clamp(0.28 + k * 0.72 + foam, 0.0, 1.0);
+	ALPHA = clamp(0.1 + (1.0 - exp(-under * 0.38)) * 0.9 + foam, 0.0, 1.0);
 	ROUGHNESS = 0.12;
 	SPECULAR = 0.5;
 	}
@@ -234,6 +238,7 @@ const GRASS := """
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform vec3 tint = vec3(1.0);
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float bend = max(VERTEX.y, 0.0);
@@ -242,7 +247,7 @@ void vertex() {
 }
 void fragment() {
 	vec4 c = texture(tex, UV);
-	ALBEDO = c.rgb * COLOR.rgb;
+	ALBEDO = c.rgb * COLOR.rgb * tint;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.3;
 	ROUGHNESS = 1.0;
@@ -288,6 +293,94 @@ func _cover() -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.visibility_range_end = [30.0, 45.0, 60.0][Cfg.quality]
 			add_child(mi)
+
+## Farne und Wildgras in Gruppen, nur zur Zierde. Wo etwas gebaut wird, verschwinden sie.
+var plants: Array[MeshInstance3D] = []
+
+func _flora() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(heights) + 1
+	for e in [["fern", [70, 120, 180][Cfg.quality], 0.7, 1.5, Vector3(0.36, 0.44, 0.24)], ["wildgrass", [60, 110, 170][Cfg.quality], 0.55, 1.1, Vector3(0.6, 0.64, 0.42)]]:
+		var src := Catalog.scene(e[0])
+		var mesh: Mesh = src.find_children("*", "MeshInstance3D", true, false)[0].mesh
+		src.free()
+		var mats := []
+		for i in mesh.get_surface_count():
+			var m := ShaderMaterial.new()
+			m.shader = Shader.new()
+			m.shader.code = GRASS
+			m.set_shader_parameter("tex", mesh.surface_get_material(i).albedo_texture)
+			m.set_shader_parameter("tint", e[4])
+			mats.append(m)
+		for group in e[1]:
+			var mid := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
+			for i in rng.randi_range(2, 5):
+				var p := mid + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.5, 2.6)
+				var y := height(p.x, p.y)
+				if y < 1.75 or absf(height(p.x + 1, p.y) - y) > 0.8 or absf(height(p.x, p.y + 1) - y) > 0.8:
+					continue
+				var c := MeshInstance3D.new()
+				c.mesh = mesh
+				for k in mats.size():
+					c.set_surface_override_material(k, mats[k])
+				c.transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(e[2], e[3])), Vector3(p.x, y - 0.04, p.y))
+				c.visibility_range_end = [35.0, 55.0, 80.0][Cfg.quality]
+				c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(c)
+				plants.append(c)
+
+func clear(at: Vector3, r: float) -> void:
+	for i in range(plants.size() - 1, -1, -1):
+		if Vector2(plants[i].position.x - at.x, plants[i].position.z - at.z).length() < r:
+			plants[i].queue_free()
+			plants.remove_at(i)
+
+const SEAHORSE := """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+void vertex() {
+	vec3 o = MODEL_MATRIX[3].xyz;
+	float t = TIME * 0.8 + o.x * 3.0 + o.z;
+	float tail = 1.0 - smoothstep(0.0, 0.25, VERTEX.y);
+	VERTEX.z += sin(t * 1.7) * tail * 0.03;
+	VERTEX += vec3(sin(t * 0.31) * 0.35, sin(t) * 0.12, cos(t * 0.23) * 0.35);
+}
+void fragment() {
+	ALBEDO = texture(tex, UV).rgb;
+	ROUGHNESS = 0.7;
+}
+"""
+
+## Seesterne im flachen Wasser und am Strand, Seepferdchen über dem Grund
+func _shore_life() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(heights) + 2
+	for e in [["starfish", 46, -1.0, 9.0], ["seahorse", 40, 8.0, 24.0]]:
+		var src := Catalog.scene(e[0])
+		var mesh: Mesh = src.find_children("*", "MeshInstance3D", true, false)[0].mesh
+		src.free()
+		var mat: ShaderMaterial = null
+		if e[0] == "seahorse":
+			mat = ShaderMaterial.new()
+			mat.shader = Shader.new()
+			mat.shader.code = SEAHORSE
+			mat.set_shader_parameter("tex", mesh.surface_get_material(0).albedo_texture)
+		for i in e[1]:
+			var a := rng.randf() * TAU
+			var p := Vector2.from_angle(a) * (shore(a) + rng.randf_range(e[2], e[3]))
+			var y := height(p.x, p.y)
+			var c := MeshInstance3D.new()
+			c.mesh = mesh
+			if mat:
+				c.material_override = mat
+				y += rng.randf_range(0.2, 0.7)
+				c.extra_cull_margin = 0.6
+			else:
+				y -= 0.015
+			c.transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 1.2)), Vector3(p.x, y, p.y))
+			c.visibility_range_end = [18.0, 28.0, 38.0][Cfg.quality]
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(c)
 
 ## Korallenriffe am Meeresgrund, nur zur Zierde: Gruppen aus verschiedenen Arten, auf jedem Rechner gleich
 const CORALS := ["coral", "coral", "coral_piece", "coral_piece", "coral_tubes", "coral_brain", "urchin",
