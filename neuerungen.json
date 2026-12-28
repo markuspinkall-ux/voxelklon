@@ -14,6 +14,14 @@
     "behoben": []
   },
   {
+    "version": "0.11.0",
+    "titel": "Brecher haben Folgen",
+    "neu": [
+      "Brecher drücken Wasser in den Laderaum, im Gewitter viel mehr. Ein volles Schiff fährt langsamer, in ruhigem Wasser läuft es wieder leer. Ohne Leck sinkt es dadurch nie",
+      "Wer an Deck steht, wird von einem Brecher über das Deck gespült, bis die Bordwand hält. Am Steuer, in den Wanten, in der Koje und unter Deck stehst du sicher"
+    ]
+  },
+  {
     "version": "0.10.0",
     "titel": "Hohe See, Fischschwärme und neue Figuren",
     "neu": [

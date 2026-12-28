@@ -94,6 +94,9 @@ func _ready() -> void:
 	# Meer
 	await hold("bucket")
 	var sea := g.home.coast_at(1.0, 0.5)
+	for o in g.things.values():   # Muscheln vor den Füßen gehen beim Drücken von E vor
+		if o.type == "p_mussel_raw" and o.position.distance_to(sea) < 7.0:
+			g.cl_gone(o.id, false)
 	await go(sea, Vector3.ZERO)
 	await aim(g.home.coast_at(1.0, 4.0))
 	await frames(6)
