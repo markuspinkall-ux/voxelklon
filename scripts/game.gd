@@ -3,38 +3,37 @@ extends Node3D
 ## Spielablauf. Der Server entscheidet über Insel, Inventare, Krabben und Schiff,
 ## die Clients zeigen an und melden Bewegung und Wünsche.
 
-enum { PLAY, SAIL, WON }
-const PHASE_NAME := ["Gestrandet", "Legt ab", "Entkommen"]
 const SAVE_FORMAT := 1
-const SAIL_TIME := 17.0
 const PLACED := ["fire", "desk", "hammock", "boat"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
 signal inv_changed
-signal phase_changed
 signal slept
 signal ended(reason: String)
 
 var is_server := true
 var visual := true
 var me := 1
-var terrain: Terrain
+var terrain: Terrain      # die Heimatinsel, sie bleibt immer wach
+var isles: Array[Terrain] = []   # alle Inseln, vorn die Heimatinsel
+var world := 0            # Zahl, aus der die Karte entsteht
+var sea: Sea
 var env: DayNight
 var fx: Fx
 ## Bündnis, dem diese Insel gehört. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
-## Bisher gibt es eine Insel und ein Bündnis. Weitere Inseln sind später je ein eigenes Game mit eigenem Stand.
+## Bisher gibt es ein Bündnis. Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
 var owner_crew := 1
 var things := {}
 var boats := {}     # Nummer → Boot, steht auch in things
+var big: Thing      # der Einmaster, steht auch in things
+var waiting := {}   # Nummer → Beschreibung: Dinge einer erwachten Insel, die gleich angelegt werden
 var crabs := {}
 var fishes := {}
 var players := {}   # Peer-Nummer → Player
 var roster := {}    # Peer-Nummer → {name, skin}
-var phase := PLAY
 var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
-var phase_t := 0.0
 var ready_to_play := false
 var dead_crabs := {}
 
@@ -66,9 +65,11 @@ func _ready() -> void:
 	if visual:
 		env = DayNight.new()
 		add_child(env)
-		var sea := Sealife.new()
-		sea.game = self
+		sea = Sea.new()
 		add_child(sea)
+		var life := Sealife.new()
+		life.game = self
+		add_child(life)
 	if is_server:
 		rng.randomize()
 		if not Net.args.has("frisch"):   # Tests lassen Spielstände in Ruhe
@@ -77,6 +78,8 @@ func _ready() -> void:
 		multiplayer.peer_connected.connect(_peer_connected)
 		if not _load():
 			_new_island()
+		if Net.args.has("schiff"):
+			_gift()
 		if Net.dedicated:
 			ready_to_play = true
 			print("Server bereit: UDP-Port %d, Version %s, Tag %d" % [Net.port, Net.version, day()])
@@ -99,14 +102,166 @@ func daytime() -> float:
 
 # --- Insel ----------------------------------------------------------------------
 
-func _build_world(map: Dictionary) -> void:
-	if terrain:
-		remove_child(terrain)
-		terrain.queue_free()
+func _build_world(map: Dictionary, number: int) -> void:
+	for t in isles:
+		remove_child(t)
+		t.queue_free()
+	isles.clear()
+	world = number
 	terrain = Terrain.new()
 	terrain.unpack(map)
 	add_child(terrain)
+	isles.append(terrain)
 	terrain.build(visual)
+	for f in Isles.plan(world):
+		var t := Terrain.new()
+		t.form = f
+		t.mid = f.mid
+		add_child(t)
+		isles.append(t)
+	_near = terrain
+
+var _near: Terrain
+
+## Die nächste Insel. Meist ist es dieselbe wie beim letzten Mal.
+func isle_at(x: float, z: float) -> Terrain:
+	var p := Vector2(x, z)
+	if _near and p.distance_to(_near.mid) < Isles.GAP / 2.0:
+		return _near
+	var best := 1e9
+	for t in isles:
+		var d := p.distance_squared_to(t.mid)
+		if d < best:
+			best = d
+			_near = t
+	return _near
+
+func height(x: float, z: float) -> float:
+	return isle_at(x, z).height(x, z)
+
+func at(x: float, z: float) -> Vector3:
+	return Vector3(x, height(x, z), z)
+
+func isle_of(p: Vector3) -> Terrain:
+	return isle_at(p.x, p.z)
+
+## Der Server weckt Inseln, denen jemand nahe kommt, und legt verlassene schlafen
+func _watch() -> void:
+	for nr in range(1, isles.size()):
+		var t := isles[nr]
+		var d := 1e9
+		for p in players.values():
+			d = minf(d, t.from_mid(p.net_pos))
+		if t.state == Terrain.ASLEEP and d < Isles.WAKE:
+			t.fresh = not t.known
+			t.prepare(t.fresh)
+		elif t.state == Terrain.AWAKE and d > Isles.DOZE:
+			_doze(nr)
+
+func _awake(nr: int) -> void:
+	var t := isles[nr]
+	var list := t.stored
+	if t.fresh:
+		list = []
+		for e in t.found:
+			list.append([next_id, e[0], e[1], e[2], float(Catalog.thing(e[0]).get("hp", 1)), 0, null, 0])
+			next_id += 1
+	elif clock - t.left > Catalog.DAY:   # nach einem Tag hat das Meer etwas Neues gebracht
+		var rng_ := RandomNumberGenerator.new()
+		rng_.randomize()
+		for e in Isles.spread(t, rng_, list.map(func(o): return o[2]), "chest", 1, 1.1, 30.0, 5.0, t.form.radius):
+			list.append([next_id, e[0], e[1], e[2], 1.0, 0, null, 0])
+			next_id += 1
+	t.known = true
+	t.found = []
+	t.stored = []
+	_all("cl_wake", [nr, t.pack(), list])
+	for i in 6:
+		_spawn_crab(t)
+	_stock(t)
+
+@rpc("authority", "reliable")
+func cl_wake(nr: int, map: Dictionary, list: Array) -> void:
+	var t := isles[nr]
+	if not is_server:
+		if t.state != Terrain.ASLEEP:
+			t.sleep()
+		t.unpack(map)
+		t.prepare(false)
+	for d in list:
+		waiting[d[0]] = d
+
+func _doze(nr: int) -> void:
+	var t := isles[nr]
+	t.stored = _belongings(t)
+	t.left = clock
+	_all("cl_doze", [nr])
+	for all in [crabs, fishes]:
+		for id in all.keys():
+			if all[id].isle == t:
+				all[id].queue_free()
+				all.erase(id)
+
+## Alles, was auf einer Insel liegt und steht. Schiff und Boote gehören dem Meer.
+func _belongings(t: Terrain) -> Array:
+	return _thing_list().filter(func(d): return isle_of(d[2]) == t and not d[1] in ["ship", "boat"])
+
+@rpc("authority", "reliable")
+func cl_doze(nr: int) -> void:
+	for d in _belongings(isles[nr]):
+		waiting.erase(d[0])
+		_free_thing(d[0])
+	isles[nr].sleep()
+
+@rpc("authority", "reliable")
+func cl_seen(nr: int) -> void:
+	isles[nr].seen = true
+	var n := isles.filter(func(t): return t.seen).size()
+	message.emit("Ihr habt „%s“ entdeckt, %d von %d Inseln." % [isles[nr].form.name, n, Isles.COUNT], Color(1, 0.9, 0.5))
+	if visual:
+		Sfx.play("stage")
+
+func _seen_list() -> Array:
+	return range(1, isles.size()).filter(func(i): return isles[i].seen)
+
+## Rechnet fertig, was im Hintergrund lief, und legt wartende Dinge an, ohne dass das Bild stockt
+func _tend() -> void:
+	for nr in range(1, isles.size()):
+		var t := isles[nr]
+		if t.done():
+			t.finish(visual)
+			if is_server:
+				_awake(nr)
+			return
+	var start := Time.get_ticks_usec()
+	for id in waiting.keys():
+		_fetch(id)
+		if visual and Time.get_ticks_usec() - start > 2500:
+			break
+	if not visual:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	sea.follow(cam.global_position)
+	for t in isles:
+		if not t.form.is_empty() and t.far == null:
+			t.sketch()   # eine je Bild
+			return
+		if t.state == Terrain.AWAKE and not t.decorated and t.from_mid(cam.global_position) < Isles.DOZE:
+			_plant(t)
+
+func _plant(t: Terrain) -> void:
+	await t.decorate(true)
+	for o in things.values():
+		if o.def.kind in ["build", "fire", "desk", "spring"]:
+			t.clear(o.position, 2.4)
+
+func _fetch(id: int) -> void:
+	if waiting.has(id):
+		var d: Array = waiting[id]
+		waiting.erase(id)
+		_add(d)
 
 func _clear() -> void:
 	for id in things.keys():
@@ -118,6 +273,7 @@ func _clear() -> void:
 		fishes[id].queue_free()
 	fishes.clear()
 	dead_crabs.clear()
+	waiting.clear()
 
 func _new_island() -> void:
 	_clear()
@@ -126,7 +282,7 @@ func _new_island() -> void:
 	clock = 120.0
 	var t := Terrain.new()
 	t.generate(int(Net.args.get("seed", rng.randi())))
-	_build_world(t.pack())
+	_build_world(t.pack(), int(Net.args.get("seed", rng.randi())))
 	t.free()
 	quiet = true
 	_populate()
@@ -146,23 +302,8 @@ func _populate() -> void:
 		_spawn(e[0], p, rng.randf() * TAU)
 		taken.append(p)
 	var place := func(type: String, count: int, lo: float, hi: float, gap: float) -> void:
-		var tries := 0
-		while count > 0 and tries < 6000:
-			tries += 1
-			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
-			var at := terrain.at(p.x, p.y)
-			if at.y < lo or at.y > hi or absf(terrain.height(p.x + 1, p.y) - at.y) > 0.75 or absf(terrain.height(p.x, p.y + 1) - at.y) > 0.75:
-				continue
-			var free := true
-			for q in taken:
-				if Vector2(q.x - at.x, q.z - at.z).length_squared() < gap * gap:
-					free = false
-					break
-			if not free:
-				continue
-			taken.append(at)
-			_spawn(type, at, rng.randf() * TAU)
-			count -= 1
+		for e in Isles.spread(terrain, rng, taken, type, count, lo, hi, gap):
+			_spawn(e[0], e[1], e[2])
 	place.call("spring", 1, 2.4, 6.0, 6.0)
 	place.call("chest", Catalog.CHESTS, 1.4, 30.0, 14.0)
 	place.call("palm", 34, 0.9, 1.7, 4.5)
@@ -174,17 +315,18 @@ func _populate() -> void:
 	place.call("p_wood", 22, 0.3, 1.2, 2.6)
 	place.call("p_coconut", 16, 0.5, 5.0, 2.4)
 	for i in 11:
-		_spawn_crab()
-	_stock()
+		_spawn_crab(terrain)
+	_stock(terrain)
 
 ## Fische und Haie auffüllen
-func _stock() -> void:
-	var n := Fish.COUNT.duplicate()
+func _stock(isle: Terrain) -> void:
+	var n := (Fish.COUNT if isle == terrain else Fish.ABROAD).duplicate()
 	for f in fishes.values():
-		n[f.kind] -= 1
+		if f.isle == isle:
+			n[f.kind] -= 1
 	for k in n:
 		for i in n[k]:
-			var f := _make_fish(next_crab, k, Vector3.ZERO)
+			var f := _make_fish(next_crab, k, Vector3(isle.mid.x, 0, isle.mid.y))
 			next_crab = next_crab % 60000 + 1
 			f.shy = k == "fish" and i % 4 == 0   # drei von vier Fischen bleiben im flachen Wasser
 			f.position = f._sea(rng.randf() * TAU, f.out())
@@ -195,6 +337,7 @@ func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
 	f.id = id
 	f.kind = kind
 	f.game = self
+	f.isle = isle_of(p)
 	f.position = p
 	fishes[id] = f
 	add_child(f)
@@ -204,11 +347,9 @@ func warn_shark(id: int) -> void:
 	_tell(id, "Ein Hai hat dich entdeckt! Raus aus dem Wasser!", Color(1, 0.45, 0.35))
 	_one(id, "cl_sound", ["shark", players[id].net_pos])
 
-func _spawn_crab() -> void:
+func _spawn_crab(isle: Terrain) -> void:
 	for tries in 40:
-		var a := rng.randf() * TAU
-		var d := Vector2.from_angle(a) * (terrain.shore(a) - rng.randf_range(0.0, 8.0))
-		var p := terrain.at(d.x, d.y)
+		var p := isle.coast_at(rng.randf() * TAU, -rng.randf_range(0.0, 8.0))
 		var near := false
 		for q in players.values():
 			near = near or q.net_pos.distance_to(p) < 16.0
@@ -221,6 +362,7 @@ func _make_crab(id: int, p: Vector3) -> Crab:
 	var c := Crab.new()
 	c.id = id
 	c.game = self
+	c.isle = isle_of(p)
 	c.position = p
 	c.rotation.y = randf() * TAU
 	crabs[id] = c
@@ -233,25 +375,41 @@ func _thing_list() -> Array:
 	var list := []
 	for t in things.values():
 		list.append([t.id, t.type, t.position, t.rotation.y, t.hp, t.parent_id, t.data, t.crew])
-	return list
+	return list + waiting.values()
 
 func world_state() -> Array:
-	return [terrain.pack(), _thing_list(), phase, clock]
+	var up := []
+	for nr in range(1, isles.size()):
+		if isles[nr].state == Terrain.AWAKE:
+			up.append([nr, isles[nr].pack()])
+	return [terrain.pack(), world, up, _seen_list(), _thing_list(), clock]
 
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin}
+		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "aboard": aboard(id)}
 
 func save() -> void:
-	if save_path == "" or terrain == null or phase != PLAY:
+	if save_path == "" or terrain == null:
 		return
 	for id in stats:
 		_remember(id)
+	# Dinge auf fremden Inseln stehen bei ihrer Insel, der Rest gehört zur Heimat und zum Meer
+	var far := {}
+	var list := []
+	for nr in range(1, isles.size()):
+		if isles[nr].known:
+			far[nr] = {"map": isles[nr].pack(), "things": isles[nr].stored.duplicate(), "left": isles[nr].left if isles[nr].state != Terrain.AWAKE else clock}
+	for d in _thing_list():
+		var nr := isles.find(isle_of(d[2]))
+		if far.has(nr) and isles[nr].state == Terrain.AWAKE and not d[1] in ["ship", "boat"]:
+			far[nr].things.append(d)
+		else:
+			list.append(d)
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": _thing_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew, "tidy": true})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "seen": _seen_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew, "tidy": true})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -268,13 +426,26 @@ func _load() -> bool:
 	var d := saved(save_path)
 	if d.is_empty():
 		return false
-	_build_world(d.map)
+	_build_world(d.map, d.get("world", rng.randi()))   # bis 0.2.7 gab es nur die eine Insel
 	quiet = true
+	for nr in d.get("isles", {}):
+		var t := isles[nr]
+		var e: Dictionary = d.isles[nr]
+		t.unpack(e.map)
+		t.stored = e.things
+		t.left = e.left
+		t.known = true
+		for o in e.things:
+			next_id = maxi(next_id, o[0] + 1)
+	for nr in d.get("seen", []):
+		isles[nr].seen = true
 	for t in d.things:
 		if t[1] in ["skull", "hoard"] or (t[1] == "p_gold" and not d.has("tidy")):
 			continue   # lag bis 0.2.1 auf der Insel herum
 		if t[1] == "boat":
 			t[6] = []   # niemand sitzt mehr darin
+		if t[1] == "ship":
+			t[6].merge({"aboard": [], "helm": 0}, true)
 		cl_thing(t)
 		next_id = maxi(next_id, t[0] + 1)
 	regrow = d.regrow
@@ -284,14 +455,26 @@ func _load() -> bool:
 	owner_crew = d.owner
 	_unearth()
 	for i in 11:
-		_spawn_crab()
-	_stock()
+		_spawn_crab(terrain)
+	_stock(terrain)
 	quiet = false
 	return true
 
-func _forget() -> void:
-	if save_path != "" and FileAccess.file_exists(save_path):
-		DirAccess.remove_absolute(save_path)
+## Startwunsch "--schiff": ein fertiger Einmaster am Strand, falls noch keiner fertig ist
+func _gift() -> void:
+	if ship_stage() >= Catalog.SHIP.size():
+		return
+	if big:
+		cl_gone(big.id, false)
+	for turn in 24:
+		var a := terrain.angle_of(camp) + (turn + 1) / 2 * (0.26 if turn % 2 else -0.26)
+		var s := ship_spot(terrain.coast_at(a, 0.0))
+		if things.values().all(func(t): return not t.def.kind in ["build", "fire", "desk", "spring"] or t.position.distance_to(s.pos) > 8.0):
+			for t in things.values():
+				if t.def.kind in ["node", "deco"] and t.position.distance_to(s.pos) < 6.0:
+					cl_gone(t.id, false)
+			_spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, owner_crew)
+			return
 
 # --- Dinge: anlegen, entfernen, ändern --------------------------------------------
 
@@ -316,6 +499,13 @@ func _one(id: int, method: String, args: Array) -> void:
 
 @rpc("authority", "reliable")
 func cl_thing(d: Array) -> void:
+	_add(d)
+	var t: Thing = things[d[0]]
+	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
+		fx.sound("build", t.position)
+		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
+
+func _add(d: Array) -> void:
 	if things.has(d[0]):
 		return
 	var t := Thing.new()
@@ -325,21 +515,23 @@ func cl_thing(d: Array) -> void:
 	things[d[0]] = t
 	if t.def.kind == "boat":
 		boats[t.id] = t
+	elif t.def.kind == "ship":
+		big = t
 	if visual and terrain and not t.def.kind in ["node", "pickup", "boat"]:
-		terrain.clear(t.position, {"build": 2.4, "ship": 6.0}.get(t.def.kind, 1.2))
-	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
-		fx.sound("build", t.position)
-		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
+		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 6.0}.get(t.def.kind, 1.2))
 
 func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
 	if t:
 		things.erase(id)
 		boats.erase(id)
+		if t == big:
+			big = null
 		t.queue_free()
 
 @rpc("authority", "reliable")
 func cl_gone(id: int, broken: bool) -> void:
+	_fetch(id)
 	var t: Thing = things.get(id)
 	if t and broken and ready_to_play:
 		fx.sound("rustle" if t.def.has("soft") else "break", t.position)
@@ -348,6 +540,7 @@ func cl_gone(id: int, broken: bool) -> void:
 
 @rpc("authority", "reliable")
 func cl_hp(id: int, hp: float) -> void:
+	_fetch(id)
 	var t: Thing = things.get(id)
 	if t:
 		if hp < t.hp:
@@ -358,6 +551,7 @@ func cl_hp(id: int, hp: float) -> void:
 
 @rpc("authority", "reliable")
 func cl_data(id: int, v) -> void:
+	_fetch(id)
 	if things.has(id):
 		things[id].set_data(v)
 
@@ -381,12 +575,15 @@ func _peer_connected(id: int) -> void:
 			break
 	Net.asked.erase(id)
 
+func state_name() -> String:
+	return "Auf See" if big and not big.data.get("aboard", []).is_empty() else ("Seetüchtig" if ship_stage() >= Catalog.SHIP.size() else "Gestrandet")
+
 ## Auskunft für das Menü
 func about() -> Dictionary:
 	var names := []
 	for r in roster.values():
 		names.append(r.name)
-	return {"version": Net.version, "phase": PHASE_NAME[phase], "day": day(), "stage": ship_stage(), "count": names.size(),
+	return {"version": Net.version, "phase": state_name(), "day": day(), "stage": ship_stage(), "count": names.size(),
 		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != ""}
 
 @rpc("any_peer", "reliable")
@@ -417,14 +614,17 @@ func cl_denied(why: String) -> void:
 	ended.emit(why)
 
 @rpc("authority", "reliable")
-func cl_world(map: Dictionary, list: Array, ph: int, t: float) -> void:
+func cl_world(map: Dictionary, number: int, up: Array, seen: Array, list: Array, t: float) -> void:
 	ready_to_play = false
 	_clear()
-	_build_world(map)
+	_build_world(map, number)
+	for nr in seen:
+		isles[nr].seen = true
+	for e in up:
+		cl_wake(e[0], e[1], [])
 	for d in list:
-		cl_thing(d)
+		_add(d)
 	clock = t
-	cl_phase(ph)
 	ready_to_play = true
 
 func _kit() -> Dictionary:
@@ -449,6 +649,8 @@ func _add_player(id: int, pname: String, pid: String) -> void:
 	stats[id] = s
 	_all("cl_roster", [roster])
 	_put(id, old.pos + Vector3.UP * 0.2 if not old.is_empty() else spawn_point(id))
+	if old.get("aboard", false) and big:
+		_board(id)
 	_send_inv(id)
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
@@ -460,6 +662,7 @@ func _peer_left(id: int) -> void:
 	stats[id].inv.close()
 	_leave_boat(id)
 	_remember(id)
+	_leave_ship(id)
 	var n: String = roster[id].name
 	roster.erase(id)
 	stats.erase(id)
@@ -467,8 +670,6 @@ func _peer_left(id: int) -> void:
 	_say("%s ist gegangen." % n, Color(1, 0.8, 0.5))
 	if Net.dedicated:
 		print("Gegangen: %d (%d Spieler)" % [id, roster.size()])
-	if roster.is_empty() and phase != PLAY:
-		_restart()
 	save()
 
 @rpc("authority", "reliable")
@@ -485,6 +686,7 @@ func cl_roster(r: Dictionary) -> void:
 			p.peer = id
 			p.local = id == me and visual
 			p.skin = roster[id].skin
+			p.position = terrain.at(camp.x, camp.z)   # der richtige Ort folgt gleich
 			p.name = "P%d" % id
 			players[id] = p
 			add_child(p)
@@ -498,9 +700,12 @@ func spawn_point(id: int) -> Vector3:
 func _wake_up(id: int) -> Vector3:
 	var s: Dictionary = stats[id]
 	if s.bed != 0:
-		var t: Thing = things.get(s.bed)
-		if t and t.type == "hammock":
-			return t.position + Vector3(0, 0.1 - Catalog.HANG_H, 0.75).rotated(Vector3.UP, t.rotation.y)
+		var list := _thing_list()
+		for t in isles:   # sie kann auch auf einer Insel hängen, die gerade schläft
+			list += t.stored
+		for d in list:
+			if d[0] == s.bed and d[1] == "hammock":
+				return d[2] + Vector3(0, 0.1 - Catalog.HANG_H, 0.75).rotated(Vector3.UP, d[3])
 		s.bed = 0
 		_tell(id, "Deine Hängematte ist weg, du wachst am Strand auf.")
 	return spawn_point(id)
@@ -529,25 +734,23 @@ func cl_say(text: String, col: Color) -> void:
 # --- Takt -----------------------------------------------------------------------
 
 func _process(dt: float) -> void:
-	if phase == PLAY and not roster.is_empty():
+	if not roster.is_empty():
 		clock += dt
-	if phase == SAIL:
-		_sail(dt)
-	elif phase == WON:
-		phase_t += dt
+	if terrain:
+		_tend()
 	if env:
 		env.update(self)
-	if visual and terrain and terrain.sea_mat:
+	if visual and terrain:
 		var list := PackedVector4Array()
 		for b in boats.values():
 			if list.size() < 8:
 				list.append(Vector4(b.position.x, b.position.z, b.rotation.y, 1.0))
 		list.resize(8)
-		terrain.sea_mat.set_shader_parameter("boats", list)
+		sea.mat_.set_shader_parameter("boats", list)
 	var p: Player = players.get(me)
 	if visual and p and terrain:
-		var flat := Vector2(p.position.x, p.position.z)
-		Sfx.surf_at(terrain.shore(flat.angle()) - flat.length())
+		var t := isle_of(p.position)
+		Sfx.surf_at(t.shore(t.angle_of(p.position)) - t.from_mid(p.position) if t.state == Terrain.AWAKE else -30.0)
 
 func _physics_process(dt: float) -> void:
 	if not is_server:
@@ -559,23 +762,20 @@ func _physics_process(dt: float) -> void:
 		if not roster.is_empty():
 			_all("cl_time", [clock])
 			_grow()
+			_watch()
+			_discover()
 	if roster.is_empty():
 		return
-	if phase == PLAY:
-		save_t -= dt
-		if save_t <= 0.0:
-			save_t = 60.0
-			save()
-		_players_tick(dt)
-		_fires(dt)
-		for c in crabs.values():
-			c.think(dt)
-		for f in fishes.values():
-			f.think(dt)
-	elif phase == SAIL and phase_t > SAIL_TIME:
-		_all("cl_phase", [WON])
-	elif phase == WON and phase_t > 16.0:
-		_restart()
+	save_t -= dt
+	if save_t <= 0.0:
+		save_t = 60.0
+		save()
+	_players_tick(dt)
+	_fires(dt)
+	for c in crabs.values():
+		c.think(dt)
+	for f in fishes.values():
+		f.think(dt)
 	sync_t -= dt
 	if sync_t <= 0.0:
 		sync_t = 0.05
@@ -585,10 +785,17 @@ func _physics_process(dt: float) -> void:
 func cl_time(t: float) -> void:
 	clock = t
 
+## Wer eine fremde Insel betritt, entdeckt sie für alle
+func _discover() -> void:
+	for id in players:
+		var t := isle_of(players[id].net_pos)
+		if t != terrain and not t.seen and t.state == Terrain.AWAKE and not aboard(id) and t.height(players[id].net_pos.x, players[id].net_pos.z) > -0.3:
+			_all("cl_seen", [isles.find(t)])
+
 func _grow() -> void:
 	for i in range(regrow.size() - 1, -1, -1):
 		var r: Array = regrow[i]
-		if r[0] > clock:
+		if r[0] > clock or isle_of(r[2]).state != Terrain.AWAKE:
 			continue
 		var free := true
 		for p in players.values():
@@ -605,22 +812,24 @@ func _grow() -> void:
 	var chests := 0
 	for t in things.values():
 		if t.type == "chest":
-			chests += 1
+			chests += int(isle_of(t.position) == terrain)
 			if t.data != null and clock - float(t.data) > 150.0:
 				_all("cl_gone", [t.id, false])
 	if chests < Catalog.CHESTS and rng.randf() < 0.003:
 		_hide_chest()
 	# Lose Steine spült es nach. Ohne sie käme man nach dem Verlust der Spitzhacke nie mehr an eine neue
-	if things.values().filter(func(t): return t.type == "p_stone").size() < 15 and rng.randf() < 0.1:
+	if things.values().filter(func(t): return t.type == "p_stone" and isle_of(t.position) == terrain).size() < 15 and rng.randf() < 0.1:
 		var a := rng.randf() * TAU
 		var d := Vector2.from_angle(a) * (terrain.shore(a) - rng.randf_range(3.0, 9.0))
 		var at := terrain.at(d.x, d.y)
 		if things.values().all(func(t): return t.position.distance_to(at) > (3.0 if t.def.kind in ["build", "ship"] else 1.2)):
 			_spawn("p_stone", at, rng.randf() * TAU)
-	if crabs.size() < 11 and rng.randf() < 0.03:
-		_spawn_crab()
-	if rng.randf() < 0.03:
-		_stock()
+	for isle in isles:
+		if isle.state == Terrain.AWAKE:
+			if rng.randf() < 0.03 and crabs.values().filter(func(c): return c.isle == isle).size() < (11 if isle == terrain else 6):
+				_spawn_crab(isle)
+			if rng.randf() < 0.03:
+				_stock(isle)
 
 # --- Fischerboot ------------------------------------------------------------------
 
@@ -649,7 +858,7 @@ func srv_leave() -> void:
 	var top := -1e9
 	for v in [Vector3(1.4, 0, 0), Vector3(-1.4, 0, 0), Vector3(0, 0, -2.7), Vector3(0, 0, 2.7)]:
 		var p: Vector3 = b.position + v.rotated(Vector3.UP, b.rotation.y)
-		var h := terrain.height(p.x, p.z)
+		var h := height(p.x, p.z)
 		if h > top:
 			top = h
 			best = Vector3(p.x, maxf(h + 0.1, Terrain.WATER - 1.2), p.z)
@@ -660,7 +869,7 @@ func boat_room(p: Vector3, yaw: float) -> float:
 	var room := 1e9
 	for z in [-1.9, 0.0, 1.9]:
 		var q := p + Vector3(0, 0, z).rotated(Vector3.UP, yaw)
-		room = minf(room, Terrain.WATER - 0.2 - terrain.height(q.x, q.z))
+		room = minf(room, Terrain.WATER - 0.2 - height(q.x, q.z))
 	var s := ship()
 	if s:
 		room = minf(room, Vector2(p.x - s.position.x, p.z - s.position.z).length() - 6.0)
@@ -674,8 +883,7 @@ func srv_boat(pos: Vector3, yaw: float) -> void:
 	if b == null or b.data[0] != id or not pos.is_finite() or not is_finite(yaw):
 		return
 	pos.y = Catalog.BOAT_Y
-	var flat := Vector2(pos.x, pos.z)
-	if id != 1 and (pos.distance_to(b.position) > 4.0 or flat.length() > Catalog.BOAT_LIMIT + 1.0 or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
+	if id != 1 and (pos.distance_to(b.position) > 4.0 or isle_of(pos).from_mid(pos) > Catalog.BOAT_LIMIT + 1.0 or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
 		return
 	b.position = pos
 	b.rotation.y = yaw
@@ -688,6 +896,132 @@ func cl_boat(tid: int, pos: Vector3, yaw: float) -> void:
 	if boats.has(tid):
 		boats[tid].net_pos = pos
 		boats[tid].net_yaw = yaw
+
+# --- Einmaster auf See --------------------------------------------------------------
+
+func aboard(id: int) -> bool:
+	return big != null and id in big.data.get("aboard", [])
+
+func helmsman() -> int:
+	return big.data.get("helm", 0) if big else 0
+
+func _set_crew(list: Array, helm: int) -> void:
+	var d: Dictionary = big.data.duplicate(true)
+	d.aboard = list
+	d.helm = helm
+	_set_data(big.id, d)
+
+func _board(id: int) -> void:
+	if aboard(id):
+		return
+	_leave_boat(id)
+	var list: Array = big.data.get("aboard", []) + [id]
+	var p: Player = players[id]
+	var free := helmsman() == 0
+	p.deck = Catalog.HELM if free else Vector3(0.6 - 1.2 * (list.size() % 2), 0, 1.6 - 0.8 * (list.size() / 2))
+	p.net_pos = big.to_global(p.deck)
+	_one(id, "cl_deck", [p.deck])
+	_set_crew(list, id if free else helmsman())
+
+@rpc("authority", "reliable")
+func cl_deck(at_: Vector3) -> void:
+	if players.has(me):
+		players[me].deck = at_
+		players[me].velocity = Vector3.ZERO
+		if big:   # Blick zum Bug
+			players[me].rotation.y = big.rotation.y + PI
+			players[me].ship_yaw = big.rotation.y
+
+func _leave_ship(id: int) -> void:
+	if aboard(id):
+		_set_crew(big.data.aboard.filter(func(e): return e != id), 0 if helmsman() == id else helmsman())
+		if helmsman() == 0:
+			_halt()
+
+## Ohne jemanden am Steuer bleibt das Schiff liegen
+func _halt() -> void:
+	_all("cl_halt", [big.net_pos, big.net_yaw])
+
+## Von Bord gehen: neben das Schiff, möglichst zum Ufer hin
+@rpc("any_peer", "call_local", "reliable")
+func srv_ashore() -> void:
+	var id := _acting()
+	if id == 0 or not aboard(id):
+		return
+	_leave_ship(id)
+	var best := Vector3.ZERO
+	var top := -1e9
+	for v in [Vector3(2.6, 0, 0), Vector3(-2.6, 0, 0), Vector3(2.4, 0, 3.4), Vector3(-2.4, 0, 3.4), Vector3(0, 0, 6.4), Vector3(0, 0, -6.4)]:
+		var p: Vector3 = big.position + v.rotated(Vector3.UP, big.rotation.y)
+		var h := height(p.x, p.z)
+		if h > top:
+			top = h
+			best = Vector3(p.x, maxf(h + 0.1, Terrain.WATER - 1.2), p.z)
+	_put(id, best)
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_helm(take: bool) -> void:
+	var id := _acting()
+	if id == 0 or not aboard(id):
+		return
+	if take and helmsman() == 0:
+		_set_crew(big.data.aboard, id)
+	elif not take and helmsman() == id:
+		_set_crew(big.data.aboard, 0)
+		_halt()
+	elif take:
+		_tell(id, "%s steht am Steuer." % roster[helmsman()].name)
+
+## Wasser unter dem Kiel des Einmasters. Unter 0 sitzt er auf.
+func ship_room(p: Vector3, yaw: float) -> float:
+	var room := 1e9
+	for v in [Vector3(0, 0, -4.2), Vector3(0, 0, 0), Vector3(0, 0, 4.2), Vector3(1.3, 0, 1.5), Vector3(-1.3, 0, 1.5)]:
+		var q: Vector3 = p + v.rotated(Vector3.UP, yaw)
+		room = minf(room, Terrain.WATER - 1.35 - height(q.x, q.z))
+	for b in boats.values():
+		room = minf(room, Vector2(p.x - b.position.x, p.z - b.position.z).length() - 5.0)
+	return room
+
+## Wer steuert, meldet den Weg des Schiffs. Der Server prüft Platz und Tempo und gibt ihn weiter.
+@rpc("any_peer", "call_local", "unreliable_ordered")
+func srv_ship(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
+	var id := _acting()
+	if id == 0 or helmsman() != id or not pos.is_finite() or not is_finite(yaw) or not is_finite(speed) or not is_finite(turn):
+		return
+	if id != 1:
+		pos.y = clampf(pos.y, -1.3, -0.6)
+		var since := minf((Time.get_ticks_msec() - big.heard_at) / 1000.0, 5.0)   # nach einem Aussetzer kommt der Weg in einem Stück
+		if pos.distance_to(big.net_pos) > 4.0 + since * (Catalog.SHIP_SPEED + 2.0) or Vector2(pos.x, pos.z).length() > Isles.EDGE + 5.0 \
+				or ship_room(pos, yaw) < minf(ship_room(big.net_pos, big.net_yaw), 0.0) - 0.4:
+			cl_halt.rpc_id(id, big.net_pos, big.net_yaw)
+			return
+	big.heard_at = Time.get_ticks_msec()
+	speed = clampf(speed, -4.0, Catalog.SHIP_SPEED + 1.0)
+	turn = clampf(turn, -1.0, 1.0)
+	_sail_to(pos, yaw, speed, turn)
+	for r in roster:
+		if r != 1 and r != id:
+			cl_ship.rpc_id(r, pos, yaw, speed, turn)
+
+func _sail_to(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
+	big.net_pos = pos
+	big.net_yaw = yaw
+	big.net_speed = speed
+	big.net_turn = turn
+	big.heard = 0.0
+
+@rpc("authority", "unreliable_ordered")
+func cl_ship(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
+	if big:
+		_sail_to(pos, yaw, speed, turn)
+
+## Das Schiff liegt still, auch bei dem, der gerade noch gesteuert hat
+@rpc("authority", "reliable")
+func cl_halt(pos: Vector3, yaw: float) -> void:
+	if big:
+		_sail_to(pos, yaw, 0.0, 0.0)
+		big.position = pos
+		big.rotation.y = yaw
 
 func _hide_chest() -> void:
 	for tries in 60:
@@ -733,6 +1067,7 @@ func _players_tick(dt: float) -> void:
 
 func _die(id: int, how: String) -> void:
 	_leave_boat(id)
+	_leave_ship(id)
 	stats[id].hp = 0.0
 	stats[id].alive = false
 	stats[id].respawn = 8.0
@@ -740,7 +1075,7 @@ func _die(id: int, how: String) -> void:
 
 func hurt_player(id: int, dmg: float, from: Vector3, how := "wurde von einer Krabbe besiegt") -> void:
 	var s: Dictionary = stats.get(id, {})
-	if s.is_empty() or not s.alive or phase != PLAY:
+	if s.is_empty() or not s.alive:
 		return
 	s.hp -= dmg
 	_one(id, "cl_hurt", [from])
@@ -768,7 +1103,12 @@ func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> 
 	var p: Player = players.get(_sender())
 	if not is_server or p == null or not pos.is_finite():
 		return
-	p.net_pos = pos.clamp(Vector3(-99, -20, -99), Vector3(99, 60, 99))
+	if aboard(p.peer):
+		if flags & 1:   # an Deck zählt der Ort im Schiff
+			p.deck = pos.clamp(Vector3(-2, 0, -5), Vector3(2, 5, 5))
+		p.net_pos = big.to_global(p.deck)
+	elif not flags & 1:
+		p.net_pos = pos.clamp(Vector3(-1700, -20, -1700), Vector3(1700, 60, 1700))
 	p.net_yaw = yaw
 	p.net_pitch = pitch
 	p.sel = clampi(sel, 0, Inv.BAR - 1)
@@ -780,23 +1120,31 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.net_pos, p.net_yaw, p.net_pitch, p.flags, s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
-	var buf := PackedByteArray()
-	buf.resize((crabs.size() + fishes.size()) * 10)
-	var o := 0
-	for c in crabs.values() + fishes.values():
-		var id: int = c.id
-		buf.encode_u16(o, id)
-		buf.encode_s16(o + 2, int(c.position.x * 100))
-		buf.encode_s16(o + 4, int(c.position.y * 100))
-		buf.encode_s16(o + 6, int(c.position.z * 100))
-		buf.encode_u8(o + 8, int(fposmod(c.rotation.y, TAU) / TAU * 255))
-		buf.encode_u8(o + 9, Fish.KINDS.find(c.kind) + 1 if c is Fish else 0)
-		o += 10
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
 	for id in roster:
 		if id != 1:
-			cl_state.rpc_id(id, pl, buf)
-	cl_state(pl, buf)
+			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
+	cl_state(pl, PackedByteArray())
+
+## Krabben und Fische im Umkreis eines Spielers
+func _creatures(near: Vector3) -> PackedByteArray:
+	var list := []
+	for all in [crabs, fishes]:
+		for c in all.values():
+			if absf(c.position.x - near.x) < 170.0 and absf(c.position.z - near.z) < 170.0:
+				list.append(c)
+	var buf := PackedByteArray()
+	buf.resize(list.size() * 14)
+	var o := 0
+	for c in list:
+		buf.encode_u16(o, c.id)
+		buf.encode_s32(o + 2, int(c.position.x * 100))
+		buf.encode_s16(o + 6, int(c.position.y * 100))
+		buf.encode_s32(o + 8, int(c.position.z * 100))
+		buf.encode_u8(o + 12, int(fposmod(c.rotation.y, TAU) / TAU * 255))
+		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else 0)
+		o += 14
+	return buf
 
 @rpc("authority", "unreliable_ordered")
 func cl_state(pl: Array, buf: PackedByteArray) -> void:
@@ -809,20 +1157,23 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 		p.thirst = e[7]
 		p.air = e[8]
 		if not is_server and e[0] != me:
-			p.net_pos = e[1]
+			if e[4] & 1:
+				p.deck = e[1]
+			else:
+				p.net_pos = e[1]
 			p.net_yaw = e[2]
 			p.net_pitch = e[3]
 			p.flags = e[4]
 	if is_server or terrain == null:
 		return
 	var seen := {}
-	for o in range(0, buf.size() - 9, 10):
+	for o in range(0, buf.size() - 13, 14):
 		var id := buf.decode_u16(o)
 		if dead_crabs.has(id):
 			continue
 		seen[id] = true
-		var pos := Vector3(buf.decode_s16(o + 2), buf.decode_s16(o + 4), buf.decode_s16(o + 6)) / 100.0
-		var k := buf.decode_u8(o + 9)
+		var pos := Vector3(buf.decode_s32(o + 2), buf.decode_s16(o + 6), buf.decode_s32(o + 8)) / 100.0
+		var k := buf.decode_u8(o + 13)
 		var all := fishes if k > 0 else crabs
 		if not all.has(id):
 			if k > 0:
@@ -830,7 +1181,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 			else:
 				_make_crab(id, pos)
 		all[id].net_pos = pos
-		all[id].net_yaw = buf.decode_u8(o + 8) / 255.0 * TAU
+		all[id].net_yaw = buf.decode_u8(o + 12) / 255.0 * TAU
 	for all in [crabs, fishes]:
 		for id in all.keys():
 			if not seen.has(id):
@@ -847,7 +1198,7 @@ func _write_status() -> void:
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": PHASE_NAME[phase], "laeuft": not roster.is_empty(),
+	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": state_name(), "laeuft": not roster.is_empty(),
 		"tag": day(), "abschnitt": ship_stage(), "abschnitte": Catalog.SHIP.size(), "spieler": names, "max": Net.max_players, "zeit": int(Time.get_unix_time_from_system())}))
 	f.close()
 	DirAccess.rename_absolute(tmp, Net.status_file)
@@ -861,7 +1212,7 @@ func _sender() -> int:
 ## Nummer des Absenders, wenn er gerade handeln darf, sonst 0
 func _acting() -> int:
 	var id := _sender()
-	return id if is_server and phase == PLAY and stats.has(id) and stats[id].alive else 0
+	return id if is_server and stats.has(id) and stats[id].alive else 0
 
 func _send_inv(id: int) -> void:
 	var s: Dictionary = stats[id]
@@ -903,6 +1254,8 @@ func _drop(id: int, item: String, n: int) -> void:
 	var b := boat_of(id)
 	if b:
 		q.exclude = [b.get_rid()]
+	elif aboard(id):
+		q.exclude = [big.get_rid()]
 	var wall := get_world_3d().direct_space_state.intersect_ray(q)
 	var at := chest + dir * (1.3 if wall.is_empty() else maxf(chest.distance_to(wall.position) - 0.25, 0.0))
 	at.y = maxf(_surface(at), Terrain.WATER - 1.2)   # im tiefen Wasser treibt es in Reichweite
@@ -914,7 +1267,7 @@ func _surface(from: Vector3, without: Thing = null) -> float:
 	if without:
 		q.exclude = [without.get_rid()]
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
-	return h.position.y if not h.is_empty() else terrain.height(from.x, from.z)
+	return h.position.y if not h.is_empty() else height(from.x, from.z)
 
 ## Fundstücke im Grundriss eines Hausbodens, deren Höhe über dem Boden zwischen lo und hi liegt
 func _on_floor(f: Thing, lo: float, hi: float) -> Array:
@@ -1023,7 +1376,7 @@ func _shake(id: int, t: Thing) -> void:
 
 func _nut(t: Thing) -> void:
 	var p := t.position + Vector3(1.1, 0, 0).rotated(Vector3.UP, rng.randf() * TAU)
-	_spawn("p_coconut", terrain.at(p.x, p.z), rng.randf() * TAU)
+	_spawn("p_coconut", at(p.x, p.z), rng.randf() * TAU)
 
 @rpc("any_peer", "call_local", "reliable")
 func srv_stab(cid: int, sel: int) -> void:
@@ -1219,10 +1572,7 @@ func _use_fire(id: int, t: Thing, sel: int, item: String) -> void:
 # --- Schiff ---------------------------------------------------------------------
 
 func ship() -> Thing:
-	for t in things.values():
-		if t.type == "ship":
-			return t
-	return null
+	return big
 
 func ship_stage() -> int:
 	var s := ship()
@@ -1230,17 +1580,17 @@ func ship_stage() -> int:
 
 ## Liegeplatz am Ufer in der Richtung, in der der Spieler steht: Bug zum Meer
 func ship_spot(p: Vector3) -> Dictionary:
-	var a := Vector2(p.x, p.z).angle()
-	var r := terrain.shore(a) + 3.5
-	var d := Vector2.from_angle(a) * r
-	return {"pos": Vector3(d.x, Terrain.WATER - 0.75, d.y), "yaw": atan2(d.x, d.y), "parent": 0}
+	var isle := isle_of(p)
+	var a := isle.angle_of(p)
+	var d := isle.coast_at(a, 3.5)
+	return {"pos": Vector3(d.x, Terrain.WATER - 0.75, d.z), "yaw": PI / 2 - a, "parent": 0}
 
 func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3) -> String:
 	if type == "ship":
 		if not has_plan():
 			return "Stellt zuerst einen Tisch auf und breitet die Blaupause darauf aus."
 		if ship():
-			return "Euer Schiff liegt schon auf der Helling."
+			return "Ihr habt schon einen Einmaster."
 		if pos.distance_to(who) > 22.0:
 			return "Geh zum Strand, dort kannst du das Schiff bauen."
 		for t in things.values():
@@ -1291,7 +1641,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	if why != "":
 		_tell(id, why)
 		return
-	var data = {"stage": 0, "have": {}} if type == "ship" else ([] if type in ["fire", "boat"] else null)
+	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0} if type == "ship" else ([] if type in ["fire", "boat"] else null)
 	if type == "hammock":
 		var h := Building.hang(self, pos, yaw)
 		pos = h.pos
@@ -1351,7 +1701,7 @@ func _tear(tid: int) -> int:
 		for k in things.values():
 			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
 				for e in _pack_up(k):
-					_spawn("p_" + e, terrain.at(k.position.x, k.position.z), k.rotation.y)
+					_spawn("p_" + e, at(k.position.x, k.position.z), k.rotation.y)
 		for k in _on_floor(t, 0.05, 0.5):
 			_move_pickup(k, _surface(k.position, t))
 	for k in kids:
@@ -1363,7 +1713,7 @@ func _tear(tid: int) -> int:
 				hold = c[2]
 		if hold != 0:
 			k.parent_id = hold
-		elif k.type == "h_floor" and k.position.y - terrain.height(k.position.x, k.position.z) < 1.8:
+		elif k.type == "h_floor" and k.position.y - height(k.position.x, k.position.z) < 1.8:
 			k.parent_id = 0
 		else:
 			wood += _tear(k.id)
@@ -1389,7 +1739,7 @@ func _hangs_on(a: int, b: int) -> bool:
 func _use_ship(id: int, t: Thing) -> void:
 	var d: Dictionary = t.data.duplicate(true)
 	if d.stage >= Catalog.SHIP.size():
-		_cast_off(id, t)
+		_board(id)
 		return
 	if not has_plan():
 		_tell(id, "Ohne ausgebreitete Blaupause auf dem Tisch geht es nicht weiter.")
@@ -1413,71 +1763,10 @@ func _use_ship(id: int, t: Thing) -> void:
 		d.stage += 1
 		d.have = {}
 		if d.stage == Catalog.SHIP.size():
-			_say("Das Schiff ist fertig. Alle an Bord und ablegen!", Color(1, 0.9, 0.5))
+			_say("Das Schiff ist fertig! Geht an Bord und segelt los, das Radar zeigt euch die anderen Inseln.", Color(1, 0.9, 0.5))
 	if gave.is_empty():
 		_tell(id, "Es fehlt noch: %s" % Catalog.cost_text(Catalog.SHIP[d.stage].cost, {"": 0} if d.have.is_empty() else d.have))
 		return
 	_send_inv(id)
 	_all("cl_sound", ["build", t.position])
 	_set_data(t.id, d)
-
-func _cast_off(_id: int, t: Thing) -> void:
-	var missing := []
-	for p in stats:
-		if not stats[p].alive or players[p].net_pos.distance_to(t.position) > 14.0:
-			missing.append(roster[p].name)
-	if not missing.is_empty():
-		_say("Wartet noch auf: %s" % ", ".join(missing), Color(1, 0.85, 0.6))
-		return
-	var total := 0
-	for s in stats.values():
-		total += s.gold
-	_all("cl_result", [day(), total])
-	_all("cl_phase", [SAIL])
-	_forget()
-
-var result := {"day": 1, "gold": 0}
-
-@rpc("authority", "reliable")
-func cl_result(d: int, gold: int) -> void:
-	result = {"day": d, "gold": gold}
-
-@rpc("authority", "reliable")
-func cl_phase(p: int) -> void:
-	var changed := p != phase
-	phase = p
-	phase_t = 0.0
-	if changed and visual:
-		if p == SAIL:
-			Sfx.play("win")
-			message.emit("Leinen los!", Color(1, 0.9, 0.5))
-	phase_changed.emit()
-
-func _sail(dt: float) -> void:
-	phase_t += dt
-	var s := ship()
-	if s == null:
-		return
-	var v := minf(phase_t * 0.5, 4.5)
-	s.position += s.global_basis.z * v * dt
-	s.position.y = move_toward(s.position.y, Terrain.WATER - 1.25, dt * 0.25)
-	s.rotation.z = sin(phase_t * 0.8) * 0.025
-	s.rotation.x = sin(phase_t * 0.6) * 0.015
-
-func _restart() -> void:
-	# Neue Insel, die Verbindung bleibt bestehen
-	var keep := {}
-	for id in stats:
-		keep[id] = stats[id].pid
-	_new_island()
-	_all("cl_phase", [PLAY])
-	var state := world_state()
-	for id in roster:
-		if id != 1:
-			callv("rpc_id", [id, "cl_world"] + state)
-		var s := _kit()
-		s.merge({"pid": keep[id], "alive": true, "respawn": 0.0, "hit_t": 0.0})
-		stats[id] = s
-		_put(id, spawn_point(id))
-		_send_inv(id)
-	save()

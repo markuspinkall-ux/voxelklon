@@ -191,7 +191,7 @@ func ship_at(stage: int) -> Thing:
 		g.cl_gone(g.ship().id, false)
 	var s := g.ship_spot(shore(0.9, 2.0))
 	clear(s.pos, 9.0)
-	g._spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": stage, "have": {}}, 1)
+	g._spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": stage, "have": {}, "aboard": [], "helm": 0}, 1)
 	return g.ship()
 
 func _stage(n: int) -> void:
@@ -204,16 +204,94 @@ func v_schiff4() -> void: _stage(4)
 func v_schiff5() -> void: _stage(5)
 
 func v_ablegen() -> void:
-	g.clock = Catalog.DAY * 0.62
+	await _sea(0.62, 40.0)
+	p.pitch = 0.02
+
+## Mit dem fertigen Schiff auf See, m: Meter vom Heimatstrand
+func _sea(time: float, m: float, at_helm := true) -> Thing:
+	g.clock = Catalog.DAY * time
 	var s := ship_at(5)
+	s.position += s.basis.z * m
+	s.position.y = Catalog.SHIP_Y
+	s.net_pos = s.position
 	own_cam()
-	stand(shore(0.9, 1.0), s.position)
-	await frames(20)
-	g.result = {"day": 2, "gold": 31}
-	g.cl_phase(Game.SAIL)
-	p.pitch = 0.05
-	p.rotation.y = s.rotation.y + PI + 0.3
-	await frames(420)
+	g._board(1)
+	if not at_helm:
+		g.srv_helm(false)
+		p.deck = Vector3(0.4, 1.94, 1.8)
+	p.sail = 0.8
+	p.way = 8.0
+	await frames(100)
+	return s
+
+func _next() -> Terrain:
+	var t: Terrain = g.isles[1]
+	for o in g.isles.slice(2):
+		if o.from_mid(g.big.position) < t.from_mid(g.big.position):
+			t = o
+	return t
+
+func v_steuer() -> void:
+	var s: Thing = await _sea(0.2, 45.0)
+	s.rotation.y = atan2(_next().mid.x - s.position.x, _next().mid.y - s.position.z)
+	p.pitch = 0.0
+	g.message.emit("Ihr habt „Möweninsel“ entdeckt, 1 von 30 Inseln.", Color(1, 0.9, 0.5))
+
+func v_karte() -> void:
+	await _sea(0.2, 45.0)
+	for i in [2, 5, 7]:
+		g.isles[i].seen = true
+	get_node("/root/Main").hud.map.visible = true
+
+func v_schiff_see() -> void:
+	var s: Thing = await _sea(0.3, 50.0)
+	free_cam(s.to_global(Vector3(9, 4.2, 11)), s.to_global(Vector3(0, 3.6, 0)))
+
+func v_schiff_nah() -> void:
+	var s := ship_at(5)
+	g.clock = Catalog.DAY * 0.25
+	free_cam(s.to_global(Vector3(6.5, 3.4, 5.5)), s.to_global(Vector3(0, 2.0, 0.5)))
+
+func v_schiff_deck() -> void:
+	var s := ship_at(5)
+	g.clock = Catalog.DAY * 0.25
+	free_cam(s.to_global(Vector3(0.2, 4.5, -3.6)), s.to_global(Vector3(0, 3.0, 2.0)))
+
+func v_schiff_segel() -> void:
+	var s := ship_at(5)
+	g.clock = Catalog.DAY * 0.25
+	free_cam(s.to_global(Vector3(3.5, 5.0, 6.5)), s.to_global(Vector3(0, 6.5, 0)))
+
+## Eine unbewohnte Insel vom Schiff aus und am Strand
+func _abroad(n: int) -> void:
+	g.clock = Catalog.DAY * 0.25
+	var t := g.isles[n]
+	var s := ship_at(5)
+	s.position = t.coast_at(0.8, 14.0)
+	s.position.y = Catalog.SHIP_Y
+	s.net_pos = s.position
+	s.rotation.y = PI / 2 - 0.8 + PI
+	own_cam()
+	p.position = t.coast_at(0.8, 3.0) + Vector3.UP
+	for i in 40:
+		await frames(20)
+		if t.state == Terrain.AWAKE and g.waiting.is_empty() and t.decorated:
+			break
+	await frames(60)
+	stand(t.coast_at(0.95, -2.0), t.coast_at(0.55, -16.0) + Vector3.UP * 2.0)
+	hold("spear")
+
+func _of(kind: int) -> int:
+	for i in range(1, g.isles.size()):
+		if g.isles[i].form.kind == kind:
+			return i
+	return 1
+
+func v_fremd0() -> void: await _abroad(_of(0))
+func v_fremd1() -> void: await _abroad(_of(1))
+func v_fremd2() -> void: await _abroad(_of(2))
+func v_fremd3() -> void: await _abroad(_of(3))
+func v_fremd4() -> void: await _abroad(_of(4))
 
 func v_tisch() -> void:
 	own_cam()

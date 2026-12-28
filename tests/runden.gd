@@ -57,6 +57,11 @@ func collect(item: String, n: int) -> void:
 		put(t.position)
 		g.srv_use(t.id, 0)
 
+func _store(d: Dictionary) -> void:
+	var file := FileAccess.open(g.save_path, FileAccess.WRITE)
+	file.store_var(d)
+	file.close()
+
 func craft(item: String) -> bool:
 	for i in Catalog.RECIPES.size():
 		if Catalog.RECIPES[i].out == item:
@@ -458,9 +463,17 @@ func _ready() -> void:
 	old.erase("tidy")
 	for e in ["skull", "hoard", "p_gold"]:
 		old.things.append([90000 + old.things.size(), e, Vector3.ZERO, 0.0, 1.0, 0, null, 0])
-	var file := FileAccess.open(g.save_path, FileAccess.WRITE)
-	file.store_var(old)
-	file.close()
+	# Bis 0.2.7 gab es nur eine Insel, und niemand konnte an Bord sein
+	var lone: Dictionary = old.duplicate(true)
+	for k in ["world", "isles", "seen"]:
+		lone.erase(k)
+	for e in lone.things:
+		if e[1] == "ship":
+			e[6] = {"stage": e[6].stage, "have": {}}
+	_store(lone)
+	g._clear()
+	check(g._load() and g.isles.size() == Isles.COUNT + 1 and g.ship_stage() == Catalog.SHIP.size() and g.big.data.aboard == [], "Stand aus 0.2.6 bekommt die neuen Inseln dazu")
+	_store(old)
 	g._clear()
 	var ok := g._load()
 	g.stats.clear()
@@ -475,16 +488,110 @@ func _ready() -> void:
 	check(not g.stats[1].alive, "Tod")
 	await wait(9.0)
 	check(g.stats[1].alive and g.stats[1].hp >= 70.0, "Nach 8 Sekunden zurück am Strand")
-	# Ablegen
-	put(here)
-	g.srv_use(g.ship().id, 8)
-	check(g.phase == Game.SAIL, "Abgelegt")
-	check(not FileAccess.file_exists("user://test_stand.dat"), "Der Stand der verlassenen Insel ist weg")
-	await wait(Game.SAIL_TIME + 0.5)
-	check(g.phase == Game.WON, "Entkommen")
-	await wait(17.0)
-	check(g.phase == Game.PLAY and g.ship() == null and g.day() == 1 and inv().count("pistol") == 1, "Danach neue Insel mit frischem Anfang")
-	g._forget()
+	await _voyage(here)
 	g.save_path = ""
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
 	get_tree().quit(mini(fails, 1))
+
+## Steuern wie ein Spieler: Bug auf das Ziel, dicht davor Segel einholen
+func _sail_to(goal: Vector2, stop: float) -> bool:
+	for i in 900:
+		var b := g.big
+		var d := goal - Vector2(b.position.x, b.position.z)
+		if d.length() < stop or (i > 20 and p.way == 0.0 and d.length() < stop + 60.0):
+			break
+		var off := angle_difference(b.rotation.y, atan2(d.x, d.y))
+		p.bot_wish = Vector3(-clampf(off * 3.0, -1.0, 1.0), 0, -1.0 if absf(off) < 0.6 else (1.0 if p.sail > 0.1 else -0.001))
+		await wait(0.25)
+	p.bot_wish = Vector3(0, 0, 1)
+	for i in 40:
+		await wait(0.1)
+		if p.sail <= 0.0:
+			break
+	p.bot_wish = Vector3.ZERO
+	await wait(5.0)
+	return Vector2(g.big.position.x, g.big.position.z).distance_to(goal) < stop + 65.0
+
+## Mit dem Einmaster zu einer unbewohnten Insel und zurück. Die Heimat bleibt dabei, wie sie war.
+func _voyage(here: Vector3) -> void:
+	p.set_physics_process(true)
+	check(g.isles.size() == Isles.COUNT + 1, "%d unbewohnte Inseln ringsum" % (g.isles.size() - 1))
+	var tight := 1e9
+	for a in g.isles:
+		for b in g.isles:
+			if a != b:
+				tight = minf(tight, a.mid.distance_to(b.mid))
+	check(tight >= Isles.GAP - 1.5, "Zwischen den Inseln liegen mindestens %d m" % tight)
+	var home := all(func(o): return o.def.kind in ["build", "desk", "fire"]).size()
+	put(here)
+	g.srv_use(g.ship().id, 8)
+	await wait(0.2)
+	check(g.aboard(1) and g.helmsman() == 1 and absf(p.position.y - g.big.position.y - Catalog.HELM.y) < 0.1, "An Bord und am Steuer")
+	var t: Terrain = g.isles[1]
+	var front := g.big.to_global(Vector3(0, 0, 150))   # die Insel, die vor dem Bug liegt
+	for o in g.isles.slice(2):
+		if o.from_mid(front) < t.from_mid(front):
+			t = o
+	var nr := g.isles.find(t)
+	var start := g.big.position
+	check(t.mid.length() < 480.0, "Nächste Insel „%s“ liegt %d m entfernt" % [t.form.name, t.mid.length()])
+	p.bot_wish = Vector3(0, 0, -1)   # erst vom Strand weg
+	await wait(4.0)
+	check(await _sail_to(t.mid, 30.0), "Hingesegelt, %d m weit" % start.distance_to(g.big.position))
+	check(t.state == Terrain.AWAKE and g.waiting.is_empty(), "Die Insel ist aufgewacht")
+	var there := func(o): return g.isle_of(o.position) == g.isles[nr] and o.def.kind != "ship"
+	check(all(there).size() > 40 and g.crabs.values().any(func(c): return c.isle == t) and g.fishes.values().any(func(c): return c.isle == t), "Dort gibt es %d Dinge, Krabben und Fische" % all(there).size())
+	check(p.way == 0.0 and g.ship_room(g.big.position, g.big.rotation.y) > -0.1, "Vor dem Strand ist es zu flach zum Weiterfahren")
+	g.srv_ashore()
+	await wait(0.5)
+	check(not g.aboard(1) and g.helmsman() == 0 and t.from_mid(p.position) < 100.0, "Von Bord gegangen, %.1f m tief" % -t.height(p.position.x, p.position.z))
+	var ta := t.angle_of(p.position)
+	put(t.coast_at(ta, -3.0) + Vector3.UP * 0.2)
+	await wait(1.5)
+	check(t.seen and p.is_on_floor(), "Insel entdeckt, der Boden trägt")
+	inv().slots[8] = null
+	var loot: Thing = null
+	for o in all(there):
+		if o.type == "p_stone":
+			loot = o
+	var before := inv().count("stone")
+	put(loot.position + Vector3.UP * 0.2)
+	g.srv_use(loot.id, 8)
+	check(inv().count("stone") > before, "Fremde Steine eingesammelt")
+	var cid := loot.id
+	var left := all(there).size()
+	# Unterwegs speichern und laden
+	g.save_path = "user://test_stand.dat"
+	var berth := g.big.position
+	var pid: String = g.stats[1].pid
+	g.save()
+	g._clear()
+	var ok := g._load()
+	t = g.isles[nr]
+	g.stats.clear()
+	g.roster.clear()
+	g._add_player(1, "Spieler", pid)
+	p = g.players[1]
+	p.frozen = true
+	await wait(4.0)
+	check(ok and g.isle_of(p.position) == t and p.is_on_floor() and t.seen and g.big.position.distance_to(berth) < 0.5, "Nach dem Laden wieder auf der fremden Insel, das Schiff wartet")
+	check(all(there).size() == left and not g.things.has(cid), "Dort liegt noch genau, was liegen blieb (%d von %d)" % [all(there).size(), left])
+	# Heim
+	put(g.big.position + Vector3(3, 1, 0))
+	g.srv_use(g.big.id, 8)
+	await wait(0.2)
+	p.bot_wish = Vector3(0, 0, 1)   # rückwärts vom Strand weg
+	await wait(9.0)
+	check(g.big.position.distance_to(berth) > 5.0, "Rückwärts vom Strand gelöst")
+	check(await _sail_to(Vector2.ZERO, 30.0), "Zurück zur Heimatinsel")
+	p.bot_wish = Vector3.ZERO
+	g.srv_ashore()
+	put(g.terrain.at(-t.mid.normalized().x * 45.0, -t.mid.normalized().y * 45.0))
+	await wait(1.5)
+	check(t.state == Terrain.ASLEEP and t.stored.size() == left and all(there).is_empty(), "Die fremde Insel schläft und behält ihre Dinge")
+	check(all(func(o): return o.def.kind in ["build", "desk", "fire"]).size() == home, "Zu Hause steht alles noch")
+	# Der Rand der Karte
+	put(Vector3(900, 0, 900))
+	await wait(0.3)
+	check(p.position.length() < 1400.0, "Ein Schwimmer weit draußen lebt")
+	DirAccess.remove_absolute("user://test_stand.dat")

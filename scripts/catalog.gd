@@ -117,6 +117,27 @@ const BOAT_Y := -0.1     # Höhe des Bodens im Wasser
 const BOAT_SPEED := 5.5
 const BOAT_LIMIT := 90.0
 
+## Einmaster: Bug bei +z, Orte im Schiff gemessen
+const SHIP_SPEED := 10.0
+const SHIP_Y := -1.25    # schwimmend, auf der Helling liegt er höher
+const HELM := Vector3(0, 2.94, -3.05)   # hinter dem Steuerrad
+## Höhe des Decks der Länge nach: [z, Höhe]
+const DECK := [[-4.4, 3.2], [-4.0, 3.18], [-3.0, 2.92], [-2.0, 2.72], [-1.2, 1.94], [2.6, 1.94], [3.2, 2.35], [4.4, 2.45]]
+
+static func deck(p: Vector3) -> Vector3:
+	var z := clampf(p.z, -4.0, 4.0)
+	var half := lerpf(1.1, 0.35, clampf((z - 2.0) / 2.0, 0.0, 1.0))
+	var x := clampf(p.x, -half, half)
+	var off := Vector2(x, z + 0.15)
+	if off.length() < 0.5:   # der Mast steht im Weg
+		off = (off if off.length() > 0.01 else Vector2.RIGHT).normalized() * 0.5
+		x = off.x
+		z = off.y - 0.15
+	for i in range(1, DECK.size()):
+		if z <= DECK[i][0]:
+			return Vector3(x, remap(z, DECK[i - 1][0], DECK[i][0], DECK[i - 1][1], DECK[i][1]), z)
+	return Vector3(x, 2.45, z)
+
 const CRAB_HP := 40.0
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.

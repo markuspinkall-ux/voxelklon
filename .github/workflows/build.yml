@@ -48,6 +48,8 @@ jobs:
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh
+      - name: Zu zweit auf See
+        run: sh tests/schiff.sh
 
       - name: Pakete bauen
         run: ./tools/paket.sh

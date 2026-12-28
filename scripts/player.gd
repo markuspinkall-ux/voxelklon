@@ -5,9 +5,6 @@ extends CharacterBody3D
 const EYE := 1.62
 const REACH := 3.4
 const FIGURES := ["pirate", "pirate_b"]
-## Plätze an Deck beim Ablegen, im Schiff gemessen
-const DECK := Vector3(0.5, 2.05, 2.4)
-
 var game: Game
 var peer := 1
 var local := false
@@ -20,6 +17,8 @@ var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var net_pitch := 0.0
 var flags := 0
+var deck := Vector3.ZERO   # Ort an Bord des Einmasters, im Schiff gemessen
+var ship_yaw := 0.0
 var sel := 0             # gewählter Platz der Schnellleiste
 var shape: CollisionShape3D
 
@@ -62,6 +61,7 @@ var label: Label3D
 var walk_mats: Array = []
 var stride := 0.0
 var speed := 0.0
+var deck_shown := Vector3.ZERO
 var last := Vector3.ZERO
 
 func _ready() -> void:
@@ -76,6 +76,7 @@ func _ready() -> void:
 	shape.shape = s
 	shape.position.y = 0.9
 	add_child(shape)
+	process_priority = 1   # nach dem Schiff, auf dem man steht
 	net_pos = position
 	last = position
 	if local:
@@ -132,11 +133,13 @@ func _setup_remote() -> void:
 	add_child(label)
 
 func _show_remote(dt: float) -> void:
-	if game.phase == Game.SAIL and game.ship():
-		_ride()
-		return
 	var boat := game.boat_of(peer)
-	if boat:
+	var before := deck_shown
+	if game.aboard(peer):
+		deck_shown = deck_shown.lerp(deck, minf(1, dt * 12)) if deck_shown.distance_to(deck) < 3.0 else deck
+		position = game.big.to_global(deck_shown)
+		last = position - (game.big.global_basis * (deck_shown - before))   # nur der eigene Gang zählt, nicht die Fahrt
+	elif boat:
 		position = boat.to_global(Catalog.SEATS[maxi(0, boat.data.find(peer))])
 		last = position   # steht still, auch wenn das Boot fährt
 	else:
@@ -229,6 +232,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_B: set_building(not building)
 			KEY_R: turn += PI / 2
 			KEY_E: use()
+			KEY_F:
+				if game.aboard(peer) and alive():
+					game.srv_helm.rpc_id(1, game.helmsman() != peer)
 			KEY_X:
 				if is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
 					game.srv_demolish.rpc_id(1, look.id)
@@ -237,6 +243,14 @@ func _unhandled_input(e: InputEvent) -> void:
 					game.srv_inv.rpc_id(1, "dropall" if e.ctrl_pressed else "drop", sel)
 
 func use() -> void:
+	if game.aboard(peer) and alive():
+		if is_instance_valid(look) and look is Thing and look.def.kind == "pickup":
+			game.srv_use.rpc_id(1, look.id, sel)
+		elif absf(game.big.net_speed) > 3.0:
+			game.message.emit("Erst langsamer werden: mit S das Segel einholen.", Color(1, 0.85, 0.6))
+		else:
+			game.srv_ashore.rpc_id(1)
+		return
 	if game.boat_of(peer) and alive() and not (is_instance_valid(look) and look is Thing and look.def.kind == "pickup"):
 		game.srv_leave.rpc_id(1)
 		return
@@ -257,31 +271,22 @@ func _eat() -> void:
 func _key(k: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
 
-func _ride() -> void:
-	var s := game.ship()
-	var i := maxi(0, game.players.keys().find(peer))
-	position = s.global_transform * (DECK + Vector3(-1.0 * (i % 2), 0, -1.1 * (i / 2)))
-	velocity = Vector3.ZERO
-
 func _physics_process(dt: float) -> void:
 	var boat := game.boat_of(peer)
-	shape.disabled = not alive() or game.phase == Game.SAIL or boat != null
+	shape.disabled = not alive() or boat != null or game.aboard(peer)
 	if not local:
 		if not game.visual:
 			position = net_pos
-		return
-	if game.phase != Game.PLAY:
-		if game.phase == Game.SAIL and game.ship():
-			_ride()
-		look = null
-		_drop_ghost()
 		return
 	var active := alive() and not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and game.ready_to_play
 	var wish := Vector3.ZERO
 	if active or bot_wish != Vector3.ZERO:
 		wish = Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W))
 		wish = global_basis * wish.normalized() + bot_wish
-	if boat and alive():
+	var on_ship := game.aboard(peer) and alive()
+	if on_ship:
+		_on_deck(dt, wish, active)
+	elif boat and alive():
 		_in_boat(dt, boat, active)
 	elif game.ready_to_play and alive():
 		boat_yaw = INF
@@ -290,7 +295,9 @@ func _physics_process(dt: float) -> void:
 	send_t -= dt
 	if send_t <= 0.0 and game.ready_to_play:
 		send_t = 0.05
-		game.srv_state.rpc_id(1, position, rotation.y, pitch, sel, 0)
+		game.srv_state.rpc_id(1, deck if on_ship else position, rotation.y, pitch, sel, 1 if on_ship else 0)
+		if on_ship and game.helmsman() == peer:
+			game.srv_ship.rpc_id(1, game.big.position, game.big.rotation.y, way, rudder)
 		if boat and boat.data[0] == peer:
 			game.srv_boat.rpc_id(1, boat.position, boat.rotation.y)
 	_aim_at()
@@ -308,6 +315,71 @@ var row_yaw := 0.0
 var stroke := 0.0
 var edge_t := 0.0
 
+var sail := 0.0          # gesetztes Segel, -0,2 bis 1
+var way := 0.0           # Fahrt des Schiffs
+var rudder := 0.0
+var bump_t := 0.0
+
+## An Bord des Einmasters: Wer am Steuer steht, setzt mit W und S das Segel und lenkt mit A und D.
+## Alle anderen gehen an Deck umher.
+func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
+	var s := game.big
+	velocity = Vector3.ZERO
+	if game.helmsman() != peer:
+		sail = 0.0
+		way = 0.0
+		var go := s.global_basis.inverse() * wish * 3.6 * dt
+		deck = Catalog.deck(deck + Vector3(go.x, 0, go.z))
+		_stand()
+		return
+	deck = Catalog.HELM
+	var up := (_key(KEY_W) - _key(KEY_S)) if active else 0.0
+	var steer := (_key(KEY_A) - _key(KEY_D)) if active else 0.0
+	if bot_wish != Vector3.ZERO:   # nur für automatische Tests
+		up = -bot_wish.z
+		steer = -bot_wish.x
+	sail = clampf(sail + up * dt * 0.7, -0.2, 1.0)
+	if up == 0.0 and absf(sail) < 0.1:
+		sail = 0.0
+	way = move_toward(way, sail * Catalog.SHIP_SPEED, dt * (1.6 if absf(sail * Catalog.SHIP_SPEED) > absf(way) else 2.4))
+	rudder = move_toward(rudder, steer, dt * 1.8)
+	# Auch ohne Fahrt dreht das Schiff ein wenig, sonst käme man vom Strand nicht weg
+	var yaw := wrapf(s.rotation.y + rudder * lerpf(0.22, 0.42, clampf(absf(way) / 5.0, 0.0, 1.0)) * dt, -PI, PI)
+	var to := s.position + Vector3(sin(yaw), 0, cos(yaw)) * way * dt
+	bump_t -= dt
+	var now := game.ship_room(s.position, s.rotation.y)
+	if Vector2(to.x, to.z).length() > Isles.EDGE and Vector2(to.x, to.z).length() > Vector2(s.position.x, s.position.z).length():
+		_bump("Hier endet eure Seekarte. Dreht um, hinter euch liegen genug Inseln.")
+		to = s.position
+	var room := game.ship_room(to, yaw)
+	if room < 0.0 and room < now:
+		if absf(way) > 0.6:
+			_bump("Zu flach für den Einmaster. Mit E gehst du von Bord, mit S fährt er zurück.")
+		to = s.position
+		way = 0.0
+		sail = minf(sail, 0.0)
+		if game.ship_room(to, yaw) < now:
+			yaw = s.rotation.y
+	to.y = lerpf(s.position.y, lerpf(Catalog.SHIP_Y, -0.75, clampf(-game.ship_room(to, yaw) / 0.9, 0.0, 1.0)), minf(1.0, dt * 1.5))
+	s.position = to
+	s.rotation.y = yaw
+	s.net_speed = way
+	s.net_turn = rudder
+	_stand()
+
+func _bump(text: String) -> void:
+	way = 0.0
+	sail = 0.0
+	if bump_t <= 0.0:
+		bump_t = 5.0
+		shake = 0.25
+		game.message.emit(text, Color(1, 0.85, 0.6))
+
+func _stand() -> void:
+	rotation.y += angle_difference(ship_yaw, game.big.rotation.y)
+	ship_yaw = game.big.rotation.y
+	position = game.big.to_global(deck)
+
 ## Im Boot: Der erste Platz rudert mit W und S und lenkt mit A und D. Umsehen und stechen gehen weiter.
 func _in_boat(dt: float, b: Thing, active: bool) -> void:
 	var i: int = b.data.find(peer)
@@ -322,9 +394,9 @@ func _in_boat(dt: float, b: Thing, active: bool) -> void:
 		row_yaw = move_toward(row_yaw, steer * 1.1, dt * 3.0)
 		var yaw := wrapf(before + row_yaw * dt, -PI, PI)
 		var to := b.position - Vector3(sin(yaw), 0, cos(yaw)) * row * dt
-		var out := Vector2(to.x, to.z)
+		var isle := game.isle_of(b.position)
 		edge_t -= dt
-		if out.length() > Catalog.BOAT_LIMIT and out.length() > Vector2(b.position.x, b.position.z).length():
+		if isle.from_mid(to) > Catalog.BOAT_LIMIT and isle.from_mid(to) > isle.from_mid(b.position):
 			to = b.position
 			row = 0.0
 			if edge_t <= 0.0 and push != 0.0:
@@ -351,6 +423,9 @@ func _in_boat(dt: float, b: Thing, active: bool) -> void:
 var boat_yaw := INF      # Richtung des Boots beim letzten Mal
 
 func _move(dt: float, wish: Vector3, active: bool) -> void:
+	var isle := game.isle_of(position)
+	if isle.state != Terrain.AWAKE and isle.from_mid(position) < Terrain.HALF * 1.4:   # der Boden entsteht gerade
+		return
 	var sprint := Input.is_physical_key_pressed(KEY_SHIFT) and active
 	var sp := 7.0 if sprint else 4.6
 	if hunger <= 0.0 or thirst <= 0.0:
@@ -401,10 +476,17 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 			stepped = true
 	if not stepped:
 		move_and_slide()
-	var out := Vector2(position.x, position.z)
-	if out.length() > Terrain.LIMIT:
-		out = out.limit_length(Terrain.LIMIT)
-		position = Vector3(out.x, position.y, out.y)
+	# Weit draussen trägt die Strömung Schwimmer zur Insel zurück, ausser das eigene Schiff ist nah
+	var over := isle.from_mid(position) - Terrain.LIMIT
+	edge_t -= dt
+	if over > 0.0:
+		position.y = maxf(position.y, -6.9)   # dort gibt es keinen festen Grund
+		if game.big == null or game.big.position.distance_to(position) > 40.0:
+			var home := (Vector3(isle.mid.x, 0, isle.mid.y) - position) * Vector3(1, 0, 1)
+			position += home.normalized() * minf(over, 6.0) * dt
+			if edge_t <= 0.0:
+				edge_t = 12.0
+				game.message.emit("Die Strömung treibt dich zur Insel zurück.", Color(1, 0.85, 0.6))
 	if position.y < -30.0:
 		position = game.spawn_point(peer)
 
@@ -415,6 +497,8 @@ func _ray(length: float, mask: int) -> Dictionary:
 	var b := game.boat_of(peer)
 	if b:
 		q.exclude = [get_rid(), b.get_rid()]
+	elif game.aboard(peer):
+		q.exclude = [get_rid(), game.big.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
 func reach() -> float:
@@ -474,7 +558,7 @@ func _shoot() -> void:
 
 ## Was beim Klick gebaut wird: Bauteil, Lagerfeuer oder Schiff
 func plan() -> String:
-	if not alive() or not game.ready_to_play or game.phase != Game.PLAY:
+	if not alive() or not game.ready_to_play or game.aboard(peer):
 		return ""
 	if building:
 		return Catalog.BUILD_BAR[piece]
@@ -499,10 +583,10 @@ func find_spot(type: String) -> Dictionary:
 		return Building.hang(game, h.position if not h.is_empty() else from + dir * 2.5, rotation.y)
 	if type in Game.PLACED:
 		if h.is_empty() or h.normal.y < 0.6:
-			p = game.terrain.at(p.x, p.z)
+			p = game.at(p.x, p.z)
 		return {"pos": p, "yaw": rotation.y + turn, "parent": 0}
 	if h.is_empty() and type == "h_floor":
-		p = game.terrain.at(p.x, p.z)
+		p = game.at(p.x, p.z)
 	return Building.aim(game, type, from, dir, p, wrapf(rotation.y + turn, -PI, PI))
 
 func _update_ghost() -> void:
@@ -546,7 +630,7 @@ func _place() -> void:
 # --- Gegenstand in der Hand ----------------------------------------------------------
 
 func _show_held(dt: float) -> void:
-	var want := item() if alive() and not building and game.phase == Game.PLAY else ""
+	var want := item() if alive() and not building and not (game.helmsman() == peer and game.aboard(peer)) else ""
 	if want != held:
 		held = want
 		raise = 1.0
@@ -596,6 +680,8 @@ func _process(dt: float) -> void:
 		if game.visual:
 			_show_remote(dt)
 		return
+	if alive() and game.aboard(peer):   # das Schiff bewegt sich in jedem Bild
+		_stand()
 	var v := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor():
 		var before := int(bob / PI)
@@ -610,7 +696,7 @@ func _process(dt: float) -> void:
 	eating = maxf(0, eating - dt)
 	lift = lerpf(lift, 0.0, minf(1.0, dt * 12.0))
 	var down := 0.0 if alive() else 1.0
-	var spy := alive() and not building and item() == "spyglass" and game.phase == Game.PLAY and raise <= 0.0 \
+	var spy := alive() and not building and item() == "spyglass" and raise <= 0.0 \
 		and (scope_wish or (not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)))
 	scope = move_toward(scope, 1.0 if spy else 0.0, dt * 5.0)
 	hand.visible = scope < 0.6

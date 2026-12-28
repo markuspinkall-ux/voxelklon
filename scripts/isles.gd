@@ -1,0 +1,88 @@
+class_name Isles
+## Die Welt rund um die Heimatinsel: Lage, Form, Name und Fundstücke der unbewohnten Inseln.
+## Alles folgt aus einer Zahl, die im Spielstand steht. So kennt jeder Rechner dieselbe Karte.
+
+const COUNT := 30
+const GAP := 270.0      # Abstand der Mittelpunkte, mindestens
+const EDGE := 1500.0    # weiter hinaus fährt kein Schiff
+const WAKE := 200.0     # so nah an der Mitte erwacht eine Insel
+const DOZE := 260.0     # und so weit weg schläft sie wieder ein
+
+const NAMES := ["Möweninsel", "Schädelbucht", "Rumfass", "Krabbennest", "Einaugeninsel", "Papageienfels", "Galgenhügel", "Perlenriff", "Alte Kanone",
+	"Haifischzahn", "Bambuswald", "Kokosgrund", "Goldsand", "Sturmkap", "Nebelinsel", "Schildkrötenrücken", "Teufelsdaumen", "Meuterers Rast",
+	"Korsarenruh", "Seemannsgrab", "Flaschenpost", "Drei Palmen", "Windflüchter", "Ankerplatz", "Schatzinsel", "Smaragdinsel", "Klabauterfels",
+	"Letzte Hoffnung", "Walbucht", "Morgenrot"]
+
+## Landschaften: Radius von und bis, Hügel, Farben (Terrain.LOOKS), Häufigkeit der Dinge
+const KINDS := [
+	{"r": [44.0, 60.0], "tall": 10.0, "look": 0, "palm": 1.4, "bamboo": 1.0, "pile": 0.6, "tuft": 1.0},   # Palmenwald
+	{"r": [36.0, 54.0], "tall": 21.0, "look": 2, "palm": 0.35, "bamboo": 0.4, "pile": 3.0, "tuft": 0.5},  # Felsen
+	{"r": [38.0, 56.0], "tall": 9.0, "look": 1, "palm": 0.5, "bamboo": 3.2, "pile": 0.7, "tuft": 0.9},    # Bambus
+	{"r": [24.0, 32.0], "tall": 3.0, "look": 1, "palm": 0.9, "bamboo": 0.0, "pile": 0.4, "tuft": 0.4},    # Sandbank
+	{"r": [42.0, 58.0], "tall": 8.0, "look": 3, "palm": 0.5, "bamboo": 0.7, "pile": 0.8, "tuft": 2.0},    # Grasland
+]
+
+static func plan(world: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world
+	var out := []
+	var names := NAMES.duplicate()
+	var spots: Array[Vector2] = [Vector2.ZERO]
+	var reach := GAP + 20.0
+	while out.size() < COUNT:
+		reach = minf(reach + 1.2, EDGE - 160.0)   # erst die Nachbarn, dann immer weiter draussen
+		var p := Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach))
+		if p.length() > reach or spots.any(func(q): return q.distance_to(p) < GAP):
+			continue
+		spots.append(p)
+		var nr := out.size()
+		var k: Dictionary = KINDS[(nr + int(rng.randi() % 2)) % KINDS.size()]
+		out.append({"nr": nr + 1, "mid": p.round(), "seed": int(rng.randi() % 1000000), "name": names.pop_at(rng.randi() % names.size()),
+			"radius": rng.randf_range(k.r[0], k.r[1]), "tall": k.tall, "look": k.look, "kind": KINDS.find(k)})
+	return out
+
+## Freie Plätze auf einer Insel, in Weltkoordinaten: [Art, Ort, Drehung]
+static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: String, count: int, lo: float, hi: float, gap: float, reach := 74.0) -> Array:
+	var out := []
+	var tries := 0
+	while count > 0 and tries < 6000:
+		tries += 1
+		var p := t.mid + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * reach
+		var at := t.at(p.x, p.y)
+		if at.y < lo or at.y > hi or absf(t.height(p.x + 1, p.y) - at.y) > 0.75 or absf(t.height(p.x, p.y + 1) - at.y) > 0.75:
+			continue
+		var free := true
+		for q in taken:
+			if Vector2(q.x - at.x, q.z - at.z).length_squared() < gap * gap:
+				free = false
+				break
+		if not free:
+			continue
+		taken.append(at)
+		out.append([type, at, rng.randf() * TAU])
+		count -= 1
+	return out
+
+## Was auf einer unbewohnten Insel steht und liegt, wenn zum ersten Mal jemand kommt
+static func stock(t: Terrain) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = t.form.seed + 7
+	var k: Dictionary = KINDS[t.form.kind]
+	var size: float = pow(t.form.radius / 60.0, 2.0)
+	var taken := []
+	var out := []
+	var put := func(type: String, count: float, lo: float, hi: float, gap: float) -> void:
+		out.append_array(spread(t, rng, taken, type, roundi(count), lo, hi, gap, t.form.radius + 14.0))
+	if t.form.radius > 40.0:
+		put.call("spring", 1, 1.9, 8.0, 5.0)
+	put.call("chest", 3 if t.form.kind == 3 else rng.randi_range(1, 3), 1.1, 30.0, 9.0)
+	put.call("palm", 26 * size * k.palm + 3, 0.9, 1.7, 4.5)
+	put.call("palm", 34 * size * k.palm, 1.7, 30.0, 4.5)
+	put.call("bamboo", 20 * size * k.bamboo, 1.5, 30.0, 3.4)
+	put.call("pile", 12 * size * k.pile + 1, 1.0, 30.0, 5.0)
+	put.call("tuft", 60 * size * k.tuft, 1.6, 30.0, 2.4)
+	put.call("p_stone", 20 * size, 0.5, 30.0, 2.4)
+	put.call("p_wood", 14 * size, 0.3, 1.2, 2.6)
+	put.call("p_coconut", 12 * size * k.palm, 0.5, 5.0, 2.4)
+	put.call(["barrel", "crate", "anchor"][rng.randi() % 3], rng.randi_range(1, 3), 0.4, 1.4, 3.0)
+	return out

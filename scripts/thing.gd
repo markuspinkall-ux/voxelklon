@@ -16,6 +16,13 @@ var door_shape: CollisionShape3D
 var lid: Node3D
 var net_pos := Vector3.ZERO   # Boot: Ort und Richtung vom Server
 var net_yaw := 0.0
+var net_speed := 0.0          # Einmaster: Fahrt und Ruder
+var net_turn := 0.0
+var heard := 0.0              # Zeit seit der letzten Meldung
+var heard_at := 0             # Server: wann sie kam
+var spray := []
+var reef := 0.0               # aufgeholte Segel, unten und oben
+var furl := 0.0
 var roll := 0.0
 var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
@@ -108,7 +115,7 @@ func _visual() -> void:
 			if not mi.has_meta("far"):
 				mi.visibility_range_end = far
 	elif type == "h_floor":
-		if game and position.y - game.terrain.height(position.x, position.z) < 2.2:
+		if game and position.y - game.height(position.x, position.z) < 2.2:
 			model.add_child(Catalog.scene("house#h_stilts"))
 	elif def.kind == "spring":
 		var w := MeshInstance3D.new()
@@ -126,6 +133,8 @@ func _visual() -> void:
 		model.add_child(w)
 	elif def.kind == "fire":
 		_flames()
+	elif def.kind == "ship":
+		ShipLook.apply(model)
 	door = model.find_child("Door", true, false)
 	if type == "chest":   # der Deckel klappt um die hintere Kante
 		var top: Node3D = model.find_child("lid", true, false)
@@ -201,6 +210,9 @@ func set_data(v) -> void:
 			if model and v is Dictionary:
 				model.scale.x = v.len / 3.0
 		"ship":
+			if v.get("helm", 0) == 0:
+				net_speed = 0.0
+				net_turn = 0.0
 			if model:
 				_show_ship()
 		"desk":
@@ -251,6 +263,8 @@ func _process(dt: float) -> void:
 		if model:
 			model.position.y = sin(roll * 1.3) * 0.015
 			model.rotation = Vector3(sin(roll * 0.9) * 0.015, 0, sin(roll * 1.1) * 0.025)
+	if def.kind == "ship" and game and data.stage >= Catalog.SHIP.size():
+		_sail(dt)
 	if model == null:
 		return
 	if shake > 0.0:
@@ -262,3 +276,67 @@ func _process(dt: float) -> void:
 		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if data != null else 0.0, minf(1, dt * 5))
 	if light:
 		light.light_energy = 2.2 + sin(Time.get_ticks_msec() * 0.011) * 0.25 + sin(Time.get_ticks_msec() * 0.027) * 0.2
+
+## Der Einmaster unterwegs. Zwischen zwei Meldungen läuft er mit seiner letzten Fahrt weiter.
+func _sail(dt: float) -> void:
+	if data.get("helm", 0) != game.me or game.me == 0:
+		heard += dt
+		if heard < 1.0 and net_speed != 0.0:
+			net_yaw = wrapf(net_yaw + net_turn * lerpf(0.22, 0.42, clampf(absf(net_speed) / 5.0, 0.0, 1.0)) * dt, -PI, PI)
+			net_pos += Vector3(sin(net_yaw), 0, cos(net_yaw)) * net_speed * dt
+		if game.visual:
+			position = position.lerp(net_pos, minf(1, dt * 6)) if position.distance_to(net_pos) < 12.0 else net_pos
+			rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 6))
+		else:
+			position = net_pos
+			rotation.y = net_yaw
+	if model == null:
+		return
+	var manned: bool = not data.get("aboard", []).is_empty()
+	reef = move_toward(reef, 1.0 if manned else 0.0, dt * 0.6)
+	furl = move_toward(furl, 1.0 - clampf(absf(net_speed) / 5.0, 0.0, 1.0) if manned else 0.0, dt * 0.5)
+	ShipLook.trim(smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
+	var afloat := clampf((-0.75 - position.y) / 0.5, 0.0, 1.0)
+	roll += dt
+	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 - net_speed * 0.0016) * afloat, minf(1, dt * 3))
+	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
+	model.position.y = sin(roll * 1.1) * 0.03 * afloat
+	if spray.is_empty():
+		for e in [[Vector3(0.45, 0.0, 3.9), 40, 1.1, 0.9], [Vector3(-0.45, 0.0, 3.9), 40, 1.1, 0.9], [Vector3(0, 0.0, -4.4), 90, 4.5, 0.25]]:
+			spray.append(_foam(e))
+	for p in spray:
+		p.position.y = -position.y + 0.08
+		p.emitting = absf(net_speed) > 1.5
+		p.scale_amount_max = 0.4 + absf(net_speed) * 0.13
+
+func _foam(e: Array) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * 0.9
+	q.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = Fx.blob()
+	q.material = m
+	p.mesh = q
+	p.amount = e[1]
+	p.lifetime = e[2]
+	p.position = e[0]
+	p.direction = Vector3(signf(e[0].x), e[3], 0)
+	p.spread = 35
+	p.initial_velocity_min = 0.5
+	p.initial_velocity_max = 1.6
+	p.gravity = Vector3(0, -3.0 * e[3], 0) if e[0].x != 0.0 else Vector3.ZERO
+	p.flatness = 0.0 if e[0].x != 0.0 else 1.0
+	if e[0].x == 0.0:
+		p.direction = Vector3.RIGHT
+		p.spread = 180
+	p.scale_amount_min = 0.4
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.95, 0.98, 1.0, 0.55))
+	ramp.set_color(1, Color(0.95, 0.98, 1.0, 0.0))
+	p.color_ramp = ramp
+	add_child(p)
+	return p
