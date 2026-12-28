@@ -146,6 +146,8 @@ func s_chef() -> void:
 	check(await shows(b, "Ben.Forum  (Kalle)") and await shows(b, "gerade im Spiel"), "Verwaltung zeigt Konto und Charakter")
 	part(b, "suche").text_submitted.emit("kall")
 	check(await until(func(): return b.wanted == "kall" and part(b, "Sperren") != null and b.find_children("Sperren", "Button", true, false).size() == 1 and not b.find_children("*", "Label", true, false).any(func(l): return "Anna.B" in l.text), 10), "Suche nach dem Charakternamen")
+	# erst sperren, wenn der Störer seine Versuche hinter sich hat (Zeichen: Er schaut nach oben)
+	check(await until(func(): return g.players.values().any(func(o): return o != p and o.net_pitch > 0.7), 60), "der Störer ist so weit")
 	press(b, "Sperren")
 	part(b, "grund").text = "Beleidigung"
 	press(b, "sperren")
@@ -166,6 +168,7 @@ func s_stoerer() -> void:
 	g.srv_kick.rpc_id(1, 1)
 	await wait(1.0)
 	check(g.staff_list.is_empty(), "Mitglied erfährt keine Konten und wirft niemanden raus")
+	p.pitch = 0.8
 	check(await until(func(): return main.menu != null and "gesperrt" in main.menu.notice, 90), "fliegt durch die Sperre raus")
 	await menu_there()
 	main.menu._play()
