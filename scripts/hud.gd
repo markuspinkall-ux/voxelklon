@@ -1,6 +1,6 @@
 class_name Hud
 extends CanvasLayer
-## Anzeige im Spiel: Werte, Schnellleiste, Inventar mit Handwerksfeld, Bauleiste, Hinweise.
+## Anzeige im Spiel: Werte, Schnellleiste, Inventar mit Rezeptliste, Bauleiste, Hinweise.
 
 var game: Game
 var main: Node
@@ -24,7 +24,6 @@ var pause: PanelContainer
 var help: PanelContainer
 var bag: Control
 var cells := {}          # Platznummer → Slot
-var out_cell: Slot
 var cursor: Control
 var cursor_icon: TextureRect
 var cursor_n: Label
@@ -257,25 +256,9 @@ func _bag() -> void:
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 8)
 	cols.add_child(left)
-	left.add_child(Style.label("Handwerk", 20, Style.GLOW))
-	var craft := HBoxContainer.new()
-	craft.add_theme_constant_override("separation", 18)
-	craft.alignment = BoxContainer.ALIGNMENT_CENTER
-	left.add_child(craft)
-	craft.add_child(_grid(Inv.GRID, 9, 3))
-	var arrow := Style.label("→", 34, Style.MUTED)
-	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	craft.add_child(arrow)
-	out_cell = Slot.new(72)
-	out_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	out_cell.gui_input.connect(func(e):
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			game.srv_inv.rpc_id(1, "craftall" if e.shift_pressed else "craft", 0))
-	out_cell.mouse_entered.connect(func(): _tip(out_cell.item))
-	out_cell.mouse_exited.connect(func(): _tip(""))
-	craft.add_child(out_cell)
 	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
 	left.add_child(_grid(Inv.BAR, Inv.PACK - Inv.BAR, 9))
+	left.add_child(Style.label("Schnellleiste", 16, Style.MUTED))
 	left.add_child(_grid(0, Inv.BAR, 9))
 	tip = Style.label("", 15, Style.MUTED)
 	left.add_child(tip)
@@ -283,25 +266,10 @@ func _bag() -> void:
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 6)
 	cols.add_child(right)
-	right.add_child(Style.label("Rezepte", 20, Style.GLOW))
+	right.add_child(Style.label("Herstellen", 20, Style.GLOW))
 	for i in Catalog.RECIPES.size():
-		var r: Dictionary = Catalog.RECIPES[i]
-		var need := {}
-		for row in r.grid:
-			for v in row:
-				if v != "":
-					need[v] = need.get(v, 0) + r.get("each", 1)
-		var b := Style.button("%s\n%s" % [Catalog.ITEMS[r.out].name, Catalog.cost_text(need)], func(): game.srv_inv.rpc_id(1, "fill", i))
-		b.icon = icon(r.out)
-		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 46)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(270, 62)
-		b.focus_mode = Control.FOCUS_NONE
-		right.add_child(b)
-		recipe_btns.append([b, need, Catalog.ITEMS[r.out].name])
-	var note := Style.label("Klick auf ein Rezept legt die Zutaten ins Feld.\nDas Ergebnis nimmst du rechts neben dem Feld.", 14, Style.MUTED)
-	right.add_child(note)
+		right.add_child(_recipe(i))
+	right.add_child(Style.label("Klick: einmal herstellen, Umschalt und Klick: so viele wie möglich", 14, Style.MUTED))
 	cursor = Control.new()
 	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bag.add_child(cursor)
@@ -317,6 +285,47 @@ func _bag() -> void:
 	cursor_n.add_theme_color_override("font_outline_color", Color.BLACK)
 	cursor_n.add_theme_constant_override("outline_size", 6)
 	cursor.add_child(cursor_n)
+
+## Zeile der Rezeptliste: Bild, Name und je Rohstoff, wie viel man hat und braucht
+func _recipe(i: int) -> Button:
+	var r: Dictionary = Catalog.RECIPES[i]
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(430, 66)
+	b.focus_mode = Control.FOCUS_NONE
+	b.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			game.srv_inv.rpc_id(1, "craftall" if e.shift_pressed else "craft", i))
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+	row.add_theme_constant_override("separation", 12)
+	b.add_child(row)
+	row.add_child(_pic(r.out, 50))
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 0)
+	row.add_child(col)
+	col.add_child(Style.label(Catalog.ITEMS[r.out].name, 18))
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 5)
+	col.add_child(line)
+	var nums := {}
+	for k in r.need:
+		line.add_child(_pic(k, 24))
+		var l := Style.label("", 15)
+		line.add_child(l)
+		nums[k] = l
+	for c in b.find_children("*", "Control", true, false):
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	recipe_btns.append([b, r.need, nums])
+	return b
+
+func _pic(item: String, side: float) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = icon(item)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(side, side)
+	return t
 
 func _grid(from: int, n: int, columns: int) -> GridContainer:
 	var g := GridContainer.new()
@@ -368,20 +377,20 @@ func refresh() -> void:
 		hot[i].put(b.slots[i])
 	for i in cells:
 		cells[i].put(b.slots[i])
-	var r := b.recipe()
-	out_cell.put([Catalog.RECIPES[r].out, Catalog.RECIPES[r].n] if r >= 0 else null)
-	out_cell.mark(r >= 0)
 	var h = b.slots[Inv.HAND]
 	cursor_icon.texture = icon(h[0]) if h != null else null
 	cursor_n.text = str(h[1]) if h != null and h[1] > 1 else ""
 	for e in recipe_btns:
-		var have := {}
 		for k in e[1]:
-			have[k] = b.count(k)
-			for i in range(Inv.GRID, Inv.GRID + 9):   # was schon im Feld liegt, zählt mit
-				have[k] += b.slots[i][1] if b.item_at(i) == k else 0
-		e[0].text = "%s\n%s" % [e[2], Catalog.cost_text(e[1], have)]
-		e[0].modulate.a = 1.0 if e[1].keys().all(func(k): return have[k] >= e[1][k]) else 0.5
+			var have := b.count(k)
+			e[2][k].text = "%d/%d %s  " % [have, e[1][k], Catalog.ITEMS[k].name]
+			e[2][k].add_theme_color_override("font_color", Color(0.62, 0.9, 0.5) if have >= e[1][k] else Color(1, 0.55, 0.42))
+		var can := b.has_all(e[1])
+		e[0].modulate.a = 1.0 if can else 0.62
+		if can:
+			e[0].add_theme_stylebox_override("normal", Style.edged(Color(0.27, 0.19, 0.09), Style.GLOW))
+		else:
+			e[0].remove_theme_stylebox_override("normal")
 
 func open_bag(on: bool) -> void:
 	if bag.visible == on:

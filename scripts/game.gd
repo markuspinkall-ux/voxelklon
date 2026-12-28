@@ -944,13 +944,16 @@ func srv_inv(op: String, i: int) -> void:
 		"right": inv.click(i, true)
 		"quick": inv.quick(i)
 		"craft", "craftall":
-			var r := inv.recipe()
-			if r >= 0 and inv.craft(op == "craftall") > 0:
-				_one(id, "cl_made", [Catalog.RECIPES[r].out])
-		"fill":
-			if not inv.fill(i):
-				var lack := inv.missing(i) if i >= 0 and i < Catalog.RECIPES.size() else {}
-				_tell(id, "Dir fehlt noch: %s." % Catalog.cost_text(lack) if not lack.is_empty() else "Das Handwerksfeld ist voll.")
+			if i < 0 or i >= Catalog.RECIPES.size():
+				return
+			var lack := inv.missing(i)
+			var made := inv.craft(i, op == "craftall")
+			if made > 0:
+				_one(id, "cl_made", [Catalog.RECIPES[i].out])
+			elif lack.is_empty():
+				_tell(id, "Dein Rucksack ist voll.")
+			else:
+				_tell(id, "Dir fehlt noch: %s." % Catalog.cost_text(lack))
 		"close": inv.close()
 		"drop", "dropall":
 			if i >= 0 and i < Inv.SIZE and inv.slots[i] != null:

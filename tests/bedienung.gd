@@ -99,30 +99,19 @@ func _ready() -> void:
 	await key(KEY_TAB)
 	check(hud.bag.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Tab öffnet den Rucksack")
 	await frames(3)
+	var grass := g.bag.count("grass")
 	await click(hud.recipe_btns[0][0])
-	check(g.bag.slots[Inv.GRID] != null or g.bag.recipe() == 0, "Rezept angeklickt, Gras liegt im Feld")
-	await click(hud.out_cell)
-	check(g.bag.item_at(Inv.HAND) == "rope", "Klick auf das Ergebnis macht ein Seil")
-	await key(KEY_TAB)
-	check(g.bag.count("rope") >= 1 and g.bag.slots[Inv.HAND] == null, "Schließen räumt es in den Rucksack")
-	await key(KEY_TAB)
-	await frames(3)
-	# Speer von Hand legen: jede Zutat mit Links nehmen, mit Rechts ein Stück ablegen, Rest zurück
-	for q in [["stone", 2], ["rope", 4], ["bamboo", 6]]:
-		var from := -1
-		for i in Inv.PACK:
-			if g.bag.item_at(i) == q[0]:
-				from = i
-		if from < 0:
-			check(false, "%s fehlt" % q[0])
-			continue
-		await click(hud.cells[from])
-		await click(hud.cells[Inv.GRID + q[1]], MOUSE_BUTTON_RIGHT)
-		await click(hud.cells[from])
-	check(hud.out_cell.item == "spear", "Muster von Hand gelegt: Speer")
-	await click(hud.out_cell)
-	check(g.bag.slots[Inv.HAND] != null, "Der Speer hängt am Mauszeiger")
-	await click(hud.cells[8])
+	check(g.bag.count("rope") == 1 and g.bag.count("grass") == grass - 3, "Klick auf Seil macht eins aus 3 Gras")
+	await click(hud.recipe_btns[1][0])
+	check(g.bag.count("spear") == 1 and g.bag.count("rope") == 0, "Klick auf Speer legt ihn in den Rucksack")
+	await click(hud.recipe_btns[2][0])
+	check(g.bag.count("pick") == 0 and hud.recipe_btns[2][2]["rope"].text.begins_with("0/1"), "Ohne Seil keine Spitzhacke, die Liste zeigt 0/1")
+	# Speer mit der Maus auf Platz 9
+	for i in Inv.PACK:
+		if g.bag.item_at(i) == "spear" and i != 8:
+			await click(hud.cells[i])
+			await click(hud.cells[8])
+			break
 	check(g.bag.item_at(8) == "spear", "und liegt in der Schnellleiste")
 	await key(KEY_ESCAPE)
 	check(not hud.bag.visible and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "Esc schließt den Rucksack")

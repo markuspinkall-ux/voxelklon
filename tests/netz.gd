@@ -79,9 +79,7 @@ func _ready() -> void:
 	check(await until(func(): return other.net_pos.distance_to(from) > 0.5, 10), "sieht den anderen laufen")
 	if Cfg.player_name == "A":
 		check(await harvest("tuft", "grass", 3, 5), "Gras geerntet")
-		g.srv_inv.rpc_id(1, "fill", 0)
 		g.srv_inv.rpc_id(1, "craftall", 0)
-		g.srv_inv.rpc_id(1, "close", 0)
 		check(await until(func(): return g.bag.count("rope") >= 1, 5), "Seil gemacht")
 		# Holz einsammeln und einen Boden bauen
 		for t in things("p_wood"):
@@ -121,8 +119,7 @@ func _ready() -> void:
 	# Zusammen Boot fahren
 	if Cfg.player_name == "A":
 		await harvest("tuft", "grass", 3, 5)
-		for op in ["fill", "craftall", "close"]:
-			g.srv_inv.rpc_id(1, op, 0)
+		g.srv_inv.rpc_id(1, "craftall", 0)
 		for t in things("p_wood"):
 			if g.bag.count("wood") >= 5:
 				break
@@ -132,8 +129,7 @@ func _ready() -> void:
 		var r := 0
 		while Catalog.RECIPES[r].out != "boat":
 			r += 1
-		for op in ["fill", "craftall", "close"]:
-			g.srv_inv.rpc_id(1, op, r)
+		g.srv_inv.rpc_id(1, "craft", r)
 		check(await until(func(): return g.bag.count("boat") == 1, 5), "Fischerboot gemacht")
 		for i in Inv.BAR:
 			if g.bag.item_at(i) == "boat":

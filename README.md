@@ -41,7 +41,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 
 ## Handwerk
 
-Zutaten im Feld aus 3 x 3 Plätzen anordnen oder das Rezept anklicken.
+Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen und wie viele du davon hast. Reicht es, stellt ein Klick den Gegenstand her und legt ihn in den Rucksack. Umschalt und Klick macht so viele wie möglich.
 
 | Ergebnis | Zutaten |
 |---|---|
@@ -51,7 +51,7 @@ Zutaten im Feld aus 3 x 3 Plätzen anordnen oder das Rezept anklicken.
 | Fischerboot | 5 Holz, Seil |
 | Lagerfeuer | 3 Holz, Feuerstein (mit der Spitzhacke aus einem Steinhaufen) |
 | Tisch | 5 Holz, Seil |
-| Hängematte | 10 Gras: 5 links, 5 rechts, ein Platz dazwischen frei |
+| Hängematte | 10 Gras |
 
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
 - **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Delfine und der Blauwal sind friedlich.
