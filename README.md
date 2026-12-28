@@ -61,7 +61,7 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
 - **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Im tiefen Wasser lauert ein Krake: Vor jedem Schlag holt er aus, nach acht Speerhieben ist er tot und gibt ein Fläschchen Tinte. Delfine und der Blauwal sind friedlich.
-- **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe.
+- **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe, außer der eigene Einmaster liegt woanders: Dann kommt man damit übers offene Meer zu ihm. Karte und Radar zeigen, wo er liegt.
 - **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein. Steinwände verstärken fertige Holzwände: Sie kosten gesammelte Steine, und die Holzwand dahinter lässt sich erst abreißen, wenn der Stein weg ist. R wechselt zwischen voller und halber Höhe.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
 - **Holzkiste:** 18 Fächer für alles aus dem Rucksack. Sie steht an Land oder unter Deck (dort bis zu acht) und geht mit dem Schiff unter. E öffnet sie, X packt sie leer wieder ein.

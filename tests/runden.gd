@@ -484,12 +484,11 @@ func _ready() -> void:
 			elif k == "wood":
 				harvest("palm", "wood", cost[k], "pick")
 			else:
-				var before := inv().count(k)
 				for i in 40:
 					if inv().count(k) >= cost[k]:
 						break
 					harvest("palm", "wood", inv().count("wood") + 1, "pick")
-				if inv().count(k) == before:
+				if inv().count(k) < cost[k]:   # liegt schon genug im Rucksack, geht es mit dem Nächsten weiter
 					break
 		put(here)
 		g.srv_use(g.ship().id, 8)

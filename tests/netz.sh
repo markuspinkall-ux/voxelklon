@@ -7,7 +7,8 @@ export XDG_DATA_HOME="$T/daten"   # eigene Spielstände, die echten bleiben unbe
 spieler() { n=$1; q=$2; b=$3; shift 3; XDG_DATA_HOME="$T/$n.d" timeout 100 godot --headless --path . -- --join="127.0.0.1:$q" --name="$n" "$@" --bot="res://tests/$b.gd" > "$T/$n$X" 2>&1; }
 haupt() { godot --headless --path . -- --server --port="$P" --password=geheim >> "$T/server" 2>&1 & S=$!; }
 server() { XDG_DATA_HOME="$T/daten2" godot --headless --path . -- --server --port="$Q" > "$T/server2" 2>&1 & S2=$!; }
-warte() { i=0; while [ "$(grep -c "^SERVER" "$T/V" 2>/dev/null)" -lt "$1" ] && [ $i -lt 700 ]; do sleep 0.1; i=$((i + 1)); done; }
+: > "$T/V"   # muss es schon geben, wenn warte zum ersten Mal hineinsieht
+warte() { i=0; while [ "$(grep -c "^SERVER" "$T/V")" -lt "$1" ] && [ $i -lt 700 ]; do sleep 0.1; i=$((i + 1)); done; }
 haupt; sleep 3
 spieler A "$P" netz --password=geheim & a=$!
 spieler B "$P" netz --password=geheim & b=$!

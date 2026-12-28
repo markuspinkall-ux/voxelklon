@@ -2,6 +2,7 @@ class_name Chart
 extends Control
 ## Seekarte: klein als Radar rund ums Schiff, in Fahrtrichtung gedreht, oder gross mit allen Inseln.
 
+const SHIP := Color(1, 0.6, 0.35)
 const RANGE := 1200.0
 const SEA := Color(0.05, 0.16, 0.2, 0.82)
 const LAND := Color(0.76, 0.64, 0.4)
@@ -83,6 +84,9 @@ func _radar(p: Player) -> void:
 	if game.base != Vector3.INF:
 		var b := (Vector2(game.base.x, game.base.z) - me).rotated(spin) * k
 		_base(c + b.limit_length(r - 12.0))
+	var own := _berth(p)
+	if own != Vector2.INF:   # auch wenn es weit weg liegt, zeigt der Rand die Richtung
+		_boat(c + ((own - me).rotated(spin) * k).limit_length(r - 12.0))
 	draw_arc(c, r, 0, TAU, 96, Color(0.45, 0.33, 0.2), 6.0, true)
 	draw_arc(c, r + 2.5, 0, TAU, 96, Color(0.72, 0.52, 0.26), 1.5, true)
 	var north := c + Vector2(0, -1).rotated(spin) * r
@@ -107,6 +111,17 @@ func _base(at: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([at + Vector2(0, -7), at + Vector2(7, -1), at + Vector2(-7, -1)]), HOME)
 	draw_rect(Rect2(at + Vector2(-4.5, -1), Vector2(9, 6)), HOME)
 
+## Das eigene Schiff, wenn man nicht darauf steht. INF: keins
+func _berth(p: Player) -> Vector2:
+	var s := game.ship()
+	return Vector2(s.position.x, s.position.z) if s and s != game.ship_of(p.peer) else Vector2.INF
+
+func _boat(at: Vector2) -> void:
+	draw_circle(at, 10.0, Color(0.12, 0.08, 0.05, 0.9))
+	draw_colored_polygon(PackedVector2Array([at + Vector2(-7, 2), at + Vector2(7, 2), at + Vector2(4, 6), at + Vector2(-4, 6)]), SHIP)
+	draw_colored_polygon(PackedVector2Array([at + Vector2(-1, -8), at + Vector2(-1, 0), at + Vector2(-6, 0)]), SHIP)
+	draw_colored_polygon(PackedVector2Array([at + Vector2(1, -8), at + Vector2(6, 0), at + Vector2(1, 0)]), SHIP)
+
 ## Eigenes Schiff und Mitspieler, von anderen Bündnissen nur Schiffe in Sichtweite
 func _others(p: Player) -> Array:
 	var out := []
@@ -114,7 +129,7 @@ func _others(p: Player) -> Array:
 		if game.foreign(s):
 			if s.data.stage >= Catalog.SHIP.size() and s.position.distance_to(p.position) < 450.0:
 				out.append([Vector2(s.position.x, s.position.z), FOE])
-		elif s != game.ship_of(p.peer):
+		elif s != game.ship_of(p.peer) and s != game.ship():
 			out.append([Vector2(s.position.x, s.position.z), Color(1, 0.55, 0.3)])
 	for r in game.battle.raiders.values():
 		if r.sinking <= 0.0 and r.position.distance_to(p.position) < 450.0:
@@ -142,6 +157,10 @@ func _map(p: Player) -> void:
 		var b := c + Vector2(game.base.x, game.base.z) * k
 		_base(b)
 		_write(b + Vector2(0, -13), "Basis", 13, HOME)
+	var own := _berth(p)
+	if own != Vector2.INF:
+		_boat(c + own * k)
+		_write(c + own * k + Vector2(0, -14), "Euer Schiff", 13, SHIP)
 	for v in _others(p):
 		draw_circle(c + v[0] * k, 4.0, v[1])
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
