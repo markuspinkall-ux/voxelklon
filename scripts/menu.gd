@@ -6,7 +6,6 @@ var notice := ""
 var status: Label
 var root: Control
 var who: PanelContainer      # eigene Figur und ihr Name
-var addr: LineEdit
 var pass_edit: LineEdit
 var pass_box: VBoxContainer
 var skull: Node3D
@@ -304,12 +303,6 @@ func _settings() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	box.add_child(Style.settings())
-	addr = _field(box, "Anderer Server (leer: der eingebaute)", Cfg.server, 100)
-	var other := func(): _save(); Net.seek()
-	addr.text_submitted.connect(func(_t): other.call())
-	addr.focus_exited.connect(func():
-		if addr.text.strip_edges() != Cfg.server:
-			other.call())
 	if Startmenu.possible():
 		var entry := CheckButton.new()
 		entry.text = "Im Startmenü anzeigen"
@@ -454,7 +447,6 @@ func _play() -> void:
 		Net.enter()
 
 func _save() -> void:
-	Cfg.server = addr.text.strip_edges()
 	Cfg.server_password = pass_edit.text
 	Cfg.save()
 

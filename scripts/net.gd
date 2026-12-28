@@ -104,8 +104,8 @@ func parse_address(text: String) -> Array:
 func server_address() -> String:
 	if args.has("join"):
 		return args["join"]
-	if Cfg.server.strip_edges() != "":
-		return Cfg.server.strip_edges()
+	if args.has("adresse"):   # nur für Tests: anderer Server, ohne gleich beizutreten
+		return args["adresse"]
 	for l in FileAccess.get_file_as_string("res://ui/server.txt").split("\n"):
 		if l.strip_edges() != "" and not l.begins_with("#"):
 			return l.strip_edges()
@@ -171,7 +171,15 @@ func _miss() -> void:
 	# Nach dem ersten Fehlschlag gleich über den anderen Weg (IPv6) versuchen
 	link_t = 0.2 if tries == 1 else RETRY
 
+## Bricht die Gegenseite weg, soll es bald auffallen. ENet verdoppelt die Wartezeit nach jedem Versuch, mit den üblichen
+## Werten dauerte es bis zu einer Minute: So lange stand jemand nach einem Absturz herum und hielt Updates auf
+func impatient(id: int) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet and enet.get_peer(id):
+		enet.get_peer(id).set_timeout(4, 10000, 20000)
+
 func _connected() -> void:
+	impatient(1)
 	link = ON
 	link_t = 3.0
 	tries = 0

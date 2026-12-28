@@ -29,14 +29,16 @@ var battle: Battle
 ## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
 ## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
+const PATIENCE := 120.0   # so lange gilt eine Einladung
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
 const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "barrel": 4, "crate": 4}
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
 const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
-var crews := {}     # Nummer → {name, isle, camp}, auf dem Server dazu seen, beim Client count und on
-var lobby := false  # Client: noch ohne Bündnis, der Server wartet auf die Wahl
-var asks := {}      # wer in das eigene Bündnis möchte: Peer-Nummer → Name
+var crews := {}     # Nummer → {name, isle, camp, also}, auf dem Server dazu seen, beim Client count und on. also: weitere Inseln, die Mitglieder mitgebracht haben
+var invited := {}   # wer einen gerade einlädt: {by, name}, leer: niemand
+var my_pid := ""    # unter dieser Kennung kennt einen der Server
+var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
 var boats := {}     # Nummer → Boot, steht auch in things
 var ships := {}     # Nummer → Einmaster, steht auch in things
@@ -78,8 +80,8 @@ var home: Terrain:   # die Insel des eigenen Bündnisses
 var next_crew := 1
 var checking := {}  # Peer-Nummer: wartet auf die Antwort des Forums, wem das Konto gehört
 var claimed := {}   # alte Kennung → Stand, bevor ihn ein Konto übernahm. Wird nie gelöscht
-var choosing := {}  # Peer-Nummer → {name, pid}: verbunden, aber noch ohne Bündnis
-var asking := {}    # Peer-Nummer → Bündnis, in das jemand möchte
+var invites := {}   # Peer-Nummer des Eingeladenen → {from, crew, name, until}
+var refused := {}   # [Kennung, Kennung] → Uhrzeit der letzten Absage
 var raids := {}     # Bauteil oder Kiste an Bord → [Schläge, die es schon abbekommen hat, Uhrzeit des letzten]
 var alarm := {}     # Bündnis → Zeit der letzten Warnung
 var save_path := ""
@@ -349,6 +351,9 @@ func _clear() -> void:
 	slain.clear()
 	waiting.clear()
 	battle.clear()
+	for f in flags.values():
+		f.queue_free()
+	flags.clear()
 
 func _new_island() -> void:
 	_clear()
@@ -894,10 +899,11 @@ func cl_sound(n: String, p: Vector3) -> void:
 # --- Ein- und Aussteigen --------------------------------------------------------
 
 func _peer_connected(id: int) -> void:
+	Net.impatient(id)
 	# Wer weder mitspielt noch aus dem Menü nachfragt, fliegt raus
 	while true:
 		await get_tree().create_timer(10.0).timeout
-		if roster.has(id) or choosing.has(id) or checking.has(id) or not id in multiplayer.get_peers():
+		if roster.has(id) or checking.has(id) or not id in multiplayer.get_peers():
 			break
 		if Time.get_ticks_msec() - Net.asked.get(id, 0) > 12000:
 			multiplayer.multiplayer_peer.disconnect_peer(id)
@@ -924,7 +930,7 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if roster.has(id) or choosing.has(id) or checking.has(id):
+	if roster.has(id) or checking.has(id):
 		return
 	var why := ""
 	if version != Net.version:
@@ -961,22 +967,18 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 				if stats[other].pid == pid:
 					_peer_left(other)
 					_turn_away(other, "Du hast dich an einem anderen Rechner angemeldet.")
-			for other in choosing.keys():
-				if choosing[other].pid == pid:
-					_peer_left(other)
-					_turn_away(other, "Du hast dich an einem anderen Rechner angemeldet.")
 			if roster.size() >= Net.max_players:
 				why = "Der Server ist voll."
 	if why != "":
 		_turn_away(id, why)
 		return
 	var crew: int = known.get(pid, {}).get("crew", 0)
-	if crews.has(crew):
-		_enter(id, pname, pid, crew, look)
-	else:
-		choosing[id] = {"name": _clean(pname, 16, "Spieler"), "pid": pid, "look": Figure.clean(look)}
-		cl_crews.rpc_id(id, crew_list())
-		cl_choose.rpc_id(id)
+	if not crews.has(crew):   # wer neu ist, beginnt allein auf einer eigenen Insel
+		crew = _found(_clean(pname, 16, "Spieler"))
+		if crew == 0:
+			_turn_away(id, "Alle Inseln sind bewohnt. Versuch es später noch einmal.")
+			return
+	_enter(id, pname, pid, crew, look)
 
 func _turn_away(id: int, why: String) -> void:
 	cl_denied.rpc_id(id, why)
@@ -991,6 +993,10 @@ func _claim(account: int, old: String) -> String:
 		known[pid] = known[old]
 		claimed[old] = known[old].duplicate(true)
 		known.erase(old)
+		for c in crews.values():
+			for e in c.get("also", {}).values():
+				if e.pid == old:
+					e.pid = pid
 	return pid
 
 ## Darf dieses Konto so heißen? Sagt sonst, warum nicht. Namen gehören Konten, auch wenn sie gerade nicht spielen
@@ -1005,8 +1011,6 @@ func _name_trouble(pname: String, pid: String) -> String:
 		used[k] = known[k].get("name", "")
 	for id in stats:
 		used[stats[id].pid] = roster[id].name
-	for c in choosing.values():
-		used[c.pid] = c.name
 	for k in used:
 		if k != pid and k.begins_with("konto:") and _name_key(used[k]) == key:
 			return "Den Namen „%s“ hat schon jemand. Wähle unter „Charakter“ einen anderen." % pname
@@ -1031,8 +1035,8 @@ func cl_denied(why: String) -> void:
 @rpc("authority", "reliable")
 func cl_world(map: Dictionary, number: int, up: Array, seen: Array, list: Array, t: float) -> void:
 	ready_to_play = false
-	lobby = false
-	asks = {}
+	invited = {}
+	sent = []
 	_clear()
 	_build_world(map, number)
 	for nr in seen:
@@ -1068,6 +1072,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	look = Figure.clean(look if not look.is_empty() else old.get("look", {}), skin)
 	roster[id] = {"name": pname, "skin": skin, "look": look, "crew": crew}
 	stats[id] = s
+	_one(id, "cl_pid", [pid])
 	_share_crews()
 	_all("cl_roster", [roster])
 	_put(id, old.pos + Vector3.UP * 0.2 if not old.is_empty() else spawn_point(id))
@@ -1076,15 +1081,13 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	if s_ and s_.def.kind == "ship":
 		_board(id, s_)
 	_send_inv(id)
-	_share_asks(crew)
+	_share_invites()
 	_send_base(id)
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
 
 func _peer_left(id: int) -> void:
-	choosing.erase(id)
-	_unask(id)
 	if not roster.has(id):
 		return
 	stats[id].inv.close()
@@ -1096,6 +1099,7 @@ func _peer_left(id: int) -> void:
 	stats.erase(id)
 	_all("cl_roster", [roster])
 	_share_crews()
+	_tidy_invites()
 	_say("%s ist gegangen." % n, Color(1, 0.8, 0.5))
 	if Net.dedicated:
 		print("Gegangen: %d (%d Spieler)" % [id, roster.size()])
@@ -1140,7 +1144,7 @@ func crew_of(id: int) -> int:
 ## Bündnis, dem eine Insel gehört, sonst 0
 func owner_of(nr: int) -> int:
 	for c in crews:
-		if crews[c].isle == nr:
+		if crews[c].isle == nr or crews[c].get("also", {}).has(nr):
 			return c
 	return 0
 
@@ -1185,42 +1189,80 @@ func crew_list() -> Dictionary:
 	var out := {}
 	for c in crews:
 		var m := _members(c)
-		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true)}
+		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true)}
 	return out
 
 func _share_crews() -> void:
 	var list := crew_list()
-	for id in roster.keys() + choosing.keys():
+	for id in roster:
 		if id != 1:
 			cl_crews.rpc_id(id, list)
 
 @rpc("authority", "reliable")
 func cl_crews(list: Dictionary) -> void:
 	crews = list
+	_hoist()
 
 @rpc("authority", "reliable")
-func cl_choose() -> void:
-	lobby = true
+func cl_pid(pid: String) -> void:
+	my_pid = pid
+
+var flag_t := 0.0
+var flags := {}   # Inselnummer → Flagge des Bündnisses, dem sie gehört
+
+## Zeigt auf jeder wachen Insel eines Bündnisses dessen Flagge. Wer allein spielt, hat noch keine
+func _hoist() -> void:
+	if not visual:
+		return
+	var want := {}
+	var all := crew_list()
+	for c in all:
+		if all[c].count > 1:
+			want[all[c].isle] = [all[c].name, c != crew_of(me), all[c].camp]
+			for nr in all[c].also:
+				want[nr] = [all[c].name, c != crew_of(me), all[c].also[nr].camp]
+	for nr in flags.keys():
+		if not want.has(nr) or isles[nr].state != Terrain.AWAKE or want[nr][0] != flags[nr].text or want[nr][1] != flags[nr].foe:
+			flags[nr].queue_free()
+			flags.erase(nr)
+	for nr in want:
+		if flags.has(nr) or isles.size() <= nr or isles[nr].state != Terrain.AWAKE:
+			continue
+		var f := Flag.new()
+		f.text = want[nr][0]
+		f.foe = want[nr][1]
+		var at: Vector3 = want[nr][2]
+		var inland := Vector2(isles[nr].mid.x - at.x, isles[nr].mid.y - at.z).normalized() * 3.2   # neben dem Platz, an dem man aufwacht
+		f.position = Vector3(at.x + inland.x, isles[nr].height(at.x + inland.x, at.z + inland.y), at.z + inland.y)
+		f.rotation.y = -inland.angle()
+		add_child(f)
+		flags[nr] = f
 
 @rpc("authority", "reliable")
 func cl_answer(text: String) -> void:
 	answered.emit(text)
 
 @rpc("authority", "reliable")
-func cl_asks(list: Dictionary) -> void:
-	asks = list
+func cl_invites(mine_: Dictionary, sent_: Array) -> void:
+	invited = mine_
+	sent = sent_
 
 @rpc("authority", "reliable")
 func cl_chart(list: Array) -> void:
 	for nr in isles.size():
 		isles[nr].seen = nr in list
 
-## Gründet ein Bündnis auf einer freien Heimatinsel, am liebsten auf einer unberührten. 0, wenn keine frei ist
+## Gründet ein Bündnis auf einer freien Heimatinsel, am liebsten auf einer unberührten. Sind alle vergeben, gibt es eine
+## der unbewohnten Inseln, zuletzt die eines Abwesenden, der nie etwas gebaut hat. 0, wenn gar nichts frei ist
 func _found(cname: String) -> int:
 	var best := -1
 	for nr in [0] + range(Isles.COUNT + 1, isles.size()):
 		if owner_of(nr) == 0 and (best < 0 or (isles[best].known and not isles[nr].known)):
 			best = nr
+	if best < 0:
+		best = _wild()
+	if best < 0:
+		best = _idle()
 	if best < 0:
 		return 0
 	var t := isles[best]
@@ -1228,115 +1270,213 @@ func _found(cname: String) -> int:
 		t.generate(t.form.seed)
 	var c := next_crew
 	next_crew += 1
-	crews[c] = {"name": cname, "isle": best, "camp": landing if best == 0 else Isles.beach(t), "seen": []}
+	crews[c] = {"name": cname, "isle": best, "camp": landing if best == 0 else Isles.beach(t), "seen": _counted(best)}
 	if Net.args.has("schiff"):
 		_gift.call_deferred()
 	return c
 
-func _applicant() -> int:
-	var id := multiplayer.get_remote_sender_id()
-	return id if is_server and Net.online and (choosing.has(id) or (stats.has(id) and stats[id].alive)) else 0
+## Eine unbewohnte Insel zählt weiter zu den 30, auch wenn jetzt jemand darauf wohnt
+func _counted(nr: int) -> Array:
+	return [nr] if nr > 0 and nr <= Isles.COUNT else []
 
-@rpc("any_peer", "reliable")
-func srv_found(cname: String) -> void:
-	var id := _applicant()
-	if id == 0:
-		return
-	var pname: String = choosing[id].name if choosing.has(id) else roster[id].name
-	var c := _found(_clean(cname, 24, "Bündnis von " + pname))
-	if c == 0:
-		cl_answer.rpc_id(id, "Alle Heimatinseln sind vergeben. Frag ein Bündnis, ob du mitmachen darfst.")
-		return
-	_settle(id, c)
+## Unbewohnte Insel, auf der ein Anfang möglich ist: groß genug für eine Quelle und noch nie betreten
+func _wild() -> int:
+	for nr in range(1, Isles.COUNT + 1):
+		var f: Dictionary = isles[nr].form
+		if owner_of(nr) == 0 and not isles[nr].known and f.radius > 41.0 and f.kind != 3:
+			return nr
+	return -1
 
-@rpc("any_peer", "reliable")
-func srv_ask(crew: int) -> void:
-	var id := _applicant()
-	if id == 0 or not crews.has(crew) or (stats.has(id) and stats[id].crew == crew):
-		return
-	var m := _members(crew)
-	if m.size() >= CREW_MAX:
-		cl_answer.rpc_id(id, "Dieses Bündnis ist voll.")
-	elif not true in m.values():
-		cl_answer.rpc_id(id, "Von „%s“ ist gerade niemand da, der dich aufnehmen kann." % crews[crew].name)
-	else:
-		_unask(id)
-		asking[id] = crew
-		_share_asks(crew)
-		cl_answer.rpc_id(id, "„%s“ ist gefragt. Warte auf die Antwort." % crews[crew].name)
+## Insel eines Bündnisses, von dem niemand da ist und dem auf der ganzen Welt nichts gehört. Es löst sich auf, wer
+## zurückkommt, behält seinen Rucksack und beginnt auf einer anderen Insel
+func _idle() -> int:
+	var busy := {}
+	for list in [things.values().map(func(t): return t.crew), waiting.values().map(func(d): return d[7])] + isles.map(func(t): return t.stored.map(func(d): return d[7])):
+		for c in list:
+			busy[c] = true
+	for c in crews.keys():
+		if not busy.has(c) and crews[c].get("also", {}).is_empty() and not true in _members(c).values():
+			var nr: int = crews[c].isle
+			crews.erase(c)
+			return nr
+	return -1
 
-func _unask(id: int) -> void:
-	var c: int = asking.get(id, 0)
-	asking.erase(id)
-	if c != 0:
-		_share_asks(c)
+## Ist jemand Teil eines Bündnisses, also nicht allein auf seiner Insel?
+func allied(crew: int) -> bool:
+	return crew_list().get(crew, {}).get("count", 0) > 1
 
-func _share_asks(crew: int) -> void:
-	var list := {}
-	for id in asking:
-		if asking[id] == crew:
-			list[id] = choosing[id].name if choosing.has(id) else roster[id].name
-	for id in stats:
-		if stats[id].crew == crew:
-			_one(id, "cl_asks", [list])
-
-## Ein Mitglied nimmt jemanden auf oder lehnt ab
 @rpc("any_peer", "call_local", "reliable")
-func srv_reply(who: int, yes: bool) -> void:
-	var id := _sender()
-	if not is_server or not stats.has(id) or asking.get(who, 0) != stats[id].crew:
+func srv_invite(who: int, cname: String) -> void:
+	var id := _acting()
+	if id == 0 or not stats.has(who) or who == id or stats[who].crew == stats[id].crew:
 		return
-	var c: int = stats[id].crew
-	_unask(who)
-	if not yes:
-		cl_answer.rpc_id(who, "„%s“ hat abgelehnt." % crews[c].name)
-	elif _members(c).size() >= CREW_MAX:
-		cl_answer.rpc_id(who, "Dieses Bündnis ist voll.")
+	var crew: int = stats[id].crew
+	var alone := _members(crew).size() < 2
+	var n: String = roster[who].name
+	if _members(crew).size() >= CREW_MAX:
+		_answer(id, "Euer Bündnis ist voll.")
+	elif invites.has(who):
+		_answer(id, "%s überlegt gerade noch." % n)
+	elif clock - refused.get([stats[id].pid, stats[who].pid], -1e9) < 30.0:
+		_answer(id, "%s hat gerade abgelehnt. Warte einen Moment." % n)
 	else:
-		_settle(who, c)
+		invites[who] = {"from": id, "crew": crew, "name": _clean(cname, 24, "Bündnis von " + roster[id].name) if alone else crews[crew].name, "until": clock + PATIENCE}
+		_share_invites()
+		_answer(id, "%s ist eingeladen." % n)
+
+func _answer(id: int, text: String) -> void:
+	_one(id, "cl_answer", [text])
+
+## Jeder erfährt, wer ihn einlädt und wen das eigene Bündnis gerade eingeladen hat
+func _share_invites() -> void:
+	for id in stats:
+		var mine: Dictionary = invites.get(id, {})
+		var sent := invites.keys().filter(func(w): return invites[w].crew == stats[id].crew)
+		_one(id, "cl_invites", [{} if mine.is_empty() else {"by": roster[mine.from].name, "name": mine.name}, sent])
+
+## Einladungen verfallen mit der Zeit, oder wenn sich die Lage geändert hat
+func _tidy_invites() -> void:
+	var stale := invites.keys().filter(func(w):
+		var i: Dictionary = invites[w]
+		return clock > i.until or not stats.has(w) or not stats.has(i.from) or stats[i.from].crew != i.crew or stats[w].crew == i.crew)
+	for w in stale:
+		if clock > invites[w].until and stats.has(invites[w].from) and stats.has(w):
+			_answer(invites[w].from, "%s hat nicht geantwortet." % roster[w].name)
+		invites.erase(w)
+	if not stale.is_empty():
+		_share_invites()
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_accept(yes: bool) -> void:
+	var id := _acting()
+	_tidy_invites()
+	if id == 0 or not invites.has(id):
+		return
+	var i: Dictionary = invites[id]
+	invites.erase(id)
+	if not yes:
+		refused[[stats[i.from].pid, stats[id].pid]] = clock
+		_answer(i.from, "%s hat abgelehnt." % roster[id].name)
+	elif _members(i.crew).size() >= CREW_MAX:
+		_answer(id, "Dieses Bündnis ist inzwischen voll.")
+	else:
+		if _members(i.crew).size() < 2:
+			crews[i.crew].name = i.name
+		var old: int = stats[id].crew
+		if _members(old).size() < 2:
+			_merge(old, i.crew, stats[id].pid)
+		_move(id, i.crew)
+		_say("%s gehört jetzt zum Bündnis „%s“." % [roster[id].name, crews[i.crew].name], Color(0.6, 1, 0.7))
+		_answer(i.from, "%s hat angenommen." % roster[id].name)
+	_tidy_invites()
+	_share_invites()
 
 @rpc("any_peer", "call_local", "reliable")
 func srv_rename(cname: String) -> void:
-	var id := _sender()
-	if is_server and stats.has(id):
+	var id := _acting()
+	if id != 0 and _members(stats[id].crew).size() > 1:
 		var c: Dictionary = crews[stats[id].crew]
 		c.name = _clean(cname, 24, c.name)
 		_share_crews()
 		_all("cl_roster", [roster])
 
-## Aufnehmen: wer neu ist, kommt ins Spiel, wer schon spielt, wechselt mit seinem Rucksack auf die andere Insel
-func _settle(id: int, crew: int) -> void:
-	_unask(id)
-	if choosing.has(id):
-		var d: Dictionary = choosing[id]
-		choosing.erase(id)
-		if roster.size() >= Net.max_players:
-			_prune()
-			cl_denied.rpc_id(id, "Der Server ist voll.")
-			return
-		_enter(id, d.name, d.pid, crew, d.look)
-	else:
-		_leave_boat(id)
-		_leave_ship(id)
-		stats[id].crew = crew
-		stats[id].bed = 0
-		_send_base(id)
-		roster[id].crew = crew
-		_remember(id)
-		_prune()
-		_share_crews()
-		_all("cl_roster", [roster])
-		_one(id, "cl_asks", [{}])
-		_one(id, "cl_chart", [crews[crew].seen])
-		_put(id, spawn_point(id))
-	_say("%s gehört jetzt zu „%s“." % [roster[id].name, crews[crew].name], Color(0.6, 1, 0.7))
+## Verlassen: Wer eine eigene Insel mitgebracht hat, bekommt sie samt Schiff zurück, sonst gibt es eine neue
+@rpc("any_peer", "call_local", "reliable")
+func srv_quit() -> void:
+	var id := _acting()
+	if id == 0 or _members(stats[id].crew).size() < 2:
+		return
+	var old: int = stats[id].crew
+	var c := _take_back(old, stats[id].pid, roster[id].name)
+	if c == 0:
+		c = _found(roster[id].name)
+	if c == 0:
+		_answer(id, "Gerade ist keine Insel frei. Versuch es später noch einmal.")
+		return
+	for nr in crews[old].seen + [crews[old].isle]:   # was man gesehen hat, bleibt auf der Karte
+		if not nr in crews[c].seen and nr != crews[c].isle:
+			crews[c].seen.append(nr)
+	var was: String = crews[old].name
+	_move(id, c)
+	_say("%s hat das Bündnis „%s“ verlassen." % [roster[id].name, was], Color(1, 0.8, 0.5))
+	_tidy_invites()
+
+## Zieht mit dem Rucksack zu einem anderen Bündnis um
+func _move(id: int, crew: int) -> void:
+	_leave_boat(id)
+	_leave_ship(id)
+	stats[id].crew = crew
+	stats[id].bed = 0
+	roster[id].crew = crew
+	_send_base(id)
+	_remember(id)
+	_share_crews()
+	_all("cl_roster", [roster])
+	for o in stats:
+		if stats[o].crew == crew:
+			_one(o, "cl_chart", [crews[crew].seen])
+	_put(id, spawn_point(id))
 	save()
 
-## Ein Bündnis ohne Mitglieder löst sich auf, seine Bauten gehören dann niemandem
-func _prune() -> void:
-	for c in crews.keys():
-		if _members(c).is_empty():
-			crews.erase(c)
+## Wer allein war, bringt seine Insel und sein Schiff mit. also merkt sich, wem was gehört hat
+func _merge(old: int, crew: int, pid: String) -> void:
+	var o: Dictionary = crews[old]
+	var c: Dictionary = crews[crew]
+	var ship := crew_ship(old)
+	var also: Dictionary = c.get_or_add("also", {})
+	also[o.isle] = {"pid": pid, "camp": o.camp, "ship": ship.id if ship else 0}
+	also.merge(o.get("also", {}))
+	for nr in o.seen + [o.isle]:
+		if not nr in c.seen and nr != c.isle:
+			c.seen.append(nr)
+	_hand(old, crew, -1)
+	crews.erase(old)
+
+func _take_back(crew: int, pid: String, cname: String) -> int:
+	var c: Dictionary = crews[crew]
+	var also: Dictionary = c.get("also", {})
+	var mine := also.keys().filter(func(nr): return also[nr].pid == pid)
+	if mine.is_empty():
+		return 0
+	var n := next_crew
+	next_crew += 1
+	var rest := {}
+	for nr in mine:
+		rest[nr] = also[nr]
+		also.erase(nr)
+	var first: Dictionary = rest[mine[0]]
+	rest.erase(mine[0])
+	crews[n] = {"name": cname, "isle": mine[0], "camp": first.camp, "seen": _counted(mine[0]), "also": rest}
+	for nr in mine:
+		_hand(crew, n, nr)
+	for e in [first] + rest.values():
+		if things.has(e.ship) and things[e.ship].crew == crew:
+			_all("cl_hand_one", [e.ship, n])
+	return n
+
+## Übergibt, was ein Bündnis gebaut hat, einem anderen: alles (nr -1) oder nur, was auf einer Insel steht. Schiffe nur mit allem
+func _hand(from: int, to: int, nr: int) -> void:
+	for i in isles.size():
+		if nr < 0 or i == nr:
+			for d in isles[i].stored:
+				if d[7] == from:
+					d[7] = to
+	_all("cl_hand", [from, to, nr])
+
+@rpc("authority", "reliable")
+func cl_hand(from: int, to: int, nr: int) -> void:
+	var here := func(p: Vector3, type: String) -> bool: return nr < 0 or (type != "ship" and isle_of(p) == isles[nr])
+	for t in things.values():
+		if t.crew == from and here.call(t.position, t.type):
+			t.crew = to
+	for d in waiting.values():
+		if d[7] == from and here.call(d[2], d[1]):
+			d[7] = to
+
+@rpc("authority", "reliable")
+func cl_hand_one(nr: int, to: int) -> void:
+	if things.has(nr):
+		things[nr].crew = to
 
 func _say_crew(crew: int, text: String, col := Color.WHITE) -> void:
 	for id in stats:
@@ -1413,6 +1553,10 @@ func _process(dt: float) -> void:
 		_tend()
 	if env:
 		env.update(self)
+	flag_t -= dt
+	if flag_t <= 0.0 and Net.online and terrain:
+		flag_t = 1.0
+		_hoist()
 	if visual and terrain:
 		var list := PackedVector4Array()
 		var eye := get_viewport().get_camera_3d()
@@ -1461,6 +1605,7 @@ func _physics_process(dt: float) -> void:
 			_grow()
 			_watch()
 			_discover()
+			_tidy_invites()
 	if roster.is_empty():
 		return
 	save_t -= dt
@@ -1621,10 +1766,11 @@ func ship_of(id: int) -> Thing:
 	return null
 
 func crew_ship(crew: int) -> Thing:
-	for s in ships.values():
-		if s.crew == crew:
-			return s
-	return null
+	var best: Thing = null
+	for s in ships.values():   # zwei, wenn jemand seines in das Bündnis mitgebracht hat: das weiter gebaute zählt
+		if s.crew == crew and (best == null or [s.data.stage, -s.id] > [best.data.stage, -best.id]):
+			best = s
+	return best
 
 func aboard(id: int) -> bool:
 	return ship_of(id) != null
@@ -2008,7 +2154,7 @@ func _write_status() -> void:
 	if Net.status_file == "":
 		return
 	var names := []
-	for r in roster.values() + choosing.values():   # wer noch ein Bündnis wählt, ist auch da
+	for r in roster.values():
 		names.append(r.name)
 	var tmp := Net.status_file + ".neu"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)

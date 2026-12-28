@@ -58,6 +58,29 @@ func music(on: bool) -> void:
 		fade.tween_property(song, "volume_db", -50.0, 2.0)
 		fade.tween_callback(song.stop)
 
+const TUNE := "res://ui/spielmusik.ogg"   # nicht im Repository, siehe tools/musik.sh
+const TUNE_DB := -16.0   # deutlich leiser als Geräusche, Tiere und Wetter
+var tune: AudioStreamPlayer
+
+## Leise Musik im Spiel, eine Schleife ohne Lücke. Bei Gewitter und im Gefecht tritt sie zurück
+func accompany(on: bool, loud := false) -> void:
+	if tune == null:
+		if not on or DisplayServer.get_name() == "headless" or not ResourceLoader.exists(TUNE):
+			return
+		tune = AudioStreamPlayer.new()
+		tune.stream = load(TUNE)
+		tune.stream.loop = true
+		tune.bus = "Spielmusik"
+		tune.volume_db = -50.0
+		add_child(tune)
+	if on and not tune.playing:
+		tune.volume_db = -50.0
+		tune.play()
+	var want := -60.0 if not on else TUNE_DB - (8.0 if loud else 0.0)
+	tune.volume_db = move_toward(tune.volume_db, want, get_process_delta_time() * (25.0 if not on else 12.0 if tune.volume_db < -25.0 else 4.0))
+	if not on and tune.volume_db <= -50.0:
+		tune.stop()
+
 ## Brandung: gefiltertes Rauschen, das in Wellen an- und abschwillt. Läuft als Schleife.
 func surf(on: bool) -> void:
 	if sea == null:

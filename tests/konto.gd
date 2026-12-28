@@ -20,10 +20,6 @@ func menu_there() -> bool:
 	return await until(func(): return main.menu and Net.link == Net.ON and not Net.info.is_empty(), 20)
 
 func inside() -> bool:
-	if not await until(func(): return main.game and (main.game.lobby or main.game.ready_to_play), 30):
-		return false
-	if main.game.lobby:
-		main.game.srv_found.rpc_id(1, "Crew")
 	if not await until(func(): return main.game and main.game.ready_to_play and main.game.players.has(main.game.me), 30):
 		return false
 	g = main.game

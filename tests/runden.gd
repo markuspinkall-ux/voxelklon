@@ -532,6 +532,7 @@ func _ready() -> void:
 	check(g.stats[1].alive and g.stats[1].hp >= 70.0, "Nach 8 Sekunden zurück am Strand")
 	await _voyage(here)
 	await _raid()
+	_union()
 	g.save_path = ""
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
 	get_tree().quit(mini(fails, 1))
@@ -646,6 +647,50 @@ func _voyage(here: Vector3) -> void:
 	put(Vector3(1900, 0, 1900))
 	await wait(0.3)
 	check(p.position.length() < 2900.0, "Ein Schwimmer weit draußen lebt")
+	DirAccess.remove_absolute("user://test_stand.dat")
+
+## Jemand kommt samt schlafender Insel und Schiff dazu, der Server startet neu, und beim Verlassen geht alles zurück
+func _union() -> void:
+	put(g.camp + Vector3.UP * 0.3)
+	g.save_path = "user://test_stand.dat"
+	var c := g._found("Anna")
+	var nr: int = g.crews[c].isle
+	g.known["anna"] = {"crew": c}
+	g.crews[c].seen = [3, 5]
+	g.isles[nr].stored = [[80001, "h_floor", g.crews[c].camp, 0.0, 1.0, 0, null, c], [80002, "palm", g.crews[c].camp, 0.0, 1.0, 0, null, 0]]
+	g.isles[nr].known = true
+	var boat := g._spawn("ship", g.crews[c].camp + Vector3(60, 0, 0), 0.0, 0, 1.0, {"stage": 1, "have": {}, "aboard": [], "helm": 0}, c)
+	var own := g.crew_ship(1)
+	var old := g.crews.duplicate(true)   # Stand vor 0.7.1: Bündnisse kennen noch keine weiteren Inseln
+	check(not old[1].has("also") and g._members(c).size() == 1, "Bündnis aus einem älteren Stand")
+	g._merge(c, 1, "anna")
+	g.known.anna.crew = 1
+	check(not g.crews.has(c) and g.owner_of(nr) == 1 and g.isles[nr].stored[0][7] == 1 and g.isles[nr].stored[1][7] == 0, "Die schlafende Insel gehört jetzt dem Bündnis, Palmen niemandem")
+	check(g.things[boat].crew == 1 and g.crew_ship(1) == own and 5 in g.crews[1].seen and nr in g.crews[1].seen, "Beide Schiffe gehören dazu, das fertige zählt, die Karte ist gemeinsam")
+	g.save()
+	g._clear()
+	check(g._load() and g.crews[1].also[nr].pid == "anna" and g.owner_of(nr) == 1 and g.things[boat].crew == 1 and g.isles[nr].stored.any(func(d): return d[1] == "h_floor" and d[7] == 1), "Nach dem Neustart des Servers noch immer")
+	var n := g._take_back(1, "anna", "Anna")
+	check(n != 0 and g.crews[n].isle == nr and g.owner_of(nr) == n and g.things[boat].crew == n and g.isles[nr].stored.any(func(d): return d[1] == "h_floor" and d[7] == n) and g.crews[1].also.is_empty(), "Wer geht, bekommt Insel, Haus und Schiff zurück")
+	check(g._take_back(1, "ben", "Ben") == 0, "Wer nichts mitgebracht hat, bekommt eine neue Insel")
+	# Mehr Spieler als Heimatinseln
+	var used := {}
+	for i in 40:
+		var k := g._found("Gast %d" % i)
+		if k != 0:
+			used[g.crews[k].isle] = true
+			g._spawn("fire", g.crews[k].camp, 0.0, 0, 1.0, [], k)   # hat etwas gebaut, die Insel bleibt vergeben
+	var wild := used.keys().filter(func(i): return i > 0 and i <= Isles.COUNT)
+	check(used.size() + 2 >= 20 and wild.size() > 0, "Platz für %d Bündnisse, %d davon auf bisher unbewohnten Inseln" % [used.size() + 2, wild.size()])
+	check(wild.all(func(i): return Isles.stock(g.isles[i]).any(func(e): return e[0] == "spring") and Isles.stock(g.isles[i]).any(func(e): return e[0] == "bamboo")), "Dort gibt es Wasser und Bambus")
+	var last: int = g.crews.keys()[-1]
+	for t in g.things.values():
+		if t.crew == last:
+			g.cl_gone(t.id, false)
+	var free: int = g.crews[last].isle
+	var next := g._found("Nachzügler")
+	check(next != 0 and g.crews[next].isle == free and not g.crews.has(last), "Zuletzt wird die Insel eines Abwesenden frei, der nichts gebaut hat")
+	check(g._found("Zu viel") == 0 or not g.crews.has(next), "Bebaute Inseln werden nie neu vergeben")
 	DirAccess.remove_absolute("user://test_stand.dat")
 
 ## Zweites Bündnis mit eigener Insel: Haus verschlossen, aber aufzuschlagen, alles andere lässt sich klauen

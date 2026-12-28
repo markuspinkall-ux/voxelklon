@@ -5,9 +5,9 @@ var player_name := "Spieler"
 var sensitivity := 1.0
 var volume := 0.8        # Geräusche und Meer
 var music := 0.6         # Musik im Menü
+var game_music := 0.5    # leise Musik im Spiel, 0 schaltet sie aus
 var fullscreen := false
 var fov := 78.0
-var server := ""       # leer: Server aus ui/server.txt
 var server_password := ""
 var quality := 1  # 0 niedrig, 1 mittel, 2 hoch
 var menu_entry := true  # Eintrag im Startmenü
@@ -17,7 +17,7 @@ var look := {}          # Aussehen der eigenen Figur, siehe Figure. Leer: der Se
 var account := 0         # Nummer des Kontos, zu dem Name und Aussehen gehören
 const PATH := "user://settings.cfg"
 const OLD := "../Destroy All/settings.cfg"   # Einstellungen des Vorgängers übernehmen
-const KEYS := ["player_name", "sensitivity", "volume", "music", "fullscreen", "fov", "server", "server_password", "quality", "menu_entry", "menu_exe", "pid", "look", "account"]
+const KEYS := ["player_name", "sensitivity", "volume", "music", "game_music", "fullscreen", "fov", "server_password", "quality", "menu_entry", "menu_exe", "pid", "look", "account"]
 
 func _ready() -> void:
 	var f := ConfigFile.new()
@@ -33,7 +33,7 @@ func _ready() -> void:
 	if pid == "":
 		pid = Crypto.new().generate_random_bytes(12).hex_encode()
 		save()
-	for b in ["Musik", "Ton"]:
+	for b in ["Musik", "Ton", "Spielmusik"]:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, b)
 	apply()
@@ -45,7 +45,7 @@ func save() -> void:
 	f.save(PATH)
 
 func apply() -> void:
-	for e in [["Musik", music], ["Ton", volume]]:
+	for e in [["Musik", music], ["Ton", volume], ["Spielmusik", game_music]]:
 		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(e[0]), linear_to_db(maxf(e[1], 0.0001)))
 	if DisplayServer.get_name() == "headless":
 		return

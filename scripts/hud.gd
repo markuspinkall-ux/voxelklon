@@ -45,7 +45,6 @@ var pause: PanelContainer
 var help: PanelContainer
 var crews: CrewPanel
 var crew_btn: Button
-var backdrop: TextureRect
 var bag: Control
 var cells := {}          # Platznummer → Slot
 var cursor: Control
@@ -559,7 +558,7 @@ F1   Hilfe,   Esc   Pause
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
-Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
+Auf dem Server beginnt jeder auf einer eigenen Insel. Unter Esc, Bündnis lädst du Mitspieler ein, die gerade online sind. Wer annimmt, zieht zu dir, dann weht dort eure Flagge. Bis zu 6 gehören zusammen. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
@@ -611,13 +610,6 @@ func _menus() -> void:
 	help.visible = false
 	help.add_child(Style.label(HELP, 16))
 	root.add_child(help)
-	backdrop = TextureRect.new()   # solange man noch kein Bündnis hat, gibt es nichts zu sehen
-	backdrop.texture = load("res://ui/titel.jpg")
-	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.visible = false
-	root.add_child(backdrop)
 	crews = CrewPanel.new()
 	crews.game = game
 	crews.hud = self
@@ -639,7 +631,7 @@ func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
 		return
 	if crews.visible:   # hier wird getippt
-		if e.physical_keycode == KEY_ESCAPE and not game.lobby:
+		if e.physical_keycode == KEY_ESCAPE:
 			show_crews(false)
 			get_viewport().set_input_as_handled()
 		return
@@ -664,9 +656,14 @@ func _input(e: InputEvent) -> void:
 			if (has_chart() or game.base != Vector3.INF) and not pause.visible:
 				map.visible = not map.visible
 		KEY_J, KEY_N:
-			if game.asks.is_empty() or pause.visible:
+			if game.invited.is_empty() or pause.visible:
 				return
-			game.srv_reply.rpc_id(1, game.asks.keys()[0], e.physical_keycode == KEY_J)
+			if e.physical_keycode == KEY_J:   # erst zeigen, was sich ändert
+				open_bag(false)
+				map.visible = false
+				show_crews(true)
+			else:
+				game.srv_accept.rpc_id(1, false)
 		KEY_F1:
 			help.visible = not help.visible
 		_:
@@ -703,19 +700,14 @@ func _me() -> Player:
 func _process(_dt: float) -> void:
 	var p := _me()
 	over.queue_redraw()
-	backdrop.visible = game.lobby
 	if p == null or game.terrain == null:
-		top.text = "Verbinde mit dem Server …" if not game.lobby else ""
-		if game.lobby and not crews.visible:
-			show_crews(true)
-		elif crews.visible and not game.lobby:
-			show_crews(false)
+		top.text = "Verbinde mit dem Server …"
 		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text]:
 			c.visible = false
 		return
 	if not p.alive():
 		open_bag(false)
-	if crews.visible and crews.head.text != "" and crew_was != game.crew_of(game.me):   # aufgenommen
+	if crews.visible and crew_was != game.crew_of(game.me):   # aufgenommen
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
 	radar.visible = has_chart() and p.alive()
@@ -743,9 +735,10 @@ func _process(_dt: float) -> void:
 			names.append(game.roster[id].name)
 	var others := game.roster.size() - names.size() - 1
 	if others > 0:
-		names.append("%d aus anderen Bündnissen" % others)
-	if Net.online:
-		names.push_front("„%s“" % game.crews.get(game.crew_of(game.me), {}).get("name", ""))
+		names.append("%d weitere%s auf anderen Inseln" % [others, "r" if others == 1 else ""])
+	var own: Dictionary = game.crews.get(game.crew_of(game.me), {})
+	if own.get("count", 1) > 1:
+		names.push_front("„%s“" % own.name)
 	team.text = "\n".join(names)
 	goal.visible = true
 	goal.text = "Nächstes Ziel: " + next_goal()
@@ -780,7 +773,7 @@ func _process(_dt: float) -> void:
 	if not p.alive():
 		big.text = "Du bist gestorben.\nZurück in %d s" % ceili(-p.hp)
 	else:
-		big.text = "" if game.asks.is_empty() else "%s möchte in euer Bündnis\nJ  aufnehmen, N  ablehnen" % game.asks.values()[0]
+		big.text = "" if game.invited.is_empty() or crews.visible else "%s lädt dich ins Bündnis „%s“ ein\nJ  ansehen, N  ablehnen" % [game.invited.by, game.invited.name]
 
 func _tear_text(p: Player) -> String:
 	if p.doomed.is_empty() or not game.things.has(p.doomed[0]):

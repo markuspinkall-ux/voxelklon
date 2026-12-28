@@ -32,6 +32,12 @@ jobs:
           mkdir -p "$t"
           unzip -qj "Godot_v${v}_export_templates.tpz" -d "$t"
 
+      - name: Musik auspacken
+        env:
+          MUSIK_KEY: ${{ secrets.MUSIK_KEY }}
+          MUSIK_PFLICHT: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+        run: tools/musik.sh
+
       - name: Projekt importieren
         run: godot --headless --path . --import
 
