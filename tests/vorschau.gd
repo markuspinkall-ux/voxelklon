@@ -8,7 +8,7 @@ const LOOKS := [
 	{"model": "pirate", "tone": 2, "hat": "hat_tricorn", "vest": 1},
 	{"model": "pirate_b", "tone": 1, "hat": "hat_captain"},
 	{"model": "pirate", "tone": 6, "hat": "hat_captain", "vest": 2},
-	{"model": "pirate_b", "tone": 5, "hat": "hat_tricorn"}]
+	{"model": "captain", "tone": 0, "hat": "own"}]
 var out: String
 var ui: Control            # alles, was zum Entwurf gehört
 var menu: Menu
@@ -140,7 +140,16 @@ func v_angemeldet() -> void:
 # --- Charakter: die echte Seite ------------------------------------------------------------
 
 func v_charakter() -> void:
-	Cfg.look = LOOKS[0]
+	_page(LOOKS[0])
+
+func v_kapitaen() -> void:
+	_page(LOOKS[3])
+
+func _page(look: Dictionary) -> void:
+	for c in menu.get_children():
+		if c is CharPanel:
+			c.queue_free()
+	Cfg.look = look
 	Cfg.player_name = "Käpt'n Markus"
 	menu._character()
 	menu.get_child(-1).tag.text = Cfg.player_name

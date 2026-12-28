@@ -5,6 +5,7 @@ class_name Figure
 ## skin: Flächen mit Haut und ihre mittlere Farbe. head: Mitte des Kopfs, Blickrichtung, Breite für Hüte.
 ## torso, mid, half, front: Bereich der Weste, fehlt er, gibt es keine.
 ## own: Kästen um den Hut, der schon zum Modell gehört. bun: Haare, die unter keinen Hut passen. loose: Fläche, in der beides liegt.
+## dark: ab welcher Helligkeit eine Farbe als Haut zählt. stride: Schrittweite, kleiner unter langen Mänteln.
 const MODELS := {
 	"pirate": {"title": "Seebär", "skin": [1], "mean": Color(0.88, 0.56, 0.41),
 		"head": Vector3(0.06, 1.512, 0.092), "yaw": 160.0, "width": 0.46, "tilt": 9.0,
@@ -13,6 +14,9 @@ const MODELS := {
 	"pirate_b": {"title": "Schwertkämpfer", "skin": [1, 2, 3], "mean": Color(0.89, 0.75, 0.64),
 		"head": Vector3(0.0, 1.7, -0.18), "yaw": 135.0, "width": 0.46,
 		"own": [], "bun": [AABB(Vector3(-0.21, 1.725, -0.16), Vector3(0.16, 0.15, 0.16))], "loose": 1},
+	"captain": {"title": "Kapitän", "skin": [1], "mean": Color(0.68, 0.52, 0.44), "dark": 0.2, "stride": 0.45,
+		"head": Vector3(0.018, 1.715, -0.075), "yaw": 180.0, "width": 0.5,
+		"own": [AABB(Vector3(-1, 1.5, -1), Vector3(2, 1, 2))], "bun": [], "loose": 2},
 }
 const HATS := {"": "Ohne Hut", "own": "Eigener Hut", "hat_tricorn": "Totenkopf-Dreispitz", "hat_captain": "Alter Dreispitz"}
 const TONES := [Color(0, 0, 0, 0), Color("e9c3a6"), Color("dbab85"), Color("c98f63"), Color("a86e45"), Color("7c4a2c"), Color("55311e"), Color("38211a")]
@@ -23,13 +27,16 @@ shader_type spatial;
 uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform vec4 tone : source_color = vec4(0.0);
 uniform vec4 mean : source_color;
+uniform float dark = 0.44;
 //WALK
 void vertex() { VERTEX = walk(VERTEX); }
 void fragment() {
-	vec3 c = texture(tex, UV).rgb;
+	vec4 t = texture(tex, UV);
+	if (t.a < 0.5) discard;   // Haarsträhnen
+	vec3 c = t.rgb;
 	vec3 s = pow(c, vec3(1.0 / 2.2));
 	// Haut ist hell und rötlich. Augen, Haare und Tätowierungen bleiben, wie sie sind
-	float m = smoothstep(0.06, 0.16, s.r - s.b) * smoothstep(0.44, 0.58, s.r) * tone.a;
+	float m = smoothstep(0.06, 0.16, s.r - s.b) * smoothstep(dark, dark + 0.14, s.r) * tone.a;
 	ALBEDO = mix(c, min(tone.rgb * c / mean.rgb, vec3(1.0)), m);
 	ROUGHNESS = 0.85;
 }
@@ -63,12 +70,13 @@ void fragment() {
 const WALK := """
 uniform float amount = 0.0;
 uniform float step_ = 0.0;
+uniform float stride = 1.0;
 vec3 walk(vec3 v) {
 	float leg = 1.0 - smoothstep(0.55, 0.95, v.y);
 	float s = sin(step_) * sign(v.x) * smoothstep(0.0, 0.08, abs(v.x));
 	float y = v.y;
-	v.z += s * leg * (0.95 - y) * 0.75 * amount;
-	v.y += max(cos(step_) * sign(v.x), 0.0) * leg * 0.12 * amount;
+	v.z += s * leg * (0.95 - y) * 0.75 * amount * stride;
+	v.y += max(cos(step_) * sign(v.x), 0.0) * leg * 0.12 * amount * stride;
 	return v;
 }
 """
@@ -110,10 +118,10 @@ static func build(look: Dictionary) -> Node3D:
 	var source := mi.mesh
 	if not cut.is_empty():
 		mi.mesh = _without(source, d.loose, cut)
-	for i in source.get_surface_count():
+	for i in mi.mesh.get_surface_count():
 		var tex: Texture2D = (source.surface_get_material(i) as BaseMaterial3D).albedo_texture
 		var tone: Color = TONES[look.get("tone", 0)] if i in d.skin else Color(0, 0, 0, 0)
-		mi.set_surface_override_material(i, _material(SKIN, {"tex": tex, "tone": tone, "mean": d.mean}))
+		mi.set_surface_override_material(i, _material(SKIN, {"tex": tex, "tone": tone, "mean": d.mean, "dark": d.get("dark", 0.44), "stride": d.get("stride", 1.0)}))
 	if look.get("vest", 0) > 0 and d.has("torso"):
 		var v := MeshInstance3D.new()
 		var one := ArrayMesh.new()
@@ -140,6 +148,8 @@ static func _without(mesh: Mesh, surface: int, boxes: Array) -> ArrayMesh:
 		for t in range(0, idx.size(), 3):
 			if i != surface or not boxes.any(func(b): return b.has_point(p[idx[t]]) and b.has_point(p[idx[t + 1]]) and b.has_point(p[idx[t + 2]])):
 				keep.append_array(idx.slice(t, t + 3))
+		if keep.is_empty():   # die ganze Fläche war der Hut
+			continue
 		a[Mesh.ARRAY_INDEX] = keep
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	return out
