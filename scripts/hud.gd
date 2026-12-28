@@ -228,6 +228,10 @@ func _build_bar() -> void:
 		s.pic.texture = icon(t)
 		h.add_child(s)
 		build_cells.append(s)
+	var tool := Slot.new(68)
+	tool.pic.texture = icon("abriss")
+	h.add_child(tool)
+	build_cells.append(tool)
 	v.add_child(h)
 	build_info = Style.label("", 16)
 	build_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -439,7 +443,7 @@ E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald der Einmaster fertig ist
-B   Hausbau. 1 bis 7 oder Mausrad wählt das Teil, R dreht, X reißt ab
+B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Platz 9 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -596,9 +600,10 @@ func _process(_dt: float) -> void:
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
-		var d: Dictionary = Catalog.THINGS[Catalog.BUILD_BAR[p.piece]]
+		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type in Catalog.STONES else Catalog.BUILD_BAR[p.piece])
+		var d: Dictionary = Catalog.THINGS[type] if type != "" else {}
 		var why: String = p.spot.get("why", "")
-		build_info.text = "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count("wood"), "\n" + why if why != "" else "\nLinks: bauen, R: drehen, X: abreißen, B: fertig"]
+		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: drehen, X: abreißen, B: fertig"]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
 	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""
@@ -609,6 +614,15 @@ func _process(_dt: float) -> void:
 		big.text = "Du bist gestorben.\nZurück in %d s" % ceili(-p.hp)
 	else:
 		big.text = ""
+
+func _tear_text(p: Player) -> String:
+	if p.doomed.is_empty() or not game.things.has(p.doomed[0]):
+		return "Abreißen\nSchau ein Bauteil an. Alle Rohstoffe kommen zurück."
+	var t: Thing = game.things[p.doomed[0]]
+	if t.def.kind != "build":
+		return "%s abbauen\nLinks: einpacken, B: fertig" % t.def.name
+	var more := p.doomed.size() - 1
+	return "%s abreißen%s\nLinks: abreißen, du bekommst %s zurück" % [t.def.name, "" if more == 0 else (", %d weiteres Teil fällt mit" % more if more == 1 else ", %d weitere Teile fallen mit" % more), Catalog.cost_text(Building.refund(game, p.doomed))]
 
 func next_goal() -> String:
 	var b := game.bag

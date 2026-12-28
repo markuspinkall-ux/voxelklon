@@ -215,6 +215,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				if ghost_type != "":
 					_place()
+				elif not doomed.is_empty() and alive():
+					swing = 1.0
+					game.srv_demolish.rpc_id(1, look.id)
 			MOUSE_BUTTON_RIGHT:
 				if building:
 					turn += PI / 2
@@ -223,7 +226,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var k: int = e.physical_keycode
 		if k >= KEY_1 and k <= KEY_9:
-			if building and k - KEY_1 < Catalog.BUILD_BAR.size():
+			if building and k - KEY_1 <= Catalog.BUILD_BAR.size():
 				piece = k - KEY_1
 			elif not building:
 				select(k - KEY_1)
@@ -259,7 +262,7 @@ func use() -> void:
 
 func _wheel(d: int) -> void:
 	if building:
-		piece = posmod(piece + d, Catalog.BUILD_BAR.size())
+		piece = posmod(piece + d, Catalog.BUILD_BAR.size() + 1)
 	else:
 		select(sel + d)
 
@@ -501,7 +504,42 @@ func _ray(length: float, mask: int) -> Dictionary:
 		q.exclude = [get_rid(), game.big.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
+## Das Abrisswerkzeug ist der letzte Platz im Baumenü
+func tearing() -> bool:
+	return building and piece == Catalog.BUILD_BAR.size()
+
+var doomed := []          # Nummern der Teile, die beim Abreissen fallen
+var doomed_for := 0
+var doom_mat: StandardMaterial3D
+
+## Färbt alles rot, was beim Klick fällt
+func _mark_doomed() -> void:
+	var t: Thing = look if tearing() and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) else null
+	if t and t.def.kind == "build":
+		t = Building.target(game, t)
+	var key := hash([t.id, game.things.size()]) if t else 0
+	if key == doomed_for:
+		return
+	doomed_for = key
+	_paint(null)
+	doomed = [] if t == null else (Building.fall(game, t.id)[0] if t.def.kind == "build" else [t.id])
+	if doom_mat == null:
+		doom_mat = StandardMaterial3D.new()
+		doom_mat.albedo_color = Color(1, 0.15, 0.08, 0.5)
+		doom_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		doom_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_paint(doom_mat)
+
+func _paint(m: Material) -> void:
+	for id in doomed:
+		var t: Thing = game.things.get(id)
+		if t and t.model:
+			for mi in t.model.find_children("*", "MeshInstance3D", true, false):
+				mi.material_overlay = m
+
 func reach() -> float:
+	if tearing():
+		return 6.0
 	return Catalog.ITEMS[item()].get("reach", REACH) if item() != "" else REACH
 
 func _aim_at() -> void:
@@ -510,6 +548,7 @@ func _aim_at() -> void:
 		var h := _ray(reach(), Catalog.SOLID | Catalog.L_PICKUP | Catalog.L_CRAB)
 		if not h.is_empty() and (h.collider is Thing or h.collider is Crab or h.collider is Fish):
 			look = h.collider
+	_mark_doomed()
 	_update_ghost()
 
 func attack() -> void:
@@ -561,7 +600,10 @@ func plan() -> String:
 	if not alive() or not game.ready_to_play or game.aboard(peer):
 		return ""
 	if building:
-		return Catalog.BUILD_BAR[piece]
+		if tearing():
+			return ""
+		var type: String = Catalog.BUILD_BAR[piece]
+		return Building.stone(game, cam.global_position, -cam.global_basis.z, look) if type in Catalog.STONES else type
 	if Catalog.PLACE.has(item()):
 		return Catalog.PLACE[item()]
 	if item() == "blueprint" and game.ship() == null:
@@ -607,7 +649,9 @@ func _update_ghost() -> void:
 	if type != "hammock" or spot.why == "":
 		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position)
 	if spot.why == "" and building and not game.bag.has_all(Catalog.THINGS[type].cost):
-		spot.why = "Dir fehlt Holz."
+		spot.why = "Dir fehlt %s." % Catalog.stuff(type)
+	if type in Catalog.STONES and spot.parent == 0 and is_instance_valid(look) and look is Thing and Building.target(game, look).type in Catalog.STONES:
+		spot.why = "Hier steht schon eine Steinwand."
 	ghost.position = spot.pos
 	ghost.rotation.y = spot.yaw
 	if type == "hammock":

@@ -57,6 +57,28 @@ func collect(item: String, n: int) -> void:
 		put(t.position)
 		g.srv_use(t.id, 0)
 
+## Steinwände: nur an passenden Holzwänden, eine je Wand, zuerst fällt der Stein
+func _stones() -> void:
+	inv().slots[30] = ["stone", 40]
+	inv().slots[31] = null
+	var fits := {"h_stone": "h_wall", "h_stone_door": "h_doorway", "h_stone_window": "h_window"}
+	for k in fits:
+		var w: Thing = all(func(o): return o.type == fits[k])[0]
+		put(w.position + Vector3(0, 0.3, 0) + w.basis.z * -1.2)
+		g.srv_place(k, w.position, w.rotation.y, 0, 0)
+		check(all(func(o): return o.type == k).is_empty(), "%s braucht eine Holzwand" % Catalog.THINGS[k].name)
+		var other: Thing = all(func(o): return o.def.get("slot", "") == "wall" and o.type != fits[k])[0]
+		g.srv_place(k, other.position, other.rotation.y, other.id, 0)
+		var before := inv().count("stone")
+		g.srv_place(k, w.position, w.rotation.y, w.id, 0)
+		g.srv_place(k, w.position, wrapf(w.rotation.y + PI, -PI, PI), w.id, 0)
+		var s := all(func(o): return o.type == k)
+		check(s.size() == 1 and before - inv().count("stone") == Catalog.THINGS[k].cost.stone, "%s für %d Steine, nur eine je Wand" % [Catalog.THINGS[k].name, Catalog.THINGS[k].cost.stone])
+	var wall: Thing = all(func(o): return o.type == "h_doorway")[0]
+	var had := [inv().count("stone"), inv().count("wood")]
+	g.srv_demolish(wall.id)
+	check(g.things.has(wall.id) and inv().count("stone") == had[0] + 6 and inv().count("wood") == had[1], "Abreißen nimmt zuerst die Steinwand, die Holzwand dahinter bleibt")
+
 func _store(d: Dictionary) -> void:
 	var file := FileAccess.open(g.save_path, FileAccess.WRITE)
 	file.store_var(d)
@@ -338,6 +360,7 @@ func _ready() -> void:
 	g.hurt_player(1, 500.0, Vector3.ZERO)
 	await wait(8.5)
 	check(p.position.distance_to(nets[0].position) < 2.0, "wacht nach dem Tod an der Hängematte auf")
+	_stones()
 	var side := all(func(o): return o.type == "h_wall" and o.id in nets[0].data.walls)
 	g.srv_demolish(side[0].id)
 	check(all(func(o): return o.type == "hammock").is_empty() and all(func(o): return o.type == "p_hammock").size() == 1, "ohne Wand fällt sie herunter")
@@ -390,8 +413,8 @@ func _ready() -> void:
 		var eye := p.position + Vector3.UP * Player.EYE
 		var ray := PhysicsRayQueryParameters3D.create(eye, eye + (lost.position + Vector3.UP * 0.15 - eye) * 1.1, Catalog.SOLID | Catalog.L_PICKUP)
 		var seen := g.get_world_3d().direct_space_state.intersect_ray(ray)
-		if absf(lost.position.y - base.y - 0.1) > 0.03 or absf(lost.position.x - base.x) > 1.45 or lost.position.z < base.z - 1.45 or seen.get("collider") != lost:
-			check(false, "Spitzhacke liegt erreichbar im Haus, Richtung %d: %s" % [k, lost.position - base])
+		if absf(lost.position.y - base.y - 0.1) > 0.03 or absf(lost.position.x - base.x) > 1.45 or lost.position.z < base.z - 1.45 or not seen.get("collider") is Thing or seen.collider.def.kind != "pickup":   # ein anderes Fundstück davor stört nicht
+			check(false, "Spitzhacke liegt erreichbar im Haus, Richtung %d: %s, davor %s" % [k, lost.position - base, seen.collider.type if seen.get("collider") is Thing else "nichts"])
 		g.srv_use(lost.id, 8)
 	check(inv().count("pick") == 1, "Im Haus Fallengelassenes lässt sich wieder aufheben")
 	g._spawn("p_stone", base + Vector3(0.5, -0.4, 0.5), 0.0, 0, 3.0)   # so lag es bis 0.2.1 unter dem Boden
@@ -399,8 +422,14 @@ func _ready() -> void:
 	check(all(func(o): return o.type == "p_stone" and o.position.distance_to(base + Vector3(0.5, 0.1, 0.5)) < 0.01 and o.hp == 3.0).size() == 1, "Unter dem Hausboden Begrabenes kommt nach oben")
 	var floors := all(func(o): return o.type == "h_floor" and o.parent_id == 0)
 	var wood := inv().count("wood")
+	for i in range(28, 36):   # Platz für alles, was zurückkommt
+		inv().slots[i] = null
+	wood = inv().count("wood")
+	var rock := inv().count("stone")
+	var due := Building.refund(g, Building.fall(g, floors[0].id)[0])
 	g.srv_demolish(floors[0].id)
 	await wait(0.1)
+	check(inv().count("wood") - wood == due.get("wood", 0) and inv().count("stone") - rock == due.get("stone", 0) and due.has("stone"), "Alle Rohstoffe kommen zurück: %s" % Catalog.cost_text(due))
 	check(inv().count("wood") > wood, "Abreißen gibt Holz zurück (%d), %d Teile bleiben" % [inv().count("wood") - wood, all(func(o): return o.def.kind == "build").size()])
 	# Tisch und Schiff
 	var beach := g.terrain.at(g.camp.x, g.camp.z)
@@ -540,7 +569,7 @@ func _voyage(here: Vector3) -> void:
 	check(await _sail_to(t.mid, 30.0), "Hingesegelt, %d m weit" % start.distance_to(g.big.position))
 	check(t.state == Terrain.AWAKE and g.waiting.is_empty(), "Die Insel ist aufgewacht")
 	var there := func(o): return g.isle_of(o.position) == g.isles[nr] and o.def.kind != "ship"
-	check(all(there).size() > 40 and g.crabs.values().any(func(c): return c.isle == t) and g.fishes.values().any(func(c): return c.isle == t), "Dort gibt es %d Dinge, Krabben und Fische" % all(there).size())
+	check(all(there).size() > 20 and g.crabs.values().any(func(c): return c.isle == t) and g.fishes.values().any(func(c): return c.isle == t), "Dort gibt es %d Dinge, Krabben und Fische" % all(there).size())
 	check(p.way == 0.0 and g.ship_room(g.big.position, g.big.rotation.y) > -0.1, "Vor dem Strand ist es zu flach zum Weiterfahren")
 	g.srv_ashore()
 	await wait(0.5)

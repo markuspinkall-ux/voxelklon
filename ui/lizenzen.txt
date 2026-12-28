@@ -81,9 +81,15 @@ Lizenztext: creativecommons.org/licenses/by/4.0
 
 Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown Planks“ (Dimitrios Savva, Rico Cilliers),
 „Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
+Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
+
+Möwen (CC BY-SA 3.0, creativecommons.org/licenses/by-sa/3.0): Aufnahme von Jonathon Jongsma, xeno-canto.org/75111,
+bearbeitet als „Gull Sounds“, opengameart.org/content/gull-sounds, hier gekürzt und in der Lautstärke angepasst.
+Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
+„Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 
 Speer, Blaupause, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
-Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Geräusche: im Spiel berechnet.
+Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Übrige Geräusche: im Spiel berechnet.
 
 Erstellt mit der Godot Engine (MIT-Lizenz), godotengine.org/license

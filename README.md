@@ -39,7 +39,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | Tab oder I | Rucksack und Handwerk |
 | 1 bis 9, Mausrad | Schnellleiste |
 | Q | Gegenstand fallen lassen |
-| B | Hausbau: 1 bis 7 wählt das Teil, R dreht, X reißt ab |
+| B | Hausbau: 1 bis 9 wählt das Teil, R dreht, Platz 9 reißt ab und gibt alle Rohstoffe zurück |
 | F1, Esc | Hilfe, Pause |
 
 ## Handwerk
@@ -59,7 +59,7 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
 - **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Delfine und der Blauwal sind friedlich.
 - **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe.
-- **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein.
+- **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein. Steinwände verstärken fertige Holzwände: Sie kosten gesammelte Steine, und die Holzwand dahinter lässt sich erst abreißen, wenn der Stein weg ist.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
 - **Schatztruhen:** enthalten Gold, Holz und Seile, manchmal weiteres Baumaterial und ganz selten ein Fernglas. Später tauchen neue auf.
 - **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Wer als Erster an Bord geht, steht am Steuer, alle anderen fahren mit und können sich an Deck bewegen.

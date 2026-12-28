@@ -31,6 +31,8 @@ func _ready() -> void:
 	sun.light_energy = 1.3
 	view.add_child(sun)
 	for n in Catalog.ITEMS.keys() + Catalog.BUILD_BAR:
+		if Net.args.has("only") and Net.args.only != n:
+			continue
 		var part: bool = n in Catalog.BUILD_BAR
 		var m := Thing.make_model(n) if part else Catalog.item_model(n)
 		var hold := Node3D.new()

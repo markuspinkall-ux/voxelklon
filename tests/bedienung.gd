@@ -158,6 +158,7 @@ func _ready() -> void:
 	await mouse(MOUSE_BUTTON_LEFT)
 	var floors := g.things.values().filter(func(o): return o.type == "h_floor")
 	check(floors.size() == 1 and g.bag.count("wood") == 36, "Klick setzt einen Boden für 4 Holz")
+	var spot_: Vector3 = floors[0].position if floors.size() == 1 else Vector3.ZERO
 	await mouse(MOUSE_BUTTON_WHEEL_DOWN)
 	check(Catalog.BUILD_BAR[p.piece] == "h_wall", "Mausrad wechselt das Teil")
 	if floors.size() == 1:
@@ -176,6 +177,31 @@ func _ready() -> void:
 		await aim(floors[0].position + Vector3(0, 0, -1.3))
 		await key(KEY_X)
 		check(not g.things.values().any(func(o): return o.def.kind == "build"), "X reißt ab, die Wand fällt mit")
+	# Steinwand und Abrisswerkzeug aus dem Baumenü
+	if floors.size() == 1:
+		var o := spot_
+		g.stats[1].inv.add("stone", 20)
+		g._send_inv(1)
+		g._spawn("h_floor", o, 0.0, 0, 1.0, null, 1)
+		var base: Thing = g.things.values().filter(func(t): return t.type == "h_floor")[0]
+		g._spawn("h_wall", o + Vector3(0, 0.1, 1.5), 0.0, base.id, 1.0, null, 1)
+		var rocks := g.bag.count("stone")
+		await key(KEY_8)
+		await go(o, Vector3(0, 0, 4.2))
+		await aim(o + Vector3(0, 1.4, 1.5))
+		await frames(4)
+		await mouse(MOUSE_BUTTON_LEFT)
+		check(g.bag.count("stone") == rocks - 8 and g.things.values().any(func(t): return t.type == "h_stone" and absf(t.rotation.y) < 0.1), "Steinwand steht auf der Seite, von der man schaut")
+		await key(KEY_9)
+		await frames(3)
+		check(p.tearing() and p.doomed.size() == 1 and "Steinwand abreißen" in hud.build_info.text, "Abrisswerkzeug zeigt, was fällt: %s" % hud.build_info.text.replace("\n", ", "))
+		await mouse(MOUSE_BUTTON_LEFT)
+		await frames(3)
+		check(g.bag.count("stone") == rocks and g.things.values().any(func(t): return t.type == "h_wall"), "Klick gibt die Steine zurück")
+		var had := g.bag.count("wood")
+		await mouse(MOUSE_BUTTON_LEFT)
+		await frames(3)
+		check(g.bag.count("wood") == had + 4 and not g.things.values().any(func(t): return t.type == "h_wall"), "Danach fällt die Holzwand")
 	await key(KEY_B)
 	# Tauchen
 	var out := Vector2.from_angle(0.4) * (g.terrain.shore(0.4) + 20.0)

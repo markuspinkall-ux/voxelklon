@@ -4,6 +4,8 @@ extends Node3D
 ## die Clients zeigen an und melden Bewegung und Wünsche.
 
 const SAVE_FORMAT := 1
+const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone"}
+const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble"}
 const PLACED := ["fire", "desk", "hammock", "boat"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
@@ -534,7 +536,7 @@ func cl_gone(id: int, broken: bool) -> void:
 	_fetch(id)
 	var t: Thing = things.get(id)
 	if t and broken and ready_to_play:
-		fx.sound("rustle" if t.def.has("soft") else "break", t.position)
+		fx.sound(BREAK.get(t.type, "crumble" if t.type in Catalog.STONES else "break"), t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.45, 0.5, 0.25) if t.def.kind == "node" and t.type != "pile" else Color(0.5, 0.45, 0.4), 20)
 	_free_thing(id)
 
@@ -545,7 +547,7 @@ func cl_hp(id: int, hp: float) -> void:
 	if t:
 		if hp < t.hp:
 			t.punch()
-			fx.sound("stone" if t.type == "pile" else "chop", t.position)
+			fx.sound("rustle" if fmod(hp, 1.0) > 0.0 else HIT.get(t.type, "chop"), t.position)   # mit blossen Händen wird nur gerüttelt
 			fx.puff(t.position + Vector3.UP * 0.8, Color(0.55, 0.52, 0.48) if t.type == "pile" else Color(0.5, 0.36, 0.2), 6)
 		t.hp = hp
 
@@ -751,6 +753,20 @@ func _process(dt: float) -> void:
 	if visual and p and terrain:
 		var t := isle_of(p.position)
 		Sfx.surf_at(t.shore(t.angle_of(p.position)) - t.from_mid(p.position) if t.state == Terrain.AWAKE else -30.0)
+		_gulls(dt, p, t)
+
+var gull_t := 12.0
+
+## Ab und zu ruft bei Tag irgendwo über dem Strand eine Möwe
+func _gulls(dt: float, p: Player, t: Terrain) -> void:
+	gull_t -= dt
+	if gull_t > 0.0:
+		return
+	gull_t = randf_range(20.0, 55.0)
+	if daytime() > 0.52 or t.from_mid(p.position) > 170.0 or p.position.y < Terrain.WATER - 1.5:
+		return
+	var d := Vector2.from_angle(randf() * TAU) * randf_range(12.0, 34.0)
+	Sfx.at("gull", p.position + Vector3(d.x, randf_range(9.0, 18.0), d.y), self, -4.0)
 
 func _physics_process(dt: float) -> void:
 	if not is_server:
@@ -1622,7 +1638,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 @rpc("any_peer", "call_local", "reliable")
 func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) -> void:
 	var id := _acting()
-	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in PLACED + ["ship"]):
+	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES or type in PLACED + ["ship"]):
 		return
 	var inv: Inv = stats[id].inv
 	var why := ""
@@ -1634,8 +1650,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 			why = "Dafür brauchst du die Blaupause."
 	elif type in PLACED and Catalog.PLACE.get(_held(id, sel), "") != type:
 		why = "Das hast du nicht in der Hand."
-	elif type in Catalog.BUILD_BAR and not inv.has_all(Catalog.THINGS[type].cost):
-		why = "Dir fehlt Holz."
+	elif Catalog.THINGS[type].kind == "build" and not inv.has_all(Catalog.THINGS[type].cost):
+		why = "Dir fehlt %s." % Catalog.stuff(type)
 	if why == "":
 		why = check_place(type, pos, yaw, parent, players[id].net_pos)
 	if why != "":
@@ -1653,7 +1669,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	if type in PLACED:
 		inv.use_slot(sel)
 	elif type != "ship":
-		inv.take("wood", Catalog.THINGS[type].cost.wood)
+		for k in Catalog.THINGS[type].cost:
+			inv.take(k, Catalog.THINGS[type].cost[k])
 	_send_inv(id)
 	# Gras und Fundstücke unter dem neuen Teil wegräumen
 	for t in things.values():
@@ -1679,45 +1696,37 @@ func srv_demolish(tid: int) -> void:
 		for e in _pack_up(t):
 			_give(id, e, 1)
 	else:
-		var wood := _tear(tid)
-		_give(id, "wood", wood)
+		var back := _tear(Building.target(self, t).id)
+		for k in back:
+			_give(id, k, back[k])
+		_tell(id, "Abgerissen, zurück im Rucksack: %s." % Catalog.cost_text(back))
 
-## Reisst ein Teil samt allem ab, was daran hängt, und nennt das Holz, das übrig bleibt.
-## Was noch an einem anderen Teil Halt findet, bleibt stehen und hängt sich dort an.
-func _tear(tid: int) -> int:
-	var t: Thing = things[tid]
-	var wood: int = t.def.cost.wood
-	var kids := []
-	for k in things.values():
-		if k.parent_id == tid:
-			kids.append(k)
-	_all("cl_gone", [tid, true])
-	if t.type == "h_wall":   # ohne die Wand fällt die Hängematte herunter
+## Reisst ein Teil samt allem ab, was daran hängt, und nennt das Material, das übrig bleibt.
+func _tear(tid: int) -> Dictionary:
+	var f := Building.fall(self, tid)
+	var back := Building.refund(self, f[0])
+	var gone: Array = f[0].map(func(i): return things[i])
+	for id in f[1]:
+		things[id].parent_id = f[1][id]
+	for t in gone:
+		_all("cl_gone", [t.id, true])
+		_shed(t)
+	return back
+
+## Was an einem abgerissenen Teil hing oder darauf stand, liegt danach am Boden
+func _shed(t: Thing) -> void:
+	if t.type == "h_wall":
 		for k in things.values():
-			if k.type == "hammock" and tid in k.data.walls:
+			if k.type == "hammock" and t.id in k.data.walls:
 				for e in _pack_up(k):
 					_spawn("p_" + e, k.position + Vector3.DOWN * (Catalog.HANG_H - 0.05), k.rotation.y)
-	if t.type == "h_floor":   # was darauf stand, liegt danach am Boden
+	if t.type == "h_floor":
 		for k in things.values():
 			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
 				for e in _pack_up(k):
 					_spawn("p_" + e, at(k.position.x, k.position.z), k.rotation.y)
 		for k in _on_floor(t, 0.05, 0.5):
 			_move_pickup(k, _surface(k.position, t))
-	for k in kids:
-		if not things.has(k.id):
-			continue
-		var hold := 0
-		for c in Building.places(things, k.type, k.position):
-			if c[2] != k.id and c[0].distance_to(k.position) < 0.05 and not _hangs_on(c[2], k.id):
-				hold = c[2]
-		if hold != 0:
-			k.parent_id = hold
-		elif k.type == "h_floor" and k.position.y - height(k.position.x, k.position.z) < 1.8:
-			k.parent_id = 0
-		else:
-			wood += _tear(k.id)
-	return wood
 
 ## Feuer oder Tisch wegräumen, liefert die Gegenstände
 func _pack_up(t: Thing) -> Array:
@@ -1726,15 +1735,6 @@ func _pack_up(t: Thing) -> Array:
 		out.append(c[0] if c[1] > 0.0 else Catalog.ITEMS[c[0]].cooks)
 	_all("cl_gone", [t.id, true])
 	return out
-
-func _hangs_on(a: int, b: int) -> bool:
-	for i in 200:
-		if a == b:
-			return true
-		if a == 0 or not things.has(a):
-			return false
-		a = things[a].parent_id
-	return true
 
 func _use_ship(id: int, t: Thing) -> void:
 	var d: Dictionary = t.data.duplicate(true)

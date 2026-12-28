@@ -22,6 +22,10 @@ static func places(things: Dictionary, type: String, near: Vector3) -> Array:
 					put.call(Vector3(0, 0.1, 0), k * PI / 2)
 			["wall", "wall"]:
 				put.call(Vector3(0, Catalog.WALL_H, 0), 0.0)
+			["wall", "stone"]:   # auf der Seite, von der man schaut
+				if t.type == Catalog.THINGS[type].on:
+					for k in 2:
+						put.call(Vector3.ZERO, k * PI)
 			["wall", "gable"]:
 				for k in 2:
 					put.call(Vector3(0, Catalog.WALL_H - 0.1, 0), k * PI)
@@ -66,6 +70,77 @@ static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vect
 			p.y = _ground(game, hit, yaw)[1] + 0.02
 		out = {"pos": p, "yaw": yaw, "parent": 0}
 	return out
+
+## Die Steinwand, die zur anvisierten Holzwand passt
+static func stone(game: Game, from: Vector3, dir: Vector3, look: Node) -> String:
+	if is_instance_valid(look) and look is Thing:
+		for t in Catalog.STONES:
+			if look.type == Catalog.THINGS[t].on or look.type == t:
+				return t
+	var best := 9.0
+	var out := "h_stone"
+	for t in Catalog.STONES:
+		var a := aim(game, t, from, dir, Vector3.ZERO, 0.0)
+		if a.parent != 0:
+			var m: Vector3 = a.pos + Vector3.UP * 1.3
+			var d := (from + dir * (m - from).dot(dir)).distance_to(m)
+			if d < best:
+				best = d
+				out = t
+	return out
+
+## Was fällt, wenn man ein Teil abreisst: [Nummern der Teile, neuer Halt der übrigen Teile].
+## Was noch an einem anderen Teil Halt findet, bleibt stehen und hängt sich dort an.
+static func fall(game: Game, tid: int) -> Array:
+	var rest := {}
+	var on := {}
+	for t in game.things.values():
+		if t.def.kind == "build" and t.id != tid:
+			rest[t.id] = t
+			on[t.id] = t.parent_id
+	var out := [tid]
+	var i := 0
+	while i < out.size():
+		for k in rest.values():
+			if on[k.id] != out[i]:
+				continue
+			var hold := 0
+			for c in places(rest, k.type, k.position):
+				if c[2] != k.id and c[0].distance_to(k.position) < 0.05 and not _hangs_on(on, c[2], k.id):
+					hold = c[2]
+			if hold != 0 or (k.type == "h_floor" and k.position.y - game.height(k.position.x, k.position.z) < 1.8):
+				on[k.id] = hold
+			else:
+				rest.erase(k.id)
+				out.append(k.id)
+		i += 1
+	return [out, on]
+
+static func _hangs_on(on: Dictionary, a: int, b: int) -> bool:
+	for i in 200:
+		if a == b:
+			return true
+		if not on.has(a):
+			return false
+		a = on[a]
+	return true
+
+## Was beim Abreissen zurückkommt
+static func refund(game: Game, list: Array) -> Dictionary:
+	var out := {}
+	for id in list:
+		var cost: Dictionary = game.things[id].def.cost
+		for k in cost:
+			out[k] = out.get(k, 0) + cost[k]
+	return out
+
+## Eine verstärkte Holzwand ist geschützt: Zuerst fällt die Steinwand davor.
+static func target(game: Game, t: Thing) -> Thing:
+	if t.def.get("slot", "") == "wall":
+		for k in game.things.values():
+			if k.parent_id == t.id and k.type in Catalog.STONES:
+				return k
+	return t
 
 ## Platz für eine Hängematte: zwischen zwei parallelen Wänden, die sich gegenüberstehen. Nimmt das Paar, dessen Mitte near am nächsten ist.
 static func hang(game: Game, near: Vector3, yaw: float) -> Dictionary:
@@ -126,7 +201,7 @@ static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: in
 		if not fits:
 			return "Das Teil passt hier nicht."
 	elif type != "h_floor":
-		return {"stairs": "Eine Treppe braucht einen Boden.", "wall": "Eine Wand braucht einen Boden."}.get(Catalog.THINGS[type].slot, "Das braucht eine Wand darunter.")
+		return {"stairs": "Eine Treppe braucht einen Boden.", "wall": "Eine Wand braucht einen Boden.", "stone": "Eine Steinwand braucht eine Holzwand, an der sie lehnt."}.get(Catalog.THINGS[type].slot, "Das braucht eine Wand darunter.")
 	if type == "h_floor":
 		var g := _ground(game, pos, yaw)
 		if parent == 0 and (g[1] - g[0] > 1.7 or absf(pos.y - g[1]) > 0.3):
