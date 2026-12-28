@@ -475,15 +475,12 @@ func _ready() -> void:
 	check(not g.stats[1].alive, "Tod")
 	await wait(9.0)
 	check(g.stats[1].alive and g.stats[1].hp >= 70.0, "Nach 8 Sekunden zurück am Strand")
-	# Ablegen
+	# Ablegen darf nichts löschen
+	g.save()
 	put(here)
 	g.srv_use(g.ship().id, 8)
-	check(g.phase == Game.SAIL, "Abgelegt")
-	check(not FileAccess.file_exists("user://test_stand.dat"), "Der Stand der verlassenen Insel ist weg")
-	await wait(Game.SAIL_TIME + 0.5)
-	check(g.phase == Game.WON, "Entkommen")
-	await wait(17.0)
-	check(g.phase == Game.PLAY and g.ship() == null and g.day() == 1 and inv().count("pistol") == 1, "Danach neue Insel mit frischem Anfang")
+	await wait(1.0)
+	check(g.phase == Game.PLAY and g.ship() != null and FileAccess.file_exists("user://test_stand.dat"), "Am fertigen Schiff bleibt die Insel samt Stand erhalten")
 	g._forget()
 	g.save_path = ""
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))

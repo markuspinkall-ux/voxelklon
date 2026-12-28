@@ -575,7 +575,7 @@ func next_goal() -> String:
 	var s := game.ship()
 	if s:
 		var st: int = s.data.stage
-		return "%s bauen" % Catalog.SHIP[st].name if st < Catalog.SHIP.size() else "alle an Bord und ablegen (E am Schiff)"
+		return "%s bauen" % Catalog.SHIP[st].name if st < Catalog.SHIP.size() else "das Schiff ist fertig, mit Version 0.3.0 könnt ihr auslaufen"
 	if b.count("spear") == 0 and b.count("pick") == 0:
 		if b.count("rope") == 0:
 			return "Seil aus 3 Gras (Gras schlagen, dann Tab)" if b.count("grass") < 3 else "Tab drücken und aus Gras ein Seil machen"
@@ -653,7 +653,7 @@ func _prompt(p: Player) -> String:
 			"hammock": return "E  schlafen, danach wachst du immer hier auf"
 			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
 			"ship":
-				return "E  Ablegen" if t.data.stage >= Catalog.SHIP.size() else "E  Material verbauen: %s" % Catalog.SHIP[t.data.stage].name
+				return "Das Schiff ist fertig" if t.data.stage >= Catalog.SHIP.size() else "E  Material verbauen: %s" % Catalog.SHIP[t.data.stage].name
 			"fire":
 				for c in t.crabs:
 					if c[1] <= 0.0:

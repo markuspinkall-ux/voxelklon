@@ -1413,7 +1413,7 @@ func _use_ship(id: int, t: Thing) -> void:
 		d.stage += 1
 		d.have = {}
 		if d.stage == Catalog.SHIP.size():
-			_say("Das Schiff ist fertig. Alle an Bord und ablegen!", Color(1, 0.9, 0.5))
+			_say("Das Schiff ist fertig!", Color(1, 0.9, 0.5))
 	if gave.is_empty():
 		_tell(id, "Es fehlt noch: %s" % Catalog.cost_text(Catalog.SHIP[d.stage].cost, {"": 0} if d.have.is_empty() else d.have))
 		return
@@ -1421,20 +1421,9 @@ func _use_ship(id: int, t: Thing) -> void:
 	_all("cl_sound", ["build", t.position])
 	_set_data(t.id, d)
 
-func _cast_off(_id: int, t: Thing) -> void:
-	var missing := []
-	for p in stats:
-		if not stats[p].alive or players[p].net_pos.distance_to(t.position) > 14.0:
-			missing.append(roster[p].name)
-	if not missing.is_empty():
-		_say("Wartet noch auf: %s" % ", ".join(missing), Color(1, 0.85, 0.6))
-		return
-	var total := 0
-	for s in stats.values():
-		total += s.gold
-	_all("cl_result", [day(), total])
-	_all("cl_phase", [SAIL])
-	_forget()
+## Bis die Seefahrt fertig ist, bleibt das Schiff liegen. Das Ablegen beendete bis 0.2.6 das Spiel und löschte den Stand.
+func _cast_off(id: int, _t: Thing) -> void:
+	_tell(id, "Euer Schiff ist fertig! Auslaufen und zu anderen Inseln segeln könnt ihr mit der nächsten Version 0.3.0.", Color(1, 0.9, 0.5))
 
 var result := {"day": 1, "gold": 0}
 
