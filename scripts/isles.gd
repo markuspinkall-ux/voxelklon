@@ -72,7 +72,7 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		tries += 1
 		var p := t.mid + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * reach
 		var at := t.at(p.x, p.y)
-		if at.y < lo or at.y > hi or absf(t.height(p.x + 1, p.y) - at.y) > 0.75 or absf(t.height(p.x, p.y + 1) - at.y) > 0.75:
+		if at.y < lo or at.y > hi or absf(t.height(p.x + 1, p.y) - at.y) > 0.75 or absf(t.height(p.x, p.y + 1) - at.y) > 0.75 or t.at_mouth(p.x, p.y):
 			continue
 		var free := true
 		for q in taken:
@@ -86,6 +86,15 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		count -= 1
 	return out
 
+## Der Stollen und das Schwarzpulver darin
+static func mine(t: Terrain) -> Array:
+	if t.mine.is_empty():
+		return []
+	var out := [["mine", t.mine_spot(Vector3.ZERO), t.mine.yaw]]
+	for o in Mine.ORE:
+		out.append(["powder", t.mine_spot(o[0]), o[1]])
+	return out
+
 ## Was auf einer unbewohnten Insel steht und liegt, wenn zum ersten Mal jemand kommt
 static func stock(t: Terrain) -> Array:
 	var rng := RandomNumberGenerator.new()
@@ -95,7 +104,7 @@ static func stock(t: Terrain) -> Array:
 	var k: Dictionary = KINDS[t.form.kind]
 	var size: float = pow(t.form.radius / 60.0, 2.0)
 	var taken := []
-	var out := []
+	var out := mine(t)
 	var put := func(type: String, count: float, lo: float, hi: float, gap: float) -> void:
 		out.append_array(spread(t, rng, taken, type, roundi(count), lo, hi, gap, t.form.radius + 14.0))
 	if t.form.radius > 40.0:
@@ -117,7 +126,7 @@ static func _home(t: Terrain, rng: RandomNumberGenerator) -> Array:
 	var camp := beach(t)
 	var a := t.angle_of(camp)
 	var taken := [camp]
-	var out := []
+	var out := mine(t)
 	for e in [["barrel", -0.09, 4.0], ["barrel", -0.13, 6.5], ["crate", 0.08, 5.0], ["crate", 0.11, 7.5], ["anchor", 0.16, 2.5], ["p_wood", 0.05, 9.0], ["p_wood", -0.05, 9.5], ["p_pitcher", 0.03, 5.0]]:
 		var p := t.coast_at(a + e[1], -e[2])
 		taken.append(p)

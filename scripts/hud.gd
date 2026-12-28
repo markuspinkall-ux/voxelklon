@@ -836,6 +836,8 @@ func _prompt(p: Player) -> String:
 					return "Links klicken: Holz schlagen" if it == "pick" else "Palme: rütteln für eine Kokosnuss, Holz mit der Spitzhacke"
 				if t.type == "pile":
 					return "Links klicken: Steine und Feuerstein" if it == "pick" else "Steinhaufen: Spitzhacke nötig"
+				if t.type == "powder":
+					return "Links klicken: Schwarzpulver abbauen, noch %d %s" % [ceili(t.hp), "Schlag" if t.hp <= 1.0 else "Schläge"] if it == "pick" else "Schwarzpulver: Spitzhacke nötig"
 				return "Links klicken: %s ernten" % ("Gras" if t.type == "tuft" else "Bambus")
 			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"

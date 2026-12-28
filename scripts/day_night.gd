@@ -7,6 +7,7 @@ var we := WorldEnvironment.new()
 var sky := ShaderMaterial.new()
 var night := 0.0
 var diving := false
+var cave := 0.0   # 1: im Stollen, dort leuchten nur die Lampen
 
 ## Das Himmelsfoto umspannt die halbe Runde und wird für die andere Hälfte gespiegelt, so gibt es keine Naht.
 ## Abends sieht man es, wie es ist. Am Tag geben seine Wolken weisse Wolken vor blauem Himmel.
@@ -73,6 +74,9 @@ func update(g: Game) -> void:
 	var n := smoothstep(0.55, 0.72, t) if t < 0.85 else 1.0 - smoothstep(0.9, 1.0, t)
 	var cam := get_viewport().get_camera_3d()
 	var under := cam != null and cam.global_position.y < Terrain.WATER - 0.05
+	var deep := cam != null and g.isle_of(cam.global_position).inside_mine(cam.global_position)
+	cave = move_toward(cave, float(deep), get_process_delta_time() * 1.5)
+	we.environment.ambient_light_energy = lerpf(0.85, 0.22, cave)
 	if absf(night - n) > 0.0005 or under != diving:
 		night = n
 		_apply(n)
@@ -88,7 +92,6 @@ func _apply(n: float) -> void:
 	sun.light_energy = lerpf(1.0, 0.85, dusk) * absf(1.0 - dark * 2.0) * lerpf(1.0, 0.38, dark)
 	var e := we.environment
 	e.ambient_light_color = Color(0.62, 0.7, 0.82).lerp(Color(0.62, 0.48, 0.5), dusk).lerp(Color(0.34, 0.42, 0.6), dark)
-	e.ambient_light_energy = lerpf(0.85, 0.85, dark)
 	var top := Color(0.08, 0.34, 0.76).lerp(Color(0.33, 0.5, 0.72), dusk).lerp(Color(0.012, 0.02, 0.06), dark)
 	var horizon := Color(0.5, 0.74, 0.92).lerp(Color(0.62, 0.52, 0.68), dusk).lerp(Color(0.05, 0.08, 0.15), dark)
 	for e_ in [["top", top], ["horizon", horizon], ["dusk", dusk], ["dark", dark]]:

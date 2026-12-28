@@ -203,6 +203,24 @@ func v_abriss() -> void:
 	p.set_building(true)
 	p.piece = Catalog.BUILD_BAR.size()
 
+func _mine(from: Vector3, to: Vector3, own := false) -> void:
+	g.clock = Catalog.DAY * 0.2
+	var t := g.terrain
+	if own:
+		give({"pick": 1})
+		own_cam()
+		stand(t.mine_spot(from), t.mine_spot(to))
+		for i in 9:
+			if g.bag.item_at(i) == "pick":
+				p.sel = i
+	else:
+		p.position = t.mine_spot(Vector3(0, 0, 3))
+		free_cam(t.mine_spot(from), t.mine_spot(to))
+func v_stollen() -> void: _mine(Vector3(5.5, 2.6, 10), Vector3(0, 1.3, 0))
+func v_stollen_weit() -> void: _mine(Vector3(-14, 9, 22), Vector3(2, 1.5, -8))
+func v_stollen_vorn() -> void: _mine(Vector3(0.2, 0.1, 3.6), Vector3(0.2, 1.4, -6), true)
+func v_stollen_gang() -> void: _mine(Vector3(-0.2, 0.1, -1.6), Vector3(0.6, 0.6, -6), true)
+func v_stollen_hinten() -> void: _mine(Vector3(1.8, -0.2, -18.0), Vector3(6.5, 0.3, -21), true)
 func v_haus() -> void:
 	g.clock = Catalog.DAY * 0.2
 	var at := shore(0.5, 26.0)

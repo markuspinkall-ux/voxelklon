@@ -4,8 +4,8 @@ extends Node3D
 ## die Clients zeigen an und melden Bewegung und Wünsche.
 
 const SAVE_FORMAT := 1
-const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone"}
-const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble"}
+const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone"}
+const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble"}
 const PLACED := ["fire", "desk", "hammock", "boat"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
@@ -338,6 +338,13 @@ func _populate() -> void:
 		var d := Vector2.from_angle(a + turn) * r
 		return terrain.at(d.x, d.y)
 	landing = beach.call(0.0, 7.0)
+	for tries in 60:   # der Stollen soll entdeckt werden, nicht im Lager stehen
+		if Vector2(landing.x - terrain.mine.at.x, landing.z - terrain.mine.at.z).length() > 26.0:
+			break
+		a += 0.4
+		landing = beach.call(0.0, 7.0)
+	for e in Isles.mine(terrain):
+		_spawn(e[0], e[1], e[2])
 	var taken: Array[Vector3] = [landing]
 	# Angeschwemmtes am Startplatz
 	for e in [["barrel", -0.09, 4.0], ["barrel", -0.13, 6.5], ["crate", 0.08, 5.0], ["crate", 0.11, 7.5], ["anchor", 0.16, 2.5], ["p_wood", 0.05, 9.0], ["p_wood", -0.05, 9.5], ["p_pitcher", 0.03, 5.0]]:
@@ -408,6 +415,8 @@ func _make_beast(id: int, kind: String, p: Vector3) -> Beast:
 
 ## Steht ein Ort auf dem Boden eines Hauses? Dort ist man vor Tieren sicher.
 func housed(p: Vector3, more := 0.0) -> bool:
+	if isle_of(p).inside_mine(p):
+		return true
 	for t in things.values():
 		if t.type == "h_floor" and absf(t.position.x - p.x) < 4.0 + more and absf(t.position.z - p.z) < 4.0 + more:
 			var d: Vector3 = t.to_local(p)
@@ -526,6 +535,16 @@ func _load() -> bool:
 	var d := saved(save_path)
 	if d.is_empty():
 		return false
+	for list in [d.things] + d.get("isles", {}).values().map(func(e): return e.things):
+		for o in list:
+			next_id = maxi(next_id, o[0] + 1)
+	var mines := []
+	if not d.map.has("mine"):
+		var home := Terrain.new()
+		home.unpack(d.map)
+		mines += _open_mine(home, d.things, d)
+		d.map = home.pack()
+		home.free()
 	_build_world(d.map, d.get("world", rng.randi()))   # bis 0.2.7 gab es nur die eine Insel
 	if not d.has("wide"):
 		_widen(d)
@@ -535,11 +554,13 @@ func _load() -> bool:
 		var t := isles[nr]
 		var e: Dictionary = d.isles[nr]
 		t.unpack(e.map)
+		if not e.map.has("mine") and t.has_mine():
+			for o in _open_mine(t, e.things, d):
+				e.things.append([next_id, o[0], o[1], o[2], float(Catalog.thing(o[0]).get("hp", 1)), 0, null, 0])
+				next_id += 1
 		t.stored = e.things
 		t.left = e.left
 		t.known = true
-		for o in e.things:
-			next_id = maxi(next_id, o[0] + 1)
 	landing = d.camp
 	crews = d.get("crews", {1: {"name": "Die Gestrandeten", "isle": 0, "camp": d.camp, "seen": d.get("seen", [])}})   # bis 0.3.1 gab es nur ein Bündnis
 	next_crew = d.get("next_crew", 2)
@@ -564,7 +585,8 @@ func _load() -> bool:
 				else:
 					t[2].y = Catalog.SHIP_Y
 		cl_thing(t)
-		next_id = maxi(next_id, t[0] + 1)
+	for e in mines:
+		_spawn(e[0], e[1], e[2])
 	regrow = d.regrow
 	clock = d.clock
 	known = d.known
@@ -575,6 +597,47 @@ func _load() -> bool:
 	_prowl(terrain)
 	quiet = false
 	return true
+
+## Bis 0.3.1 gab es keine Stollen. Der neue Hügel kommt dorthin, wo nichts gebaut ist, und was darauf wächst oder liegt, wandert mit nach oben.
+## Gibt zurück, was dort jetzt steht: [Art, Ort, Drehung]
+func _open_mine(t: Terrain, list: Array, d: Dictionary) -> Array:
+	var keep := []
+	for o in list:
+		var kind: String = Catalog.thing(o[1]).kind
+		if not kind in ["node", "pickup", "deco", "chest"]:
+			keep.append([o[2], 16.0 if kind == "ship" else (4.0 if kind == "boat" else 11.0)])
+	for c in [d.camp] + d.get("crews", {}).values().map(func(e): return e.camp):
+		keep.append([c, 22.0])
+	for k in d.known.values():
+		keep.append([k.pos, 10.0])
+	var before := t.heights.duplicate()
+	if not t.dig(keep, false) and not t.dig(keep.map(func(k): return [k[0], minf(k[1], 9.0)]), true):
+		return []
+	var after := t.heights
+	var lift := func(p: Vector3) -> float:
+		var new := t.height(p.x, p.z)
+		t.heights = before
+		var old := t.height(p.x, p.z)
+		t.heights = after
+		return new - old
+	for i in range(list.size() - 1, -1, -1):
+		var o: Array = list[i]
+		var up: float = lift.call(o[2])
+		if t.at_mouth(o[2].x, o[2].z):
+			if Catalog.thing(o[1]).kind in ["node", "deco"]:
+				list.remove_at(i)
+				continue
+			o[2] = t.mine_spot(Vector3(fposmod(o[2].x, 4.0) - 2.0, 0, 5.0))   # Fundstücke und Truhen vor den Eingang
+			o[2].y = t.height(o[2].x, o[2].z)
+		elif absf(up) > 0.01 and Catalog.thing(o[1]).kind in ["node", "deco", "pickup", "chest"]:
+			o[2].y += up
+	for r in d.regrow:
+		if Vector2(r[2].x, r[2].z).distance_to(t.mid) < 100.0:
+			r[2].y += lift.call(r[2])
+			if t.at_mouth(r[2].x, r[2].z):
+				r[2] = t.mine_spot(Vector3(5.5, 0, 6.0))
+				r[2].y = t.height(r[2].x, r[2].z)
+	return Isles.mine(t)
 
 ## Bis 0.3.1 lagen die Inseln halb so weit auseinander. Alles zieht mit seiner Insel um, was auf See ist, verdoppelt den Abstand.
 func _widen(d: Dictionary) -> void:
@@ -679,7 +742,7 @@ func cl_gone(id: int, broken: bool) -> void:
 	var t: Thing = things.get(id)
 	if t and broken and ready_to_play:
 		fx.sound(BREAK.get(t.type, "crumble" if t.type in Catalog.STONES else "break"), t.position)
-		fx.puff(t.position + Vector3.UP * 0.6, Color(0.45, 0.5, 0.25) if t.def.kind == "node" and t.type != "pile" else Color(0.5, 0.45, 0.4), 20)
+		fx.puff(t.position + Vector3.UP * 0.6, Color(0.45, 0.5, 0.25) if t.def.kind == "node" and not t.type in ["pile", "powder"] else Color(0.5, 0.45, 0.4), 20)
 	_free_thing(id)
 
 @rpc("authority", "reliable")
@@ -690,7 +753,7 @@ func cl_hp(id: int, hp: float) -> void:
 		if hp < t.hp:
 			t.punch()
 			fx.sound("rustle" if fmod(hp, 1.0) > 0.0 else HIT.get(t.type, "chop"), t.position)   # mit blossen Händen wird nur gerüttelt
-			fx.puff(t.position + Vector3.UP * 0.8, Color(0.55, 0.52, 0.48) if t.type == "pile" else Color(0.5, 0.36, 0.2), 6)
+			fx.puff(t.position + Vector3.UP * 0.8, Color(0.55, 0.52, 0.48) if t.type == "pile" else (Color(0.16, 0.15, 0.15) if t.type == "powder" else Color(0.5, 0.36, 0.2)), 6)
 		t.hp = hp
 
 @rpc("authority", "reliable")
@@ -1801,7 +1864,7 @@ func _drop(id: int, item: String, n: int) -> void:
 
 ## Höhe der nächsten Fläche unter einem Punkt: Hausboden, Treppe oder Insel
 func _surface(from: Vector3, without: Thing = null) -> float:
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 30.0, Catalog.L_STRUCT | Catalog.L_TERRAIN)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 30.0, Catalog.L_STRUCT | (Catalog.L_PROP if isle_of(from).inside_mine(from) else Catalog.L_TERRAIN))
 	if without:
 		q.exclude = [without.get_rid()]
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
@@ -1898,6 +1961,12 @@ func srv_hit(tid: int, sel: int) -> void:
 			_give(id, "stone", 1)
 			if int(t.hp) % 3 == 1:   # jeder dritte Schlag
 				_give(id, "flint", 1)
+		"powder":   # fünf Schläge, erst der letzte löst es heraus
+			if not pick:
+				_tell(id, "Dafür brauchst du eine Spitzhacke.")
+				return
+			if t.hp <= 1.0:
+				_give(id, "powder", Catalog.POWDER_ORE)
 	if t.hp <= 1.0:
 		if t.def.has("regrow"):
 			regrow.append([clock + t.def.regrow * rng.randf_range(0.9, 1.3), t.type, t.position, t.rotation.y])
@@ -2172,6 +2241,8 @@ func ship_spot(p: Vector3) -> Dictionary:
 func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0) -> String:
 	if things.has(parent) and foreign(things[parent], crew):
 		return "Das gehört „%s“." % crews[things[parent].crew].name
+	if isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5):
+		return "Der Eingang zum Stollen muss frei bleiben."
 	if type == "ship":
 		if not has_plan(crew):
 			return "Stellt zuerst einen Tisch auf und breitet die Blaupause darauf aus."

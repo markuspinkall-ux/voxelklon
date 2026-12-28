@@ -60,6 +60,8 @@ func setup(d: Array, visual: bool) -> void:
 			collision_layer = Catalog.L_STRUCT
 		_:
 			collision_layer = Catalog.L_PICKUP if def.has("soft") else Catalog.L_PROP
+	if type == "mine":
+		_shape(Mine.collision(), Vector3.ZERO)
 	for c in def.get("col", []):
 		var b := BoxShape3D.new()
 		b.size = c[1]
@@ -90,6 +92,10 @@ static func make_model(t: String) -> Node3D:
 		return Catalog.item_model(d.item)
 	if d.has("hole"):
 		return Stonework.model(d.hole)
+	if t == "mine":
+		return Mine.model()
+	if t == "powder":
+		return Mine.rock(Color(0.2, 0.19, 0.2))
 	var m := Catalog.scene(d.model)
 	if t == "ship":
 		for mi in m.find_children("*", "MeshInstance3D", true, false):

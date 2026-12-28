@@ -79,7 +79,9 @@ const THINGS := {
 	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
 	"tuft": {"kind": "node", "name": "Hohes Gras", "model": "grass", "hp": 1, "regrow": 150.0, "soft": true, "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.6)]]},
 	"pile": {"kind": "node", "name": "Steinhaufen", "model": "stone_pile", "hp": 9, "regrow": 300.0, "col": [[Vector3(0, 0.22, 0), Vector3(1.6, 0.44, 2.0)], [Vector3(0, 0.42, 0), Vector3(0.8, 0.3, 0.9)]]},
+	"powder": {"kind": "node", "name": "Schwarzpulver", "model": "ore", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 0.3, 0), Vector3(0.75, 0.6, 0.65)]]},
 	# Feste Dinge
+	"mine": {"kind": "mine", "name": "Stollen", "col": []},
 	"spring": {"kind": "spring", "name": "Quelle", "model": "spring", "col": [[Vector3(0, 0.1, 0), Vector3(2.7, 0.3, 2.7)]]},
 	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
@@ -111,6 +113,7 @@ const STONES := ["h_stone", "h_stone_door", "h_stone_window"]   # im Baumenü ei
 const LOOT := [["gold", 8, 25], ["wood", 8, 16], ["rope", 3, 6]]
 const LOOT_EXTRA := [["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
 const POWDER := ["powder", 2, 5]   # liegt in jeder zweiten Truhe
+const POWDER_ORE := 2   # aus einem Brocken im Stollen
 const POWDER_CHANCE := 0.5
 const EXTRA_CHANCE := 0.4
 const SPYGLASS_CHANCE := 0.04
