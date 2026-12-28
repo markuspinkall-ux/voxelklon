@@ -76,6 +76,8 @@ var camp: Vector3:   # wo das eigene Bündnis gestrandet ist
 var home: Terrain:   # die Insel des eigenen Bündnisses
 	get: return isles[crews[crew_of(me)].isle] if crews.has(crew_of(me)) else terrain
 var next_crew := 1
+var checking := {}  # Peer-Nummer: wartet auf die Antwort des Forums, wem das Konto gehört
+var claimed := {}   # alte Kennung → Stand, bevor ihn ein Konto übernahm. Wird nie gelöscht
 var choosing := {}  # Peer-Nummer → {name, pid}: verbunden, aber noch ohne Bündnis
 var asking := {}    # Peer-Nummer → Bündnis, in das jemand möchte
 var raids := {}     # Bauteil oder Kiste an Bord → [Schläge, die es schon abbekommen hat, Uhrzeit des letzten]
@@ -125,7 +127,19 @@ func _ready() -> void:
 			_add_player(1, Cfg.player_name, Cfg.pid, 0, Cfg.look)
 			ready_to_play = true
 	else:
-		srv_hello.rpc_id(1, Cfg.player_name, Net.version, Net.password, Cfg.pid, Cfg.look)
+		_hello()
+
+func _hello() -> void:
+	var ticket := ""
+	if Net.info.get("account", false):
+		var d: Dictionary = await Account.ticket()
+		if not is_inside_tree():
+			return
+		if not d.ok:
+			ended.emit(d.fehler)
+			return
+		ticket = str(d.ticket)
+	srv_hello.rpc_id(1, Cfg.player_name, Net.version, Net.password, Cfg.pid, Cfg.look, ticket)
 
 func _exit_tree() -> void:
 	if is_server:
@@ -582,7 +596,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -660,6 +674,9 @@ func _load() -> bool:
 	regrow = d.regrow
 	clock = d.clock
 	known = d.known
+	claimed = d.get("claimed", {})
+	if Net.dedicated and not d.has("claimed"):   # letzter Stand aus der Zeit vor den Konten
+		DirAccess.copy_absolute(save_path, save_path + ".vor-konten")
 	_unearth()
 	for i in 11:
 		_spawn_crab(terrain)
@@ -880,7 +897,7 @@ func _peer_connected(id: int) -> void:
 	# Wer weder mitspielt noch aus dem Menü nachfragt, fliegt raus
 	while true:
 		await get_tree().create_timer(10.0).timeout
-		if roster.has(id) or choosing.has(id) or not id in multiplayer.get_peers():
+		if roster.has(id) or choosing.has(id) or checking.has(id) or not id in multiplayer.get_peers():
 			break
 		if Time.get_ticks_msec() - Net.asked.get(id, 0) > 12000:
 			multiplayer.multiplayer_peer.disconnect_peer(id)
@@ -900,14 +917,14 @@ func about() -> Dictionary:
 	for r in roster.values():
 		names.append(r.name)
 	return {"version": Net.version, "phase": state_name(), "day": day(), "stage": best_stage(), "count": names.size(),
-		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != ""}
+		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != "", "account": Account.needed}
 
 @rpc("any_peer", "reliable")
-func srv_hello(pname: String, version: String, password: String, pid: String, look: Dictionary) -> void:
+func srv_hello(pname: String, version: String, password: String, pid: String, look: Dictionary, ticket: String) -> void:
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if roster.has(id) or choosing.has(id):
+	if roster.has(id) or choosing.has(id) or checking.has(id):
 		return
 	var why := ""
 	if version != Net.version:
@@ -916,13 +933,32 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 		why = "Falsches Passwort."
 	elif roster.size() >= Net.max_players:
 		why = "Der Server ist voll."
-	if why != "":
-		cl_denied.rpc_id(id, why)
-		await get_tree().create_timer(1.0).timeout
-		if id in multiplayer.get_peers():
-			multiplayer.multiplayer_peer.disconnect_peer(id)
-		return
 	pid = pid.left(40)
+	if pid.begins_with("konto:"):   # so heißen nur geprüfte
+		pid = ""
+	if why == "" and Account.needed:
+		checking[id] = true
+		var d: Dictionary = await Account.check(ticket)
+		checking.erase(id)
+		if not id in multiplayer.get_peers():
+			return
+		if not d.ok:
+			why = d.fehler
+		else:
+			pid = _claim(int(d.konto.id), pid)
+			for other in stats.keys():   # auch nach einem Absturz, wenn die alte Verbindung noch hängt
+				if stats[other].pid == pid:
+					_peer_left(other)
+					_turn_away(other, "Du hast dich an einem anderen Rechner angemeldet.")
+			for other in choosing.keys():
+				if choosing[other].pid == pid:
+					_peer_left(other)
+					_turn_away(other, "Du hast dich an einem anderen Rechner angemeldet.")
+			if roster.size() >= Net.max_players:
+				why = "Der Server ist voll."
+	if why != "":
+		_turn_away(id, why)
+		return
 	var crew: int = known.get(pid, {}).get("crew", 0)
 	if crews.has(crew):
 		_enter(id, pname, pid, crew, look)
@@ -930,6 +966,21 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 		choosing[id] = {"name": _clean(pname, 16, "Spieler"), "pid": pid, "look": Figure.clean(look)}
 		cl_crews.rpc_id(id, crew_list())
 		cl_choose.rpc_id(id)
+
+func _turn_away(id: int, why: String) -> void:
+	cl_denied.rpc_id(id, why)
+	await get_tree().create_timer(1.0).timeout
+	if id in multiplayer.get_peers():
+		multiplayer.multiplayer_peer.disconnect_peer(id)
+
+## Unter dieser Kennung steht ein Konto im Spielstand. Beim ersten Mal übernimmt es, was auf diesem Rechner ohne Konto gespielt wurde
+func _claim(account: int, old: String) -> String:
+	var pid := "konto:%d" % account
+	if not known.has(pid) and known.has(old) and not stats.values().any(func(s): return s.pid == old):
+		known[pid] = known[old]
+		claimed[old] = known[old].duplicate(true)
+		known.erase(old)
+	return pid
 
 func _enter(id: int, pname: String, pid: String, crew: int, look: Dictionary) -> void:
 	callv("rpc_id", [id, "cl_world"] + world_state(crew))
@@ -965,9 +1016,11 @@ func _kit() -> Dictionary:
 func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> void:
 	pname = _clean(pname, 16, "Spieler")
 	for s in stats.values():
-		if s.pid == pid:   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
+		if s.pid == pid and not pid.begins_with("konto:"):   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
 			pid += "+"
 	var old: Dictionary = known.get(pid, {})
+	if look.is_empty() and pid.begins_with("konto:"):   # neuer Rechner, der Charakter gehört zum Konto
+		pname = _clean(old.get("name", pname), 16, "Spieler")
 	var s := _kit()
 	if not old.is_empty():
 		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "bed": old.get("bed", 0)}, true)
@@ -1015,6 +1068,10 @@ func _peer_left(id: int) -> void:
 @rpc("authority", "reliable")
 func cl_roster(r: Dictionary) -> void:
 	roster = r
+	if Account.on() and Cfg.look.is_empty() and r.has(me) and not is_server:   # neuer Rechner, der Charakter kommt vom Server
+		Cfg.look = r[me].look
+		Cfg.player_name = r[me].name
+		Cfg.save()
 	for id in players.keys():
 		if not roster.has(id):
 			players[id].queue_free()

@@ -55,6 +55,8 @@ jobs:
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh
+      - name: Konto anlegen, einloggen, Spielstand übernehmen
+        run: sh tests/konto.sh
       - name: Zu zweit auf See
         run: sh tests/schiff.sh
       - name: Zu zweit im Gefecht

@@ -105,24 +105,19 @@ func _wrap(v: Control, text: String, size := 15, c := Style.MUTED) -> Label:
 	return l
 
 func v_registrieren() -> void:
-	_left(["einloggen", "registrieren", "solospiel", "beenden", ["einstellungen", "lizenzen"]])
-	var v := _panel(520, "registrieren")
-	_field(v, "E-Mail", "anna@beispiel.de", false, "Sieht niemand außer dir. Nur für die Anmeldung und ein vergessenes Passwort.")
-	_field(v, "Benutzername", "Anna", false, "Frei. So heißt du im Forum.")
-	_field(v, "Passwort (mindestens 8 Zeichen)", "zwoelfzeichen", true)
-	_field(v, "Passwort wiederholen", "zwoelfzeichen", true)
-	v.add_child(Style.button("Konto anlegen", Callable(), true))
-	_wrap(v, "Du bekommst eine E-Mail mit einem Code zur Bestätigung.", 14).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu._open(menu.join_box)
 
 func v_einloggen() -> void:
-	_left(["einloggen", "registrieren", "solospiel", "beenden", ["einstellungen", "lizenzen"]])
-	var v := _panel(520, "einloggen")
-	_field(v, "E-Mail oder Benutzername", "Anna")
-	_field(v, "Passwort", "zwoelfzeichen", true)
-	v.add_child(Style.button("Einloggen", Callable(), true))
-	_wrap(v, "Du bleibst auf diesem Rechner angemeldet, bis du dich abmeldest.", 15, Style.INK)
-	v.add_child(Style.button("Passwort vergessen", Callable()))
-	v.add_child(Style.button("Noch kein Konto? Registrieren", Callable()))
+	menu._open(menu.enter_box)
+
+func v_konto() -> void:
+	menu._open(null)
+	Cfg.look = LOOKS[0]
+	Cfg.player_name = "Käpt'n Markus"
+	Account.token = "-"
+	Account.user = "Markus"
+	Account.role = "admin"
+	menu._account_changed()
 
 func v_angemeldet() -> void:
 	var card := PanelContainer.new()

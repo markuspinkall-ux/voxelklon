@@ -169,6 +169,8 @@ name="Hijacked Ship"
 password=""
 ; Spieler insgesamt, höchstens 48. Je Bündnis sind es bis zu 6
 max_players=24
+; Mitspielen geht nur mit einem Konto dieses Forums. Leer: das eingebaute, "aus": ohne Konten
+forum=""
 `, { mode: 0o600 });
 starteSpiel();
 aktualisiere();
