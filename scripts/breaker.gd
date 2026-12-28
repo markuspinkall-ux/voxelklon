@@ -21,6 +21,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
 uniform sampler2D froth : repeat_enable, filter_linear_mipmap;
 uniform vec4 ship[3];    // von der Welt ins Schiff: Unter Deck fliegt keine Gischt
+uniform sampler2D hull : repeat_disable, filter_linear;
 uniform float light = 1.0;
 uniform bool fine = false;
 varying float id;
@@ -40,6 +41,9 @@ void vertex() {
 	VERTEX = (inverse(mat3(MODELVIEW_MATRIX)) * vec3(v * s, 0.0));
 }
 void fragment() {
+	vec4 at = INV_VIEW_MATRIX * vec4(VERTEX, 1.0);   // auch der Rand einer Wolke ragt nicht durch die Bordwand
+	vec3 q = vec3(dot(ship[0], at), dot(ship[1], at), dot(ship[2], at));
+	if (abs(q.z) < 11.0 && q.y > 0.0 && q.y < (q.z < -4.0 ? 6.2 : 4.3) && abs(q.x) < textureLod(hull, vec2(q.z / 22.0 + 0.5, q.y / 7.0), 0.0).r + 0.12) discard;
 	float r = length(UV * 2.0 - 1.0);
 	float a = 1.0 - smoothstep(0.2, 1.0, r);
 	float shade = 1.0;
@@ -106,6 +110,7 @@ func _ready() -> void:
 			m.shader.code = SPRAY
 			m.set_shader_parameter("froth", tex)
 			m.set_shader_parameter("fine", fine)
+			m.set_shader_parameter("hull", ShipDeck.breadth())
 			spray_mat.append(m)
 	mist = _burst(spray_mat[0], [140, 240, 360][Cfg.quality], 2.1, 1.3, 3.6, Color(0.9, 0.95, 0.98, 0.55))
 	drops = _burst(spray_mat[1], [400, 1000, 1800][Cfg.quality], 2.2, 0.03, 0.11, Color(0.95, 0.98, 1.0, 0.85))
