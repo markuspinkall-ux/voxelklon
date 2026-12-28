@@ -13,6 +13,7 @@ const list = [
 	{ from: 'crab_walking.glb', to: 'crab', keep: { 'Take 001': 'walk' }, ratio: 0.8, tex: 512 },
 	{ from: 'snake.glb', to: 'snake', keep: { SnakeArmatureAction: 'move' }, ratio: 0.03, tex: 1024 },
 	{ from: 'nile_crocodile.glb', to: 'crocodile', keep: { Walk_HighWalk: 'run', Idle_Blink_Nictitating: 'idle', Idle_Bask_Gape: 'sleep', Swim: 'swim', Bite_Lunge: 'bite', Death_Roll: 'die' }, drop: 'Nictitating', body: 'Nile_Crocodile_Body', ratio: 0.13, tex: 2048 },
+	{ from: 'lurker.glb', to: 'kraken', keep: { 'Armature|Idle_1': 'idle', 'Armature|Swim_Forward': 'swim', 'Armature|Attack_Heavy': 'attack', 'Armature|Die': 'die' }, ratio: 1, tex: 1024 },
 	{ from: 'great_white_shark.glb', to: 'shark', keep: { 'Shark_Armature|Swim': 'swim', 'Shark_Armature|Bite': 'bite' }, ratio: 1, tex: 1024 },
 ];
 await MeshoptSimplifier.ready;

@@ -88,6 +88,30 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		count -= 1
 	return out
 
+## Ein Skelett je Insel: im Sand oder sitzend an einer Palme. others: [Art, Ort] von allem, was dort schon steht.
+static func bones(t: Terrain, rng: RandomNumberGenerator, others: Array) -> Array:
+	var reach: float = t.form.get("radius", 64.0) + 12.0
+	var sitting := rng.randf() < 0.5
+	for how in [sitting, not sitting]:
+		var palms := others.filter(func(o): return o[0] == "palm")
+		for tries in 600:
+			var yaw := rng.randf() * TAU
+			var ahead := Vector3.BACK.rotated(Vector3.UP, yaw)
+			var p := t.mid + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * reach
+			var tree := Vector3.INF
+			if how:
+				if palms.is_empty():
+					break
+				tree = palms[rng.randi() % palms.size()][1]
+				p = Vector2(tree.x + ahead.x * 0.56, tree.z + ahead.z * 0.56)
+			var at := t.at(p.x, p.y)
+			if at.y < 0.8 or at.y > (30.0 if how else 1.5) or t.slope(p.x, p.y, 1.0) > (0.16 if how else 0.3) or t.at_mouth(p.x, p.y):
+				continue
+			var mid := at + ahead * (0.4 if how else 0.0)
+			if others.all(func(o): return o[1] == tree or Vector2(o[1].x - mid.x, o[1].z - mid.z).length() > (4.5 if o[0].begins_with("h_") else 1.0 if o[0] in ["tuft", "p_stone", "p_wood", "p_coconut"] else 2.2)):
+				return [["bones_tree" if how else "bones", at, yaw]]
+	return []
+
 ## Der Stollen und das Schwarzpulver darin
 static func mine(t: Terrain) -> Array:
 	if t.mine.is_empty():
@@ -116,12 +140,13 @@ static func stock(t: Terrain) -> Array:
 	put.call("palm", 34 * size * k.palm, 1.7, 30.0, 4.5)
 	put.call("bamboo", 20 * size * k.bamboo, 1.5, 30.0, 3.4)
 	put.call("pile", 12 * size * k.pile + 1, 1.0, 30.0, 5.0)
+	put.call("ore_pile", (5 if t.form.kind == 1 else 3) * size, 1.4, 30.0, 5.0)
 	put.call("tuft", 60 * size * k.tuft, 1.6, 30.0, 2.4)
 	put.call("p_stone", 20 * size, 0.5, 30.0, 2.4)
 	put.call("p_wood", 14 * size, 0.3, 1.2, 2.6)
 	put.call("p_coconut", 12 * size * k.palm, 0.5, 5.0, 2.4)
 	put.call(["barrel", "crate", "anchor"][rng.randi() % 3], rng.randi_range(1, 3), 0.4, 1.4, 3.0)
-	return out
+	return out + bones(t, rng, out)
 
 ## Heimatinsel: Angeschwemmtes am Strand und so viel von allem wie auf der Insel in der Mitte
 static func _home(t: Terrain, rng: RandomNumberGenerator) -> Array:
@@ -134,6 +159,6 @@ static func _home(t: Terrain, rng: RandomNumberGenerator) -> Array:
 		taken.append(p)
 		out.append([e[0], p, rng.randf() * TAU])
 	for e in [["spring", 1, 2.4, 6.0, 6.0], ["chest", Catalog.CHESTS, 1.4, 30.0, 14.0], ["palm", 34, 0.9, 1.7, 4.5], ["palm", 46, 1.7, 30.0, 4.5], ["bamboo", 26, 1.5, 30.0, 4.0], ["pile", 14, 1.0, 30.0, 6.0],
-			["tuft", 80, 1.7, 30.0, 2.4], ["p_stone", 40, 0.5, 30.0, 2.4], ["p_wood", 22, 0.3, 1.2, 2.6], ["p_coconut", 16, 0.5, 5.0, 2.4]]:
+			["ore_pile", Catalog.ORES, 1.4, 30.0, 6.0], ["tuft", 80, 1.7, 30.0, 2.4], ["p_stone", 40, 0.5, 30.0, 2.4], ["p_wood", 22, 0.3, 1.2, 2.6], ["p_coconut", 16, 0.5, 5.0, 2.4]]:
 		out.append_array(spread(t, rng, taken, e[0], e[1], e[2], e[3], e[4]))
-	return out
+	return out + bones(t, rng, out + [["camp", camp]])

@@ -205,7 +205,7 @@ func _ready() -> void:
 		await frames(3)
 		await mouse(MOUSE_BUTTON_LEFT)
 		check(g.bag.count("stone") == rocks - 8 and g.things.values().any(func(t): return t.type == "h_stone" and absf(t.rotation.y) < 0.1), "Steinwand steht auf der Seite, von der man schaut")
-		await key(KEY_9)
+		await key(KEY_0)
 		await frames(3)
 		check(p.tearing() and p.doomed.size() == 1 and "Steinwand abreißen" in hud.build_info.text, "Abrisswerkzeug zeigt, was fällt: %s" % hud.build_info.text.replace("\n", ", "))
 		await mouse(MOUSE_BUTTON_LEFT)

@@ -231,10 +231,13 @@ func _unhandled_input(e: InputEvent) -> void:
 					_eat()
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var k: int = e.physical_keycode
+		if building and k == KEY_0:   # hinter den neun Bauteilen liegt das Abreißen
+			piece = Catalog.BUILD_BAR.size()
+			return
 		if k >= KEY_1 and k <= KEY_9:
-			if building and k - KEY_1 <= Catalog.BUILD_BAR.size():
+			if building:
 				piece = k - KEY_1
-			elif not building:
+			else:
 				select(k - KEY_1)
 			return
 		match k:
@@ -255,7 +258,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				if game.aboard(peer) and alive() and game.helmsman() == peer:
 					game.battle.srv_broadside.rpc_id(1, (global_basis * Vector3.FORWARD).dot(game.big.global_basis.x) > 0.0)
 			KEY_X:
-				if is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
+				if near_box() > 0 and alive():
+					game.srv_box_up.rpc_id(1, near_box(), false, sel)
+				elif is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
 					game.srv_demolish.rpc_id(1, look.id)
 			KEY_Q:
 				if item() != "" and alive():
@@ -270,6 +275,12 @@ func use() -> void:
 		return
 	if game.boat_of(peer) and alive() and not (is_instance_valid(look) and look is Thing and look.def.kind == "pickup"):
 		game.srv_leave.rpc_id(1)
+		return
+	if is_instance_valid(look) and look is Thing and look.type == "box" and alive():
+		opened.emit(look.id)
+		return
+	if is_instance_valid(look) and look is Thing and look.type == "furnace" and alive():
+		smelting.emit()
 		return
 	if is_instance_valid(look) and look is Thing and alive():
 		game.srv_use.rpc_id(1, look.id, sel)
@@ -391,7 +402,7 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 	s.net_turn = rudder
 	_stand()
 
-signal opened            # die Vorratskiste
+signal opened(nr: int)   # eine Kiste: 0 die Vorratskiste, darüber eine Holzkiste an Land, darunter eine unter Deck
 var steers := false
 var climb := -1.0         # in den Wanten: 0 unten, 1 im Ausguck, sonst -1
 var climb_side := 1.0
@@ -401,7 +412,8 @@ var duck := 0.0           # so viel tiefer sind die Augen unter niedrigen Decken
 ## Läuft in der stillstehenden Kopie des Schiffs, siehe ShipDeck
 func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
 	if walker == null:
-		game.add_child(ShipDeck.replica())
+		replica = ShipDeck.replica()
+		game.add_child(replica)
 		walker = CharacterBody3D.new()
 		walker.collision_layer = 0
 		walker.collision_mask = ShipDeck.LAYER
@@ -417,6 +429,7 @@ func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
 		game.add_child(walker)
 		walker.position = ShipDeck.AWAY + deck
 		return   # die Wände gelten erst ab dem nächsten Schritt
+	_box_walls()
 	if climb >= 0.0:
 		var up := (_key(KEY_W) - _key(KEY_S)) if active else 0.0
 		if bot_wish != Vector3.ZERO:
@@ -451,6 +464,32 @@ func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
 		deck = ShipDeck.BOARD
 		walker.position = ShipDeck.AWAY + deck
 
+## Die Kiste unter Deck, auf die man schaut, sonst 0
+func near_box() -> int:
+	return Crate.facing(game.big, deck, game.big.global_basis.inverse() * -cam.global_basis.z) if game.aboard(peer) and climb < 0.0 else 0
+
+var replica: StaticBody3D
+var boxes_seen := 0
+
+## In der Kopie des Schiffs stehen dieselben Kisten im Weg
+func _box_walls() -> void:
+	var list: Array = game.big.data.get("boxes", [])
+	var key := hash(list.map(func(b): return [b[1], b[2]]))
+	if key == boxes_seen:
+		return
+	boxes_seen = key
+	for c in replica.get_children():
+		if c.has_meta("box"):
+			c.queue_free()
+	for b in list:
+		var c := CollisionShape3D.new()
+		var s := BoxShape3D.new()
+		s.size = Crate.box(b[2])
+		c.shape = s
+		c.position = b[1] + Vector3.UP * s.size.y / 2.0
+		c.set_meta("box", true)
+		replica.add_child(c)
+
 ## E an Bord: je nachdem, wo man steht
 func _use_deck() -> void:
 	if game.helmsman() == peer:
@@ -458,6 +497,9 @@ func _use_deck() -> void:
 		return
 	if Battle.leak_at(game.big, deck) >= 0:
 		game.battle.srv_patch.rpc_id(1)
+		return
+	if near_box() > 0:
+		opened.emit(-near_box())
 		return
 	match ShipDeck.spot(deck):
 		"helm": game.srv_helm.rpc_id(1, true)
@@ -468,7 +510,7 @@ func _use_deck() -> void:
 			var way_ := game.big.global_basis.inverse() * -cam.global_basis.z
 			game.battle.srv_gun.rpc_id(1, i, -atan2(way_.z * out, way_.x * out), pitch + 0.04)
 		"bench": game.battle.srv_bench.rpc_id(1)
-		"store": opened.emit()
+		"store": opened.emit(0)
 		"climb", "nest":
 			climb_side = -1.0 if deck.x < 0.0 else 1.0
 			climb = 0.001 if deck.y < 12.0 else 0.97
@@ -617,6 +659,7 @@ func tearing() -> bool:
 	return building and piece == Catalog.BUILD_BAR.size()
 
 var doomed := []          # Nummern der Teile, die beim Abreissen fallen
+signal smelting
 var doomed_for := 0
 var doom_mat: StandardMaterial3D
 
@@ -644,6 +687,8 @@ func _paint(m: Material) -> void:
 		if t and t.model:
 			for mi in t.model.find_children("*", "MeshInstance3D", true, false):
 				mi.material_overlay = m
+			if m == null and t.worn > 0.0:
+				Thing.wear(t.model, t.worn)
 
 func reach() -> float:
 	if tearing():
@@ -669,11 +714,19 @@ func attack() -> void:
 	fire_t = 0.55
 	swing = 1.0
 	Sfx.play("swing", 0.1)
+	if near_box() > 0:
+		game.srv_box_up.rpc_id(1, near_box(), true, sel)
+		return
+	if it == "shovel" and not (look is Crab or look is Fish):
+		var h := _ray(REACH, Catalog.SOLID)
+		if not h.is_empty() and not h.collider is Thing:
+			game.srv_dig.rpc_id(1, h.position, sel)
+			return
 	if is_instance_valid(look):
 		if look is Crab or look is Fish:
 			hitmark = 1.0
 			game.srv_stab.rpc_id(1, look.id, sel)
-		elif look.def.kind == "node" or (look.def.kind == "build" and game.foreign(look)):
+		elif look.def.kind in ["node", "build"] or look.type in Game.PLACED:
 			game.srv_hit.rpc_id(1, look.id, sel)
 		elif look.def.kind == "pickup":
 			use()
@@ -705,12 +758,16 @@ func _shoot() -> void:
 
 ## Was beim Klick gebaut wird: Bauteil, Lagerfeuer oder Schiff
 func plan() -> String:
-	if not alive() or not game.ready_to_play or game.aboard(peer):
+	if not alive() or not game.ready_to_play:
 		return ""
+	if game.aboard(peer):
+		return "box" if item() == "box" and deck.y < 3.0 and climb < 0.0 and game.helmsman() != peer else ""
 	if building:
 		if tearing():
 			return ""
 		var type: String = Catalog.BUILD_BAR[piece]
+		if type == "h_clay":
+			return Building.clay(game, cam.global_position, -cam.global_basis.z, look)
 		return Building.stone(game, cam.global_position, -cam.global_basis.z, look, low) if type in Catalog.STONES else type
 	if Catalog.PLACE.has(item()):
 		return Catalog.PLACE[item()]
@@ -721,6 +778,12 @@ func plan() -> String:
 func find_spot(type: String) -> Dictionary:
 	if type == "ship":
 		return game.ship_spot(position)
+	if game.aboard(peer):   # unter Deck
+		var way_ := game.big.global_basis.inverse() * -cam.global_basis.z
+		var in_ship := deck + Vector3(way_.x, 0, way_.z).normalized() * 1.25
+		in_ship.y = ShipDeck.HOLD
+		var side := snappedf(atan2(-way_.x, -way_.z) + turn, PI / 2)
+		return {"pos": game.big.to_global(in_ship), "yaw": game.big.rotation.y + side, "parent": 0, "deck": in_ship, "side": side, "why": Crate.room(game.big, in_ship, side)}
 	var from := cam.global_position
 	var dir := -cam.global_basis.z
 	var h := _ray(6.5, Catalog.SOLID)
@@ -754,12 +817,16 @@ func _update_ghost() -> void:
 	if type == "":
 		return
 	spot = find_spot(type)
-	if type != "hammock" or spot.why == "":
+	if not spot.has("deck") and (type != "hammock" or spot.why == ""):
 		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position)
 	if spot.why == "" and building and not game.bag.has_all(Catalog.THINGS[type].cost):
 		spot.why = "Dir fehlt %s." % Catalog.stuff(type)
-	if type in Catalog.STONES and spot.parent == 0 and is_instance_valid(look) and look is Thing and Building.target(game, look).type in Catalog.STONES:
-		spot.why = "Hier steht schon eine Steinwand."
+	if type in Catalog.STONES + Catalog.CLAYS and spot.parent == 0 and is_instance_valid(look) and look is Thing:
+		var there := Building.target(game, look).type
+		if there in Catalog.STONES:
+			spot.why = "Hier steht schon eine Steinwand." if type in Catalog.STONES else "Auf Stein hält kein Lehm."
+		elif there in Catalog.CLAYS:
+			spot.why = "Hier ist schon Lehm."
 	ghost.position = spot.pos
 	ghost.rotation.y = spot.yaw
 	if type == "hammock":
@@ -777,6 +844,9 @@ func _place() -> void:
 		game.message.emit(spot.why, Color(1, 0.8, 0.55))
 		return
 	swing = 1.0
+	if spot.has("deck"):
+		game.srv_box_down.rpc_id(1, spot.deck, spot.side, sel)
+		return
 	game.srv_place.rpc_id(1, ghost_type, spot.pos, spot.yaw, spot.parent, sel)
 
 # --- Gegenstand in der Hand ----------------------------------------------------------
