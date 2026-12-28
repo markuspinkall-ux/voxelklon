@@ -39,7 +39,8 @@ func earth(at: Vector3, inland: Vector3) -> void:
 		await go(at, way)
 		await aim(p.position + inland)
 		await frames(4)
-		if "ernten" in hud.prompt.text:   # hier steht ein Grasbüschel
+		# Ein Grasbüschel davor, oder der Blick trifft am Hang doch näher an Quelle oder Palme als gerechnet
+		if "ernten" in hud.prompt.text or "Zu nah" in hud.prompt.text:
 			continue
 		check("Erde stechen" in hud.prompt.text, "Im Gras steht: %s" % hud.prompt.text)
 		await mouse(MOUSE_BUTTON_LEFT)
