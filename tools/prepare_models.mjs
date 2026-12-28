@@ -387,8 +387,8 @@ if (want('desk')) { // nur der Tisch mit Kerze und Büchern, ohne Stuhl, Kettenh
   await d.transform(tex(512), prune());
   await save(d, 'desk');
 }
-// Tiere im Wasser: Skelette fallen weg, das Schwimmen macht ein Shader. Kopf nach -Z, Ursprung in der Mitte
-for (const [file, name, turn, len, goal] of [['great_white_shark', 'shark', rotY(Math.PI), 4.2, 3700], ['fish', 'fish', rotY(Math.PI / 2), 0.55, 1200], ['tuna_fish', 'tuna', rotY(Math.PI), 1.3, 3000],
+// Tiere im Wasser ohne den Hai (prepare_animals.mjs): Skelette fallen weg, das Schwimmen macht ein Shader. Kopf nach -Z, Ursprung in der Mitte
+for (const [file, name, turn, len, goal] of [['fish', 'fish', rotY(Math.PI / 2), 0.55, 1200], ['tuna_fish', 'tuna', rotY(Math.PI), 1.3, 3000],
   ['blue_whale', 'whale', rotY(Math.PI), 22, 2500], ['common_dolphin', 'dolphin', rotY(Math.PI), 2.3, 2800]]) {
   if (!want(name)) continue;
   const d = await io.read(`${src}/${file}.glb`);
@@ -398,7 +398,7 @@ for (const [file, name, turn, len, goal] of [['great_white_shark', 'shark', rotY
   plain(d, 0.5);
   await reduce(d, goal, 0.02);
   for (const m of d.getRoot().listMaterials()) m.setDoubleSided(true);
-  await d.transform(tex(['shark', 'whale'].includes(name) ? 1024 : 512, ['shark', 'whale', 'dolphin'].includes(name) ? 'jpeg' : 'png'), prune());
+  await d.transform(tex(name === 'whale' ? 1024 : 512, ['whale', 'dolphin'].includes(name) ? 'jpeg' : 'png'), prune());
   await save(d, name);
 }
 if (want('skull_big')) { // feinere Fassung für den Startbildschirm

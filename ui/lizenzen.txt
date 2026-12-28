@@ -2,8 +2,6 @@ Modelle von Sketchfab, alle CC BY 4.0, für das Spiel bearbeitet (vereinfacht, z
 
 „Bambu kuning“ von 49ly
 sketchfab.com/3d-models/bambu-kuning-ddbef665e1a54f68a32d60da7a00f2df
-„Blue crab“ von C.J..Goldman
-sketchfab.com/3d-models/blue-crab-6cf206cdd27c4b42a0fc439ffb2e7505
 „Blue Whale - Textured“ von Bohdan Lvov
 sketchfab.com/3d-models/blue-whale-textured-d24d19021c724c3a9134eebcb76b0e0f
 „Brain Coral“ von The Watt Institution
@@ -24,6 +22,14 @@ sketchfab.com/3d-models/coral-verzuring-gezond-584a31a7fbdd4e7a953e168d77de749b
 sketchfab.com/3d-models/corals-6c3435542cc84a8bb3af366e3ba25b69
 „coral“ von JonathanFreire
 sketchfab.com/3d-models/coral-3f051742aa3b466fa3b8df9bb990d170
+„Crab_Walking“ von majidakbarimoganjogi
+sketchfab.com/3d-models/crab-walking-3f28a26d4565451a8c7f7e19ea403efa
+„Fantasy Scroll“ von A.Kinchella
+sketchfab.com/3d-models/fantasy-scroll-5b37c2eeb6074ee48ee722f23c4c14e3
+„Pirate Cannon“ von Maxwell McCurry
+sketchfab.com/3d-models/pirate-cannon-3c84e18c6b24408fa55156a72bf68b57
+„Cave“ von jameslucino117
+sketchfab.com/3d-models/cave-52389faf349f42969ea915e2968de4a3
 „Fishing boat“ von Pabooklas
 sketchfab.com/3d-models/fishing-boat-f4b38ccf5ffb46018aa7931c0e106654
 „Fish“ von Yimit
@@ -32,12 +38,14 @@ sketchfab.com/3d-models/fish-c4328d6c1ae445198abc1a3d4c1e2570
 sketchfab.com/3d-models/grass-6367d6fa23ca4db3baffd69eecbbfda5
 „Grass“ von Cosmic_dust
 sketchfab.com/3d-models/grass-f2f2bddb2728483a9105c5f5114eb15e
-„Great White Shark“ von charliegodofsharks
-sketchfab.com/3d-models/great-white-shark-bf81b64f0121443da38112f706b7356f
+„Great White Shark“ von Mehrus (Mateus Schwaab)
+sketchfab.com/3d-models/great-white-shark-e4f107a6d87b424fb165aba9a53d0665
 „Hammock“ von ANCook
 sketchfab.com/3d-models/hammock-c4d681ef6de14cc698a1bd17da70775d
 „Medieval Study Setup“ von arnart204
 sketchfab.com/3d-models/medieval-study-setup-7b487a82c34841e288e397bbe4377790
+„Nile Crocodile (Crocodylus niloticus) Animated“ von Animal Animator
+sketchfab.com/3d-models/nile-crocodile-crocodylus-niloticus-animated-e1c06a4e9d7044a1a72f4e5933b1a5a2
 „Ocean's Blossom“ von aguamyst
 sketchfab.com/3d-models/oceans-blossom-6bbbbd8ccb524a0f8caec2e516489ec1
 „Old Pirate Pitcher“ von artikora
@@ -66,8 +74,12 @@ sketchfab.com/3d-models/pirate-b622dfc0f0614080b5ea6a6ba0981db6
 sketchfab.com/3d-models/plant-bush-42cb7fad10ba44ecbc9ae9cf5fdd63b6
 „Rustic Shelter House 3d model free“ von iGauravRajput
 sketchfab.com/3d-models/rustic-shelter-house-3d-model-free-ff1d401f0418456cbbbfd3a2dcf5ea36
+„Scarlet Macaw“ von Mehrus (Mateus Schwaab)
+sketchfab.com/3d-models/scarlet-macaw-0bb61160866b4811bd79b6d11e3d8907
 „Seahorse Sf“ von kenchoo
 sketchfab.com/3d-models/seahorse-sf-a803bd39df534becb587453c27a0a9a9
+„Snake Animate“ von yaman.serhan
+sketchfab.com/3d-models/snake-animate-b386cde691a5419b847b2730ac652371
 „Spined Sea Coral“ von RubaQewar
 sketchfab.com/3d-models/spined-sea-coral-2019f2f957174d27b8f7bc0ec7b47f13
 „Starfish“ von kodai100
@@ -81,14 +93,31 @@ Lizenztext: creativecommons.org/licenses/by/4.0
 
 Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown Planks“ (Dimitrios Savva, Rico Cilliers),
 „Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
+Sand (CC0), ebenfalls Poly Haven: „Sand 02“, für das Spiel umgefärbt.
+Felsen der Quelle (CC0), ebenfalls Poly Haven: „Rock Moss Set 01“ (Kless Gyzen), vereinfacht.
 Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
+
+Modelle von Sketchfab, CC BY-NC 4.0, nur für nicht kommerzielle Nutzung (creativecommons.org/licenses/by-nc/4.0):
+„Rock Stone 09 .::RAWscan::.“ von Andrea Spognetta (Spogna), vereinfacht
+sketchfab.com/3d-models/rock-stone-09-rawscan-571f06d551da489aba6302e3906a5529
 
 Möwen (CC BY-SA 3.0, creativecommons.org/licenses/by-sa/3.0): Aufnahme von Jonathon Jongsma, xeno-canto.org/75111,
 bearbeitet als „Gull Sounds“, opengameart.org/content/gull-sounds, hier gekürzt und in der Lautstärke angepasst.
+Ächzen (CC BY-SA 4.0, creativecommons.org/licenses/by-sa/4.0): „Effort Sounds Male Audio Pack“ von VoiceBosch (SoundBiter),
+opengameart.org/content/effort-sounds-male-audio-pack, hier sechs Aufnahmen, gekürzt, gefiltert und leiser.
+Trinken (CC BY 4.0): „Slurping, Sipping and Gulp 1“ von redafs, freesound.org/s/348648, hier geschnitten und wiederholt.
+Essen (CC0): „7 Eating Crunches“ von StarNinjas, opengameart.org/content/7-eating-crunches.
+Papageien (CC0): „Macaw Parrot screaming in a park“ von felix.blume, freesound.org/s/504988.
+Kanone (CC0): „Cannon Shot“ von qubodup, freesound.org/s/187767. Treffer im Holz (CC0): „Wood Crash“ von benjaminpotter,
+freesound.org/s/343164, „Destroying Wood Frame“ von decadylan, freesound.org/s/825800. Kugel im Wasser (CC0):
+„rock splash“ von 13GPanska_Kubinova_Karolina, freesound.org/s/378262.
+Regen (CC0): „Rain (loopable)“ von Ylmir, opengameart.org/content/rain-loopable. Donner (CC0): „Thunder Clap And Rumble #7“ von Kinoton,
+freesound.org/s/760214, „Thunder, close crack light rain“ von TRP, freesound.org/s/717909, „Distant Thunder 4“ und „Thunderclap“
+von Fission9, freesound.org/s/581125 und freesound.org/s/534023.
 Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 
-Speer, Blaupause, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
+Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Übrige Geräusche: im Spiel berechnet.
 

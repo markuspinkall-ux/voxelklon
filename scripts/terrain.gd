@@ -14,10 +14,10 @@ const LOOKS := [
 	[Color(0.24, 0.3, 0.17), Color(0.36, 0.35, 0.24)],
 	[Color(0.4, 0.42, 0.14), Color(0.52, 0.47, 0.2)],
 ]
-const SAND := Color(0.7, 0.61, 0.46)
 var heights := PackedFloat32Array()
 var look := 0
 var mid := Vector2.ZERO   # Mitte in der Welt, die Heimatinsel liegt im Ursprung
+var mine := {}            # Stollen: at (Eingang, von der Mitte aus), yaw. Leer: Hier gibt es keinen
 var form := {}            # Bauplan einer unbewohnten Insel aus Isles.plan, bei der Heimatinsel leer
 
 enum {ASLEEP, LOADING, AWAKE}
@@ -40,6 +40,11 @@ func generate(map_seed: int) -> void:
 	for z in N:
 		for x in N:
 			heights[z * N + x] = f.call(x * STEP - HALF, z * STEP - HALF)
+	mine = {}
+	if form.is_empty():
+		dig([], true)
+	elif has_mine():
+		dig([[Isles.beach(self), 24.0]] if form.kind < 0 else [], form.kind < 0)
 	unpack(pack())
 
 ## Höhe an einem Ort, gemessen von der Mitte der Insel
@@ -71,6 +76,23 @@ func _shaper(map_seed: int) -> Callable:
 		h = minf(h, 1.5) + smoothstep(13.0 * k, 40.0 * k, d) * (3.0 + noise.get_noise_2d(p.x, p.y) * tall)
 		return maxf(h, 0.35) if d > 4.0 else h
 
+## Größter Höhenunterschied im Umkreis r
+func slope(x: float, z: float, r: float) -> float:
+	var out := 0.0
+	for k in 8:
+		var d := Vector2.from_angle(k * TAU / 8) * r
+		out = maxf(out, absf(height(x + d.x, z + d.y) - height(x, z)))
+	return out
+
+## Boden rund um einen Ort einebnen
+func flatten(p: Vector3, r: float) -> void:
+	var y := height(p.x, p.z)
+	for iz in N:
+		for ix in N:
+			var d := Vector2(ix * STEP - HALF + mid.x - p.x, iz * STEP - HALF + mid.y - p.z).length()
+			if d < r + 4.0:
+				heights[iz * N + ix] = lerpf(y, heights[iz * N + ix], smoothstep(r, r + 4.0, d))
+
 ## Radius der Wasserlinie in dieser Richtung
 func shore(angle: float) -> float:
 	var d := Vector2.from_angle(angle)
@@ -96,13 +118,107 @@ func pack() -> Dictionary:
 	b.resize(N * N * 2)
 	for i in N * N:
 		b.encode_s16(i * 2, roundi(heights[i] * 100))
-	return {"h": b, "look": look}
+	return {"h": b, "look": look, "mine": mine}
 
 func unpack(d: Dictionary) -> void:
 	heights.resize(N * N)
 	for i in N * N:
 		heights[i] = d.h.decode_s16(i * 2) / 100.0
 	look = d.look
+	mine = d.get("mine", {})
+
+# --- Stollen ------------------------------------------------------------------------
+
+## Heimatinseln haben immer einen Stollen, von den anderen zwei von fünf. Eine Sandbank ist zu flach dafür.
+func has_mine() -> bool:
+	return form.is_empty() or form.kind < 0 or (form.kind != 3 and hash("%d Stollen" % form.seed) % 100 < 40)
+
+## Ort im Stollen, gemessen vom Eingang aus
+func in_mine_at(x: float, z: float) -> Vector2:
+	return Vector2(x - mid.x - mine.at.x, z - mid.y - mine.at.z).rotated(mine.yaw)
+
+func mine_spot(p: Vector3) -> Vector3:
+	return Vector3(mid.x, Mine.LIFT, mid.y) + mine.at + p.rotated(Vector3.UP, mine.yaw)
+
+## Steht jemand unter der Erde?
+func inside_mine(p: Vector3) -> bool:
+	if mine.is_empty() or absf(p.x - mid.x - mine.at.x) > 30.0 or absf(p.z - mid.y - mine.at.z) > 30.0:
+		return false
+	var q := in_mine_at(p.x, p.z)
+	return q.y < 0.3 and Mine.gap(q.x, q.y) < 2.0 and p.y < mine.at.y + 2.0 and (q.y > -2.0 or p.y < height(p.x, p.z) - 0.8)
+
+## Vorplatz und Eingang, dort wächst und steht nichts
+func at_mouth(x: float, z: float, more := 0.0) -> bool:
+	if mine.is_empty():
+		return false
+	var q := in_mine_at(x, z)
+	return absf(q.x) < 3.4 + more and q.y > -2.6 - more and q.y < Mine.PAD + 1.0 + more
+
+## Sucht den Platz, an dem am wenigsten Erde bewegt werden muss, und schüttet den Hügel über dem Gang auf.
+## blocked: [Ort, Abstand] von allem, was bleiben soll, wie es ist. must: notfalls auch an einem schlechteren Platz.
+func dig(blocked: Array, must: bool) -> bool:
+	var best := 1e9
+	var ground_ := PackedVector3Array()   # Prüfpunkte: x, z und ob dort der Vorplatz liegt
+	for z in range(-24, 9, 4):
+		for x in range(-4, 17, 4):
+			if z >= 0 and absi(x) <= 4:
+				ground_.append(Vector3(x, 1, z))
+			elif z < 0 and Mine.gap(x, z) < 3.0:
+				ground_.append(Vector3(x, 0, z))
+	var far_: Array = blocked.map(func(b): return [Vector2(b[0].x - mid.x, b[0].z - mid.y), b[1]])
+	for lo in ([1.9, 1.2] if must else [1.9]):
+		for iz in range(10, N - 10, 2):
+			for ix in range(10, N - 10, 2):
+				var y := heights[iz * N + ix]
+				if y < lo or y > 7.0:
+					continue
+				var p := Vector2(ix * STEP - HALF, iz * STEP - HALF)
+				for turn in 4:
+					var cost := 0.0
+					for g in ground_:
+						var q := p + Vector2(g.x, g.z).rotated(-turn * PI / 2)
+						var h := heights[clampi(roundi((q.y + HALF) / STEP), 0, N - 1) * N + clampi(roundi((q.x + HALF) / STEP), 0, N - 1)]
+						if h < 0.9:
+							cost = 1e9
+							break
+						cost += absf(h - y) * 2.0 if g.y > 0.0 else maxf(y + Mine.ROOF - h, 0.0)
+						if cost > best:
+							break
+					if cost >= best:
+						continue
+					var free := true
+					for b in far_:
+						var l: Vector2 = (b[0] - p).rotated(turn * PI / 2)
+						if minf(Mine.gap(l.x, l.y), Vector2(maxf(absf(l.x) - 3.0, 0.0), maxf(absf(l.y - 3.0) - 3.0, 0.0)).length()) < b[1]:
+							free = false
+							break
+					if free:
+						best = cost
+						mine = {"at": Vector3(p.x, y, p.y), "yaw": turn * PI / 2}
+		if not mine.is_empty():
+			break
+	if mine.is_empty():
+		return false
+	var top: float = mine.at.y
+	for iz in N:
+		for ix in N:
+			var q := in_mine_at(ix * STEP - HALF + mid.x, iz * STEP - HALF + mid.y)
+			var i := iz * N + ix
+			var flat := Vector2(maxf(absf(q.x) - 3.0, 0.0), maxf(absf(q.y - 3.0) - 3.0, 0.0)).length()
+			var over: float = Mine.gap(q.x, q.y)
+			if q.y < -0.5 or absf(q.x) > 3.0:   # der Hügel
+				if over < 9.0:
+					heights[i] = maxf(heights[i], lerpf(top + Mine.ROOF, heights[i], smoothstep(1.0, 9.0, over)))
+			if q.y > -0.5 and flat < 6.0:         # der Vorplatz
+				heights[i] = lerpf(top, heights[i], smoothstep(0.0, 6.0, flat))
+	return true
+
+## Lücke im Gelände für den Eingang, zwei Felder breit
+func _gate(x: int, z: int) -> bool:
+	if mine.is_empty():
+		return false
+	var q := in_mine_at((x + 0.5) * STEP - HALF + mid.x, (z + 0.5) * STEP - HALF + mid.y)
+	return absf(q.x) < 2.0 and q.y < 0.0 and q.y > -2.0
 
 func height(x: float, z: float) -> float:
 	if heights.is_empty():   # schläft noch: nur ungefähr, damit niemand hineinfährt
@@ -189,9 +305,9 @@ func _color(p: Vector3, tint: FastNoiseLite, steep: float) -> Color:
 	var t := tint.get_noise_2d(p.x, p.z) * 0.5 + 0.5
 	var col: Color = LOOKS[look][0].lerp(LOOKS[look][1], t)
 	col = col.lerp(Color(0.42, 0.39, 0.34), smoothstep(1.7, 2.6, steep))
-	col = col.lerp(SAND, 1.0 - smoothstep(1.35, 2.1, p.y + t * 0.5 - 0.25))
-	col = col.lerp(SAND * Color(0.68, 0.7, 0.72), 1.0 - smoothstep(-0.05, 0.22, p.y))   # nasser Sand
-	return (col * 1.35).srgb_to_linear()
+	var c := (col * 1.35).srgb_to_linear()
+	c.a = 1.0 - smoothstep(1.35, 2.1, p.y + t * 0.5 - 0.25)   # Anteil Sand, siehe GROUND
+	return c
 
 ## Netz und Dreiecke für den Zusammenstoss
 func _net() -> Array:
@@ -215,6 +331,8 @@ func _net() -> Array:
 	for z in N - 1:
 		for x in N - 1:
 			var i := z * N + x
+			if _gate(x, z):
+				continue
 			for k in [i, i + 1, i + N, i + 1, i + N + 1, i + N]:
 				st.add_index(k)
 				faces.append(pts[k])
@@ -222,26 +340,59 @@ func _net() -> Array:
 	st.generate_tangents()
 	return [st.commit_to_arrays(), faces]
 
-static var ground_mat: StandardMaterial3D
+## Gras kommt aus den Farben der Ecken. Wo Sand liegt, steht im Alphawert, dort zeigt sich die Sandtextur
+## in zwei Drehungen übereinander, damit sich das Muster nicht sichtbar wiederholt.
+const GROUND := """
+shader_type spatial;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform float soaked = 0.0;
+uniform sampler2D sand : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+varying vec3 at;
+void vertex() {
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float rough = texture(noise, UV).r;
+	vec3 grass = COLOR.rgb * mix(0.33, 1.0, rough);
+	vec2 a = at.xz * 0.42;
+	vec2 b = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * at.xz * 0.27 + 0.37;
+	float m = smoothstep(0.35, 0.65, texture(noise, at.xz * 0.021).r);
+	vec3 s = mix(texture(sand, a).rgb, texture(sand, b).rgb, m);
+	float dune = texture(noise, at.xz * 0.05).r * 0.6 + texture(noise, at.xz * 0.23).r * 0.4;
+	s *= vec3(0.80, 0.72, 0.58) * mix(0.72, 1.12, dune);
+	float wet = 1.0 - smoothstep(-0.05, 0.24, at.y + (rough - 0.5) * 0.12);
+	s = mix(s, s * vec3(0.52, 0.5, 0.5), wet);
+	float edge = clamp(COLOR.a + (rough - 0.5) * 0.5 * (1.0 - abs(COLOR.a * 2.0 - 1.0)), 0.0, 1.0);
+	edge = smoothstep(0.25, 0.75, edge);
+	ALBEDO = mix(grass, s, edge) * mix(1.0, 0.7, soaked);
+	vec3 n = mix(texture(sand_n, a).xyz, texture(sand_n, b).xyz, m);
+	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n, edge);
+	NORMAL_MAP_DEPTH = 0.9;
+	ROUGHNESS = mix(1.0, 0.45, wet * edge);
+	ROUGHNESS *= mix(1.0, 0.7, soaked);
+	SPECULAR = mix(0.1, 0.4, max(wet * edge, soaked * 0.5));
+}
+"""
+static var ground_mat: ShaderMaterial
 
 func _show(arrays: Array) -> MeshInstance3D:
 	if ground_mat == null:
-		ground_mat = StandardMaterial3D.new()
-		ground_mat.vertex_color_use_as_albedo = true
-		ground_mat.roughness = 1.0
 		var nt := NoiseTexture2D.new()
 		nt.seamless = true
 		nt.width = 512
 		nt.height = 512
+		nt.generate_mipmaps = true
 		var fn := FastNoiseLite.new()
 		fn.frequency = 0.03
 		fn.fractal_octaves = 5
 		nt.noise = fn
-		var ramp := Gradient.new()
-		ramp.set_color(0, Color(0.6, 0.6, 0.6))
-		ramp.set_color(1, Color(1.0, 1.0, 0.98))
-		nt.color_ramp = ramp
-		ground_mat.albedo_texture = nt
+		ground_mat = ShaderMaterial.new()
+		ground_mat.shader = Shader.new()
+		ground_mat.shader.code = GROUND
+		ground_mat.set_shader_parameter("noise", nt)
+		ground_mat.set_shader_parameter("sand", load("res://textures/sand.jpg"))
+		ground_mat.set_shader_parameter("sand_n", load("res://textures/sand_n.jpg"))
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mi := MeshInstance3D.new()
@@ -283,7 +434,7 @@ func sketch() -> void:
 	for i in 60:
 		var q: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * form.radius
 		var h: float = f.call(q.x, q.y)
-		if h > 0.9 and xf.size() < 24 * Isles.KINDS[form.kind].palm:
+		if h > 0.9 and xf.size() < 24 * (Isles.KINDS[form.kind].palm if form.kind >= 0 else 1.0):
 			xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.9, 1.2)), Vector3(q.x, h, q.y)))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -360,7 +511,7 @@ func _cover(calm: bool) -> void:
 				var x := (tx + rng.randf()) * 12.0
 				var z := (tz + rng.randf()) * 12.0
 				var y := _h(x, z)
-				if y < 1.75 or absf(_h(x + 1, z) - y) > 0.8 or absf(_h(x, z + 1) - y) > 0.8:
+				if y < 1.75 or at_mouth(x + mid.x, z + mid.y) or absf(_h(x + 1, z) - y) > 0.8 or absf(_h(x, z + 1) - y) > 0.8:
 					continue
 				var s := rng.randf_range(0.24, 0.42)
 				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.8, s * 1.5)), Vector3(x, y - 0.03, z)))
@@ -406,7 +557,7 @@ func _flora(calm: bool) -> void:
 			for i in rng.randi_range(2, 5):
 				var p := heart + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.5, 2.6)
 				var y := _h(p.x, p.y)
-				if y < 1.75 or absf(_h(p.x + 1, p.y) - y) > 0.8 or absf(_h(p.x, p.y + 1) - y) > 0.8:
+				if y < 1.75 or at_mouth(p.x + mid.x, p.y + mid.y) or absf(_h(p.x + 1, p.y) - y) > 0.8 or absf(_h(p.x, p.y + 1) - y) > 0.8:
 					continue
 				var c := MeshInstance3D.new()
 				c.mesh = mesh

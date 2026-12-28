@@ -21,6 +21,20 @@ func until(f: Callable, secs: float) -> bool:
 func wait(s: float) -> void:
 	await until(func(): return false, s)
 
+## A gründet ein Bündnis, wer sonst kommt, fragt bei A an
+func enlist() -> void:
+	if not await until(func(): return main.game and (main.game.lobby or main.game.ready_to_play), 30) or main.game.ready_to_play:
+		return
+	if Cfg.player_name == "A":
+		main.game.srv_found.rpc_id(1, "Crew A")
+		await until(func(): return not main.game.asks.is_empty(), 30)
+		if not main.game.asks.is_empty():
+			main.game.srv_reply.rpc_id(1, main.game.asks.keys()[0], true)
+	else:
+		await until(func(): return main.game.crews.values().any(func(c): return c.on > 0), 20)
+		for c in main.game.crews:
+			main.game.srv_ask.rpc_id(1, c)
+
 func things(type: String) -> Array:
 	return g.things.values().filter(func(t): return t.type == type)
 
@@ -50,6 +64,7 @@ func _ready() -> void:
 		check(main.menu and Net.args["expect"] in main.menu.notice, "Abgelehnt mit „%s“" % (main.menu.notice if main.menu else "nichts"))
 		return get_tree().quit(fails)
 	var back := Net.args.has("zurueck")
+	await enlist()
 	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == (1 if back else 2), 45)
 	check(ok, "beigetreten")
 	if not ok:

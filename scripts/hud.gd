@@ -25,6 +25,9 @@ var map: Chart
 var sail_text: Label
 var pause: PanelContainer
 var help: PanelContainer
+var crews: CrewPanel
+var crew_btn: Button
+var backdrop: TextureRect
 var bag: Control
 var cells := {}          # Platznummer → Slot
 var cursor: Control
@@ -277,6 +280,21 @@ func _bag() -> void:
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 8)
 	cols.add_child(left)
+	store_box = VBoxContainer.new()   # nur an der Vorratskiste zu sehen
+	store_box.add_theme_constant_override("separation", 8)
+	store_box.add_child(Style.label("Vorratskiste", 20, Style.GLOW))
+	var g := GridContainer.new()
+	g.columns = 9
+	for i in Battle.STORE:
+		var s := Slot.new()
+		s.gui_input.connect(_store_input.bind(i))
+		s.mouse_entered.connect(func(): _tip(s.item))
+		s.mouse_exited.connect(func(): _tip(""))
+		g.add_child(s)
+		store_cells.append(s)
+	store_box.add_child(g)
+	store_box.visible = false
+	left.add_child(store_box)
 	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
 	left.add_child(_grid(Inv.BAR, Inv.PACK - Inv.BAR, 9))
 	left.add_child(Style.label("Schnellleiste", 16, Style.MUTED))
@@ -375,12 +393,26 @@ func _tip(item: String) -> void:
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
 
+var store_box: VBoxContainer
+var store_cells: Array[Slot] = []
+
+func _store_input(e: InputEvent, i: int) -> void:
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		game.battle.srv_store.rpc_id(1, "out" if e.shift_pressed else "swap", i)
+
+func open_store() -> void:
+	store_box.visible = true
+	open_bag(true)
+
 func _slot_input(e: InputEvent, i: int) -> void:
 	if not e is InputEventMouseButton or not e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
 	if e.pressed:
 		if e.shift_pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			game.srv_inv.rpc_id(1, "quick", i)
+			if store_box.visible:
+				game.battle.srv_store.rpc_id(1, "in", i)
+			else:
+				game.srv_inv.rpc_id(1, "quick", i)
 			return
 		press_slot = i if game.bag.slots[Inv.HAND] == null else -1
 		press_at = Time.get_ticks_msec()
@@ -424,11 +456,12 @@ func open_bag(on: bool) -> void:
 		return
 	bag.visible = on
 	if not on:
+		store_box.visible = false
 		game.srv_inv.rpc_id(1, "close", 0)
 	_mouse()
 
 func _mouse() -> void:
-	var free := bag.visible or pause.visible
+	var free := bag.visible or pause.visible or crews.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
@@ -442,8 +475,8 @@ Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas s
 E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
-Q   Gegenstand fallen lassen,   M   Seekarte, sobald der Einmaster fertig ist
-B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Platz 9 reißt ab und gibt alle Rohstoffe zurück
+Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
+B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht, Steinwände macht R halb oder ganz hoch. Platz 9 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -452,9 +485,12 @@ F1   Hilfe,   Esc   Pause
 4. Drei Holz und ein Feuerstein ergeben ein Lagerfeuer. Krabben brauchen darauf 10 Sekunden.
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
-7. An Bord setzt W das Segel, S holt es ein, A und D lenken. E geht von Bord, F übergibt das Steuer. Das Radar zeigt Inseln ringsum.
-Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
-Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf.
+7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
+8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
+9. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
+Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
+Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
+Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr mit der Spitzhacke auf, Steinwände halten dreimal so lange.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
@@ -469,6 +505,9 @@ func _menus() -> void:
 	v.add_child(Style.label("Pause", 26, Style.GLOW))
 	v.add_child(Style.button("Weiter", func(): _show_pause(false), true))
 	v.add_child(Style.settings())
+	crew_btn = Style.button("Bündnis", func(): show_crews(true))
+	crew_btn.visible = Net.online
+	v.add_child(crew_btn)
 	v.add_child(Style.button("Hilfe", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
 	fresh.visible = false
@@ -503,6 +542,25 @@ func _menus() -> void:
 	help.visible = false
 	help.add_child(Style.label(HELP, 16))
 	root.add_child(help)
+	backdrop = TextureRect.new()   # solange man noch kein Bündnis hat, gibt es nichts zu sehen
+	backdrop.texture = load("res://ui/titel.jpg")
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.visible = false
+	root.add_child(backdrop)
+	crews = CrewPanel.new()
+	crews.game = game
+	crews.hud = self
+	root.add_child(crews)
+
+func show_crews(on: bool) -> void:
+	if on:
+		pause.visible = false
+		crews.open()
+	else:
+		crews.visible = false
+	_mouse()
 
 func _show_pause(v: bool) -> void:
 	pause.visible = v
@@ -510,6 +568,11 @@ func _show_pause(v: bool) -> void:
 
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
+		return
+	if crews.visible:   # hier wird getippt
+		if e.physical_keycode == KEY_ESCAPE and not game.lobby:
+			show_crews(false)
+			get_viewport().set_input_as_handled()
 		return
 	match e.physical_keycode:
 		KEY_ESCAPE:
@@ -529,8 +592,12 @@ func _input(e: InputEvent) -> void:
 				return
 			open_bag(false)
 		KEY_M:
-			if has_chart() and not pause.visible:
+			if (has_chart() or game.base != Vector3.INF) and not pause.visible:
 				map.visible = not map.visible
+		KEY_J, KEY_N:
+			if game.asks.is_empty() or pause.visible:
+				return
+			game.srv_reply.rpc_id(1, game.asks.keys()[0], e.physical_keycode == KEY_J)
 		KEY_F1:
 			help.visible = not help.visible
 		_:
@@ -538,7 +605,7 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not Net.args.has("bot"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not Net.args.has("bot"):
 		_show_pause(true)
 
 func say(text: String, c := Color.WHITE) -> void:
@@ -555,7 +622,9 @@ func say(text: String, c := Color.WHITE) -> void:
 
 ## Radar und Seekarte gibt es, sobald der Einmaster fertig ist
 func has_chart() -> bool:
-	return game.ship_stage() >= Catalog.SHIP.size()
+	return game.ship_stage() >= Catalog.SHIP.size() or game.aboard(game.me)
+
+var crew_was := 0
 
 func _me() -> Player:
 	return game.players.get(game.me)
@@ -565,20 +634,31 @@ func _me() -> Player:
 func _process(_dt: float) -> void:
 	var p := _me()
 	over.queue_redraw()
+	backdrop.visible = game.lobby
 	if p == null or game.terrain == null:
-		top.text = "Verbinde mit dem Server …"
+		top.text = "Verbinde mit dem Server …" if not game.lobby else ""
+		if game.lobby and not crews.visible:
+			show_crews(true)
+		elif crews.visible and not game.lobby:
+			show_crews(false)
 		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text]:
 			c.visible = false
 		return
 	if not p.alive():
 		open_bag(false)
+	if crews.visible and crews.head.text != "" and crew_was != game.crew_of(game.me):   # aufgenommen
+		show_crews(false)
+	crew_was = game.crew_of(game.me)
 	radar.visible = has_chart() and p.alive()
-	map.visible = map.visible and radar.visible
+	map.visible = map.visible and p.alive()
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
 	sail_text.visible = game.aboard(p.peer)
-	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), "\nSegel %d %%" % roundi(p.sail * 100) if steering else ""] if sail_text.visible else ""
+	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
 	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
 	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
+	var sky := Weather.kind(game.world, game.clock)
+	if sky != Weather.CLEAR:
+		top.text += ", " + Weather.NAMES[sky]
 	bars.hp.value = maxf(p.hp, 0)
 	bars.hunger.value = p.hunger
 	bars.thirst.value = p.thirst
@@ -590,8 +670,13 @@ func _process(_dt: float) -> void:
 		hot[i].mark(i == p.sel and not p.building)
 	var names := []
 	for id in game.roster:
-		if id != game.me:
+		if id != game.me and game.crew_of(id) == game.crew_of(game.me):
 			names.append(game.roster[id].name)
+	var others := game.roster.size() - names.size() - 1
+	if others > 0:
+		names.append("%d aus anderen Bündnissen" % others)
+	if Net.online:
+		names.push_front("„%s“" % game.crews.get(game.crew_of(game.me), {}).get("name", ""))
 	team.text = "\n".join(names)
 	goal.visible = true
 	goal.text = "Nächstes Ziel: " + next_goal()
@@ -603,17 +688,26 @@ func _process(_dt: float) -> void:
 		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type in Catalog.STONES else Catalog.BUILD_BAR[p.piece])
 		var d: Dictionary = Catalog.THINGS[type] if type != "" else {}
 		var why: String = p.spot.get("why", "")
-		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: drehen, X: abreißen, B: fertig"]
+		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: %s, X: abreißen, B: fertig" % (("volle Höhe" if p.low else "halbe Höhe") if type in Catalog.STONES else "drehen")]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
 	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""
 	prompt.visible = true
+	if store_box.visible:
+		if not game.aboard(p.peer):
+			open_bag(false)
+		else:
+			var store: Array = game.big.data.get("store", [])
+			for i in store_cells.size():
+				store_cells[i].put(store[i] if i < store.size() else null)
+	if not p.opened.is_connected(open_store):
+		p.opened.connect(open_store)
 	if bag.visible:
 		cursor.global_position = root.get_global_mouse_position()
 	if not p.alive():
 		big.text = "Du bist gestorben.\nZurück in %d s" % ceili(-p.hp)
 	else:
-		big.text = ""
+		big.text = "" if game.asks.is_empty() else "%s möchte in euer Bündnis\nJ  aufnehmen, N  ablehnen" % game.asks.values()[0]
 
 func _tear_text(p: Player) -> String:
 	if p.doomed.is_empty() or not game.things.has(p.doomed[0]):
@@ -634,13 +728,11 @@ func next_goal() -> String:
 		if b.count("rope") == 0:
 			return "Seil aus 3 Gras (Gras schlagen, dann Tab)" if b.count("grass") < 3 else "Tab drücken und aus Gras ein Seil machen"
 		return "Speer aus Stein, Seil und Bambus"
-	if game.boats.is_empty():
+	if game.mine("boat") == null:
 		return "Fischerboot aus 5 Holz und einem Seil, Treibholz liegt am Strand" if b.count("boat") == 0 else "Boot in die Hand nehmen und ins Wasser setzen"
 	if b.count("pick") == 0:
 		return "Spitzhacke aus 2 Steinen, Seil und Bambus"
-	var fire := false
-	for t in game.things.values():
-		fire = fire or t.type == "fire"
+	var fire := game.mine("fire") != null
 	if not fire and b.count("campfire") == 0:
 		if b.count("flint") == 0:
 			return "Feuerstein: mit der Spitzhacke auf einen Steinhaufen schlagen"
@@ -649,21 +741,20 @@ func next_goal() -> String:
 		return "Lagerfeuer in die Hand nehmen und aufstellen"
 	if not game.has_plan():
 		var desk := b.count("desk") > 0
-		for t in game.things.values():
-			if t.type == "desk":
-				return "die Blaupause auf dem Tisch ausbreiten (E)"
+		if game.mine("desk"):
+			return "die Blaupause auf dem Tisch ausbreiten (E)"
 		return "den Tisch in die Hand nehmen und aufstellen" if desk else "Tisch aus 5 Holz und einem Seil für den Schiffsbau"
 	return "mit der Blaupause am Strand den Bauplatz abstecken"
 
 func _sea_goal() -> String:
-	var n := game.isles.filter(func(t): return t.seen).size()
+	var n := game.seen_count()
 	if not game.aboard(game.me) and n == 0:
 		return "mit E an Bord gehen und zu einer neuen Insel segeln"
 	return "neue Inseln entdecken, %d von %d" % [n, Isles.COUNT] if n < Isles.COUNT else "alle Inseln entdeckt, die See gehört euch"
 
 func _ship_info(p: Player) -> void:
 	var s := game.ship()
-	var near: bool = s != null and not has_chart() and p.position.distance_to(s.position) < 14.0
+	var near: bool = s != null and not has_chart() and p.position.distance_to(s.position) < 20.0
 	if is_instance_valid(p.look) and p.look is Thing and p.look.type == "desk" and p.look.data == true:
 		near = true
 	ship_box.visible = p.alive() and not bag.visible and (near or (p.item() == "blueprint" and not has_chart()))
@@ -684,15 +775,49 @@ func _ship_info(p: Player) -> void:
 		lines.append("\n" + ("Links klicken: Bauplatz abstecken" if p.spot.get("why", "") == "" and p.ghost_type == "ship" else ("Am Strand kannst du bauen" if game.has_plan() else "Erst einen Tisch aufstellen und\ndie Blaupause darauf ausbreiten")))
 	ship_text.text = "\n".join(lines)
 
+func _have(cost: Dictionary) -> Dictionary:
+	var out := {}
+	for k in cost:
+		out[k] = game.bag.count(k)
+	return out
+
+func _balls(ship: Thing) -> int:
+	var n := game.bag.count("ball")
+	for e in ship.data.get("store", []):
+		if e != null and e[0] == "ball":
+			n += e[1]
+	return n
+
 func _prompt(p: Player) -> String:
 	if not p.alive():
 		return ""
 	if game.aboard(p.peer):
-		if absf(game.big.net_speed) > 3.0:
-			return ""
+		var ship := game.big
 		if game.helmsman() == p.peer:
-			return "W  Segel setzen, S  einholen und rückwärts, A und D  lenken\nE  von Bord gehen, F  Steuer loslassen"
-		return "E  von Bord gehen" + (", F  ans Steuer" if game.helmsman() == 0 else "")
+			if ship.data.get("anchor", false):
+				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
+			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ("G  Breitseite zu der Seite, auf die du schaust (Kugeln: %d)" % _balls(ship) if ship.data.aboard.size() == 1 and not ship.data.get("guns", {}).is_empty() and not game.battle.raiders.is_empty() else "")
+		if p.climb >= 0.0:
+			return "W  hinauf, S  hinunter"
+		if Battle.leak_at(ship, p.deck) >= 0:
+			return "E  Leck mit %d Holz abdichten (du hast %d)" % [Battle.PATCH, game.bag.count("wood")]
+		match ShipDeck.spot(p.deck):
+			"gun":
+				var i := ShipDeck.gun_at(p.deck)
+				if not ship.data.get("guns", {}).has(i):
+					return "E  Kanone bauen: %s" % Catalog.cost_text(Catalog.GUN_COST, _have(Catalog.GUN_COST))
+				var rest := game.battle.ready_in(ship, i)
+				if rest > 0.0:
+					return "Wird geladen, noch %d s" % ceili(rest)
+				return "E  feuern, gezielt wird mit dem Blick (Kugeln: %d)" % _balls(ship)
+			"bench": return "E  %d Kanonenkugeln herstellen: %s" % [Catalog.BALLS, Catalog.cost_text(Catalog.BALL_COST, _have(Catalog.BALL_COST))]
+			"store": return "E  Vorratskiste öffnen"
+			"helm": return "E  ans Steuer" if game.helmsman() == 0 else "%s steuert" % game.roster[game.helmsman()].name
+			"anchor": return "E  Anker einholen" if ship.data.get("anchor", false) else "E  Anker werfen"
+			"nest": return ("F  Segel einholen" if ship.data.get("sails", true) else "F  Segel setzen") + ", E  hinunterklettern"
+			"climb": return "E  in den Ausguck klettern"
+			"rail": return "E  von Bord gehen" if absf(ship.net_speed) <= 3.0 else ""
+		return ""
 	if game.boat_of(p.peer) and not (is_instance_valid(p.look) and p.look is Thing):
 		return "E  aussteigen" + (", W und S rudern, A und D lenken" if absf(p.row) < 0.5 and game.boat_of(p.peer).data[0] == p.peer else "") if absf(p.row) < 3.0 else ""
 	if p.ghost_type == "boat":
@@ -704,6 +829,10 @@ func _prompt(p: Player) -> String:
 	var it := p.item()
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
+		if game.foreign(t) and t.def.kind == "build":
+			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke einschlagen")
+		if game.foreign(t) and t.def.kind == "ship":
+			return "Einmaster von „%s“" % game.crews[t.crew].name
 		match t.def.kind:
 			"pickup": return "E  %s aufheben%s" % [t.def.name, " (%d)" % int(t.hp) if t.hp > 1.0 else ""]
 			"node":
@@ -711,6 +840,8 @@ func _prompt(p: Player) -> String:
 					return "Links klicken: Holz schlagen" if it == "pick" else "Palme: rütteln für eine Kokosnuss, Holz mit der Spitzhacke"
 				if t.type == "pile":
 					return "Links klicken: Steine und Feuerstein" if it == "pick" else "Steinhaufen: Spitzhacke nötig"
+				if t.type == "powder":
+					return "Links klicken: Schwarzpulver abbauen, noch %d %s" % [ceili(t.hp), "Schlag" if t.hp <= 1.0 else "Schläge"] if it == "pick" else "Schwarzpulver: Spitzhacke nötig"
 				return "Links klicken: %s ernten" % ("Gras" if t.type == "tuft" else "Bambus")
 			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"

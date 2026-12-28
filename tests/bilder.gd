@@ -159,12 +159,12 @@ func house(at: Vector3) -> void:
 		add.call("h_roof", Vector3(i * 3, 2.8, 0), PI)
 
 ## Haus, vorn und rechts mit Stein verstärkt
-func stone_house(at: Vector3) -> void:
+func stone_house(at: Vector3, half := false) -> void:
 	house(at)
 	for t in g.things.values():
 		if t.def.get("slot", "") == "wall" and (t.rotation.y == 0.0 or absf(t.rotation.y - PI / 2) < 0.01):
 			for k in Catalog.STONES:
-				if Catalog.THINGS[k].on == t.type:
+				if Catalog.THINGS[k].on == t.type and k.ends_with("_low") == half:
 					g._spawn(k, t.position, t.rotation.y, t.id, 1.0, null, 1)
 
 func v_steinhaus() -> void:
@@ -172,6 +172,48 @@ func v_steinhaus() -> void:
 	var at := shore(0.5, 26.0)
 	stone_house(at)
 	free_cam(at + Vector3(8, 3.0, 11), at + Vector3(2.0, 1.5, 2.5))
+
+func v_steinhaus_halb() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.5, 26.0)
+	stone_house(at, true)
+	free_cam(at + Vector3(6.5, 2.4, 9), at + Vector3(1.5, 1.3, 2.5))
+func v_muscheln() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var t: Thing = g.things.values().filter(func(o): return o.type == "p_mussel_raw" and o.position.y > -0.8)[0]
+	free_cam(t.position + Vector3(0.45, 0.42, 0.45), t.position)
+func v_h_muscheln() -> void: _hand("mussel_raw")
+func v_h_muscheln_gar() -> void: _hand("mussel_cooked")
+func _wet(kind: int, from: Vector3, to: Vector3) -> void:
+	Net.args["wetter"] = str(kind)
+	g.clock = Catalog.DAY * 0.2
+	free_cam(from, to)
+	await frames(60)
+	g.weather.soaked = 1.0 if kind > 1 else 0.0
+	RenderingServer.render_loop_enabled = true
+	await frames(3)
+func v_regen() -> void: await _wet(2, shore(0.5, 12.0) + Vector3.UP * 1.8, shore(1.2, 4.0) + Vector3.UP * 1.5)
+func v_gewitter() -> void:
+	await _wet(3, shore(0.5, 8.0) + Vector3.UP * 1.8, shore(0.5, -90.0) + Vector3.UP * 28.0)
+	var d := -cam.global_basis.z
+	var a := atan2(d.z, d.x) + 0.2
+	g.weather.strike(cam.global_position, a, 330.0)
+	g.weather.set_process(false)
+	g.weather.bolt.visible = true
+	g.weather.flash = 0.8
+func v_regen_haus() -> void:
+	var at := shore(2.0, 26.0)
+	house(at)
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_window")[0].position
+	await _wet(2, o + Vector3(1.6, 1.7, 1.2), o + Vector3(-3, 1.4, 0))
+func v_bewoelkt() -> void: await _wet(1, shore(0.5, 12.0) + Vector3.UP * 1.8, shore(1.2, 4.0) + Vector3.UP * 1.5)
+func _spring(from: Vector3, to: Vector3) -> void:
+	g.clock = Catalog.DAY * 0.2
+	var s: Thing = g.things.values().filter(func(t): return t.type == "spring")[0]
+	clear(s.position + s.basis * from * 0.6, 2.2)
+	free_cam(s.to_global(from), s.to_global(to))
+func v_quelle() -> void: _spring(Vector3(1.4, 1.75, 3.0), Vector3(0, 0.4, -0.3))
+func v_quelle_weit() -> void: _spring(Vector3(-3.4, 2.4, 6.0), Vector3(0, 0.5, 0))
 
 func v_stein_nah() -> void:
 	g.clock = Catalog.DAY * 0.2
@@ -203,6 +245,24 @@ func v_abriss() -> void:
 	p.set_building(true)
 	p.piece = Catalog.BUILD_BAR.size()
 
+func _mine(from: Vector3, to: Vector3, own := false) -> void:
+	g.clock = Catalog.DAY * 0.2
+	var t := g.terrain
+	if own:
+		give({"pick": 1})
+		own_cam()
+		stand(t.mine_spot(from), t.mine_spot(to))
+		for i in 9:
+			if g.bag.item_at(i) == "pick":
+				p.sel = i
+	else:
+		p.position = t.mine_spot(Vector3(0, 0, 3))
+		free_cam(t.mine_spot(from), t.mine_spot(to))
+func v_stollen() -> void: _mine(Vector3(5.5, 2.6, 10), Vector3(0, 1.3, 0))
+func v_stollen_weit() -> void: _mine(Vector3(-14, 9, 22), Vector3(2, 1.5, -8))
+func v_stollen_vorn() -> void: _mine(Vector3(0.2, 0.1, 3.6), Vector3(0.2, 1.4, -6), true)
+func v_stollen_gang() -> void: _mine(Vector3(-0.2, 0.1, -1.6), Vector3(0.6, 0.6, -6), true)
+func v_stollen_hinten() -> void: _mine(Vector3(1.8, -0.2, -18.0), Vector3(6.5, 0.3, -21), true)
 func v_haus() -> void:
 	g.clock = Catalog.DAY * 0.2
 	var at := shore(0.5, 26.0)
@@ -235,14 +295,14 @@ func ship_at(stage: int) -> Thing:
 	if g.ship():
 		g.cl_gone(g.ship().id, false)
 	var s := g.ship_spot(shore(0.9, 2.0))
-	clear(s.pos, 9.0)
+	clear(s.pos, 14.0)
 	g._spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": stage, "have": {}, "aboard": [], "helm": 0}, 1)
 	return g.ship()
 
 func _stage(n: int) -> void:
 	g.clock = Catalog.DAY * 0.2
 	var s := ship_at(n)
-	free_cam(s.to_global(Vector3(11, 5.0, -9)), s.to_global(Vector3(0, 3.5, 0)))
+	free_cam(s.to_global(Vector3(20, 9.0, -17)), s.to_global(Vector3(0, 6, 0)))
 func v_schiff0() -> void: _stage(0)
 func v_schiff2() -> void: _stage(2)
 func v_schiff4() -> void: _stage(4)
@@ -260,10 +320,12 @@ func _sea(time: float, m: float, at_helm := true) -> Thing:
 	s.position.y = Catalog.SHIP_Y
 	s.net_pos = s.position
 	own_cam()
-	g._board(1)
-	if not at_helm:
-		g.srv_helm(false)
-		p.deck = Vector3(0.4, 1.94, 1.8)
+	g._board(1, g.big)
+	if at_helm:
+		p.deck = ShipDeck.HELM
+		g.srv_helm(true)
+	else:
+		p.deck = Vector3(-1.5, ShipDeck.MAIN, 5.0)
 	p.sail = 0.8
 	p.way = 8.0
 	await frames(100)
@@ -286,33 +348,102 @@ func v_karte() -> void:
 	await _sea(0.2, 45.0)
 	for i in [2, 5, 7]:
 		g.isles[i].seen = true
+	g.base = g.camp
 	get_node("/root/Main").hud.map.visible = true
 
 func v_schiff_see() -> void:
 	var s: Thing = await _sea(0.3, 50.0)
-	free_cam(s.to_global(Vector3(9, 4.2, 11)), s.to_global(Vector3(0, 3.6, 0)))
+	free_cam(s.to_global(Vector3(17, 7, 19)), s.to_global(Vector3(0, 7.5, 0)))
 
-func v_schiff_nah() -> void:
-	var s := ship_at(5)
-	g.clock = Catalog.DAY * 0.25
-	free_cam(s.to_global(Vector3(6.5, 3.4, 5.5)), s.to_global(Vector3(0, 2.0, 0.5)))
+## Auf See, von einem Punkt im Schiff zu einem anderen
+func _deck(from: Vector3, to: Vector3, time := 0.25) -> Thing:
+	var s: Thing = await _sea(time, 50.0, false)
+	free_cam(s.to_global(from), s.to_global(to))
+	return s
 
-func v_schiff_deck() -> void:
-	var s := ship_at(5)
-	g.clock = Catalog.DAY * 0.25
-	free_cam(s.to_global(Vector3(0.2, 4.5, -3.6)), s.to_global(Vector3(0, 3.0, 2.0)))
-
-func v_schiff_segel() -> void:
-	var s := ship_at(5)
-	g.clock = Catalog.DAY * 0.25
-	free_cam(s.to_global(Vector3(3.5, 5.0, 6.5)), s.to_global(Vector3(0, 6.5, 0)))
+func v_schiff_nah() -> void: await _deck(Vector3(14, 7, 12), Vector3(0, 4.5, 0))
+func v_schiff_heck() -> void: await _deck(Vector3(5, 7.5, -17), Vector3(0, 5.8, -8))
+func v_schiff_seite() -> void: await _deck(Vector3(6.5, 7.0, -9.5), Vector3(2.5, 6.2, -9.0))
+func v_schiff_deck() -> void: await _deck(Vector3(0.5, 8.2, -7.0), Vector3(0, 4.6, 3.0))
+func v_schiff_luke() -> void: await _deck(Vector3(1.4, 6.2, 6.2), Vector3(0, 4.0, 1.5))
+func v_schiff_tuer() -> void: await _deck(Vector3(1.3, 6.0, 0.4), Vector3(0, 5.0, -4.5))
+func v_schiff_koje() -> void: await _deck(Vector3(0.1, 5.8, -4.6), Vector3(0, 5.5, -9.0))
+func v_schiff_koje2() -> void: await _deck(Vector3(0.9, 6.0, -8.9), Vector3(-0.6, 5.3, -5.0))
+func v_schiff_unten() -> void: await _deck(Vector3(1.2, 3.2, -3.2), Vector3(-0.3, 2.4, 5.0))
+func v_schiff_unten2() -> void: await _deck(Vector3(-1.4, 3.2, 6.4), Vector3(0.3, 2.4, -2.0))
+func _armed() -> void:
+	var d: Dictionary = g.big.data.duplicate(true)
+	d["guns"] = {2: 0.0, 5: 0.0, 1: 0.0}
+	g._set_data(g.big.id, d)
+func v_kanone() -> void:
+	await _deck(Vector3(-0.9, 3.15, 1.7), Vector3(1.75, 2.1, -1.0))
+	_armed()
+func v_kanone2() -> void:
+	await _deck(Vector3(-1.3, 3.25, 3.0), Vector3(3.0, 2.2, 0.2))
+	_armed()
+func v_kanone_ecke() -> void:
+	await _deck(Vector3(0.9, 3.0, -1.4), Vector3(-0.1, 2.1, -3.4))
+	_armed()
+func v_luke_a() -> void:
+	await _deck(Vector3(8, 3.6, 6.5), Vector3(3, 2.6, 5.8))
+	_armed()
+func v_luke_b() -> void:
+	await _deck(Vector3(7, 3.4, 2.3), Vector3(3, 2.6, 0.5))
+	_armed()
+func v_feind() -> void:
+	var s: Thing = await _sea(0.3, 230.0, false)
+	_armed()
+	g.battle.calm = 1e9
+	var r := g.battle.attack(s)
+	r.net_pos = s.to_global(Vector3(42, 0, 6)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
+	r.net_yaw = s.rotation.y + 0.1
+	r.wait = 99.0
+	free_cam(s.to_global(Vector3(-9, 11, -14)), s.to_global(Vector3(22, 3.5, 5)))
+	await frames(60)
+	for i in [0, 2, 4]:
+		g.battle._fire(s, i, 0.0, 0.05)
+	g.battle._fire(r, 1, 0.0, 0.05)
+	RenderingServer.render_loop_enabled = true
+	await frames(5)
+	RenderingServer.render_loop_enabled = false
+func v_leck() -> void:
+	var s: Thing = await _deck(Vector3(-1.2, 3.2, 1.2), Vector3(2.4, 2.0, -1.2))
+	_armed()
+	var d: Dictionary = s.data.duplicate(true)
+	d.leaks = [Vector3(2.72, 2.05, -0.9), Vector3(2.72, 2.05, 1.7)]
+	d.water = 0.22
+	g._set_data(s.id, d)
+	RenderingServer.render_loop_enabled = true
+	await frames(30)
+func v_kiste() -> void:
+	var s: Thing = await _deck(Vector3(0.9, 3.0, -1.4), Vector3(-0.1, 2.1, -3.4))
+	_armed()
+	give({"fish_cooked": 6, "powder": 12, "ball": 9, "flint": 5, "stone": 30, "rope": 8})
+	own_cam()
+	g._leave_ship(1)
+	g._board(1, s)
+	p.deck = ShipDeck.STORE + Vector3(0, 0, 1.0)
+	await frames(30)
+	g.battle.srv_store("in", 2)
+	p._use_deck()
+func v_kanone_aussen() -> void:
+	await _deck(Vector3(8.5, 4.2, 9.5), Vector3(3, 2.6, 2.4))
+	_armed()
+func v_schiff_bug() -> void: await _deck(Vector3(-0.6, 7.0, 5.6), Vector3(1.5, 5.0, 8.4))
+func v_schiff_segel() -> void: await _deck(Vector3(6, 14, 7), Vector3(0, 12.0, -1))
+func v_ausguck() -> void:
+	var s: Thing = await _sea(0.25, 50.0, false)
+	p.deck = ShipDeck.NEST
+	p.position = s.to_global(p.deck)
+	p.pitch = -0.12
+	await frames(200)
 
 ## Eine unbewohnte Insel vom Schiff aus und am Strand
 func _abroad(n: int) -> void:
 	g.clock = Catalog.DAY * 0.25
 	var t := g.isles[n]
 	var s := ship_at(5)
-	s.position = t.coast_at(0.8, 14.0)
+	s.position = t.coast_at(0.8, 22.0)
 	s.position.y = Catalog.SHIP_Y
 	s.net_pos = s.position
 	s.rotation.y = PI / 2 - 0.8 + PI
@@ -555,3 +686,119 @@ func v_seicht() -> void:   # im flachen Wasser stehen und nach Fischen schauen
 	var out := Vector2(f.position.x, f.position.z)
 	var d := out.normalized() * (out.length() - 4.0)
 	stand(g.terrain.at(d.x, d.y), f.position)
+
+func _foes() -> int:
+	for n in ["Die Rumpiraten", "Schwarze Möwen"]:
+		g._found(n)
+	return 2
+
+func v_buendnis() -> void:
+	own_cam()
+	_foes()
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	get_node("/root/Main").hud.show_crews(true)
+
+func v_karte_fremd() -> void:
+	own_cam()
+	var c := _foes()
+	var ship_at := g.ship_spot(shore(0.0, 0.0))
+	if g.ship() == null:
+		g._spawn("ship", ship_at.pos, ship_at.yaw, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, 1)
+	for nr in [1, 4, 7, 12, g.crews[c].isle]:
+		g.isles[nr].seen = true
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	get_node("/root/Main").hud.map.visible = true
+
+func v_fremdes_haus() -> void:
+	own_cam()
+	var at := shore(0.5, 26.0)
+	stone_house(at)
+	for t in g.things.values():
+		if t.def.kind == "build":
+			t.crew = 2
+	_foes()
+	give({"pick": 1})
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_doorway")[0].position
+	g._spawn("h_floor", o + Vector3(0, -0.1, 1.5), 0.0, 0, 1.0, null, 1)
+	stand(o + Vector3(0.3, 0.1, 2.4), o + Vector3(0, 1.3, 0))
+
+## Neue Tiere am Strand, bei Tag
+func v_tiere() -> void:
+	g.clock = Catalog.DAY * 0.25
+	var at := shore(0.5, 9.0)
+	clear(at, 8.0)
+	put_away(at)
+	var side := Vector3(at.z, 0, -at.x).normalized()
+	for e in [["crocodile", 0.0], ["snake", 3.0], ["crab", -2.4]]:
+		var q: Vector3 = g.terrain.at(at.x + side.x * e[1], at.z + side.z * e[1])
+		var c: Crab = g._make_crab(9000 + int(e[1] * 10), q) if e[0] == "crab" else g._make_beast(9000 + int(e[1] * 10), e[0], q)
+		c.rotation.y = 0.0
+		c.wait = 99.0
+	free_cam(at + Vector3(1.8, 1.7, 4.4), at + Vector3(0, 0.3, 0))
+	await frames(20)
+
+## Krokodil am Ufer: mit offenem Maul und beim Zubeißen
+func v_krokodil() -> void:
+	g.clock = Catalog.DAY * 0.25
+	var at := shore(0.5, 5.0)
+	clear(at, 8.0)
+	put_away(at)
+	var c := g._make_beast(9100, "crocodile", at)
+	c.rotation.y = 0.0
+	c.wait = 99.0
+	await frames(30)
+	free_cam(at + Vector3(2.2, 1.3, 3.6), at + Vector3(0, 0.35, 0.3))
+
+func v_krokodil_hand() -> void:
+	g.clock = Catalog.DAY * 0.25
+	own_cam()
+	hold("spear")
+	var at := shore(0.5, 7.0)
+	clear(at, 8.0)
+	stand(at, at + Vector3(0, 0.4, 4.0))
+	g.stats[1].hp = 100.0
+	var c := g._make_beast(9100, "crocodile", g.terrain.at(at.x, at.z + 4.2))
+	c.rotation.y = PI
+	await frames(30)
+
+func v_schlange() -> void:
+	await v_tiere()
+	var b: Crab = g.crabs[9030]
+	free_cam(b.position + Vector3(0.9, 1.1, 1.4), b.position + Vector3(0, 0.1, 0.2))
+
+func put_away(at: Vector3) -> void:
+	p.position = at + Vector3(0, 0.5, 18)
+	p.net_pos = p.position
+
+func v_sand() -> void:
+	g.clock = Catalog.DAY * 0.22
+	var at := shore(0.7, 5.0)
+	free_cam(at + Vector3.UP * 1.7, shore(1.05, 3.0) + Vector3.UP * 0.6)
+
+func v_sand_nah() -> void:
+	g.clock = Catalog.DAY * 0.22
+	var at := shore(0.7, 6.0)
+	free_cam(at + Vector3.UP * 0.9, shore(0.76, 5.0))
+
+## Aras: einer in der Krone, einer im Flug
+func v_ara() -> void:
+	await frames(20)
+	var b: Parrots.Bird = g.parrots.birds[0]
+	b.wait = 99.0
+	b.node.rotation.y = 0.6
+	free_cam(b.node.position + Vector3(4.2, 1.8, 4.6), b.node.position)   # näher dran flöge er weg
+	cam.fov = 28
+
+func v_araflug() -> void:
+	var b: Parrots.Bird = g.parrots.birds[1]
+	g.parrots.fly(b)
+	await frames(70)
+	var to := b.way.sample_baked(b.gone + Parrots.SPEED * 0.75)
+	free_cam(to + Vector3(1.6, -1.6, 2.4), to)
+
+func v_araweit() -> void:
+	for i in 3:
+		g.parrots.fly(g.parrots.birds[i])
+	await frames(60)
+	var c: Vector3 = g.parrots.birds[0].node.position
+	free_cam(Vector3(c.x * 1.2, 0, c.z * 1.2) + Vector3.UP * (c.y - 3.0) + Vector3(5, 0, 5), c)

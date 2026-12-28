@@ -3,10 +3,14 @@ class_name Isles
 ## Alles folgt aus einer Zahl, die im Spielstand steht. So kennt jeder Rechner dieselbe Karte.
 
 const COUNT := 30
-const GAP := 270.0      # Abstand der Mittelpunkte, mindestens
-const EDGE := 1500.0    # weiter hinaus fährt kein Schiff
+const WIDE := 2.0       # so viel weiter als bis 0.3.1 liegt alles auseinander, siehe Game._widen
+const GAP := 270.0 * WIDE     # Abstand der Mittelpunkte, mindestens
+const EDGE := 1500.0 * WIDE   # weiter hinaus fährt kein Schiff
 const WAKE := 200.0     # so nah an der Mitte erwacht eine Insel
 const DOZE := 260.0     # und so weit weg schläft sie wieder ein
+
+const HOMES := 7        # weitere Heimatinseln für Bündnisse, neben der Insel in der Mitte
+const HOME_NAMES := ["Strandgut", "Treibholz", "Nordstern", "Kompassrose", "Salzkrone", "Laternenfels", "Südwind"]
 
 const NAMES := ["Möweninsel", "Schädelbucht", "Rumfass", "Krabbennest", "Einaugeninsel", "Papageienfels", "Galgenhügel", "Perlenriff", "Alte Kanone",
 	"Haifischzahn", "Bambuswald", "Kokosgrund", "Goldsand", "Sturmkap", "Nebelinsel", "Schildkrötenrücken", "Teufelsdaumen", "Meuterers Rast",
@@ -28,18 +32,37 @@ static func plan(world: int) -> Array:
 	var out := []
 	var names := NAMES.duplicate()
 	var spots: Array[Vector2] = [Vector2.ZERO]
-	var reach := GAP + 20.0
+	# Gerechnet wird mit den alten Maßen, damit jede Welt ihre Anordnung behält
+	var gap := GAP / WIDE
+	var edge := EDGE / WIDE
+	var reach := gap + 20.0
 	while out.size() < COUNT:
-		reach = minf(reach + 1.2, EDGE - 160.0)   # erst die Nachbarn, dann immer weiter draussen
+		reach = minf(reach + 1.2, edge - 160.0)   # erst die Nachbarn, dann immer weiter draussen
 		var p := Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach))
-		if p.length() > reach or spots.any(func(q): return q.distance_to(p) < GAP):
+		if p.length() > reach or spots.any(func(q): return q.distance_to(p) < gap):
 			continue
 		spots.append(p)
 		var nr := out.size()
 		var k: Dictionary = KINDS[(nr + int(rng.randi() % 2)) % KINDS.size()]
-		out.append({"nr": nr + 1, "mid": p.round(), "seed": int(rng.randi() % 1000000), "name": names.pop_at(rng.randi() % names.size()),
+		out.append({"nr": nr + 1, "mid": p.round() * WIDE, "seed": int(rng.randi() % 1000000), "name": names.pop_at(rng.randi() % names.size()),
 			"radius": rng.randf_range(k.r[0], k.r[1]), "tall": k.tall, "look": k.look, "kind": KINDS.find(k)})
+	# Die Heimatinseln kommen zuletzt, damit in älteren Spielständen alle anderen an ihrem Platz bleiben
+	var homes: Array[Vector2] = [Vector2.ZERO]
+	var apart := 640.0
+	while homes.size() <= HOMES:
+		apart = maxf(apart - 0.1, gap)
+		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * (edge - 160.0)
+		if spots.any(func(q): return q.distance_to(p) < gap) or homes.any(func(q): return q.distance_to(p) < apart):
+			continue
+		spots.append(p)
+		homes.append(p)
+		out.append({"nr": out.size() + 1, "mid": p.round() * WIDE, "seed": int(rng.randi() % 1000000), "name": HOME_NAMES[homes.size() - 2],
+			"radius": rng.randf_range(58.0, 63.0), "tall": rng.randf_range(9.0, 13.0), "look": int(rng.randi() % 2), "kind": -1})
 	return out
+
+## Strand, an dem ein Bündnis aufwacht
+static func beach(t: Terrain) -> Vector3:
+	return t.coast_at(float(t.form.seed % 628) / 100.0, -7.0)
 
 ## Freie Plätze auf einer Insel, in Weltkoordinaten: [Art, Ort, Drehung]
 static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: String, count: int, lo: float, hi: float, gap: float, reach := 74.0) -> Array:
@@ -49,8 +72,10 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		tries += 1
 		var p := t.mid + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * reach
 		var at := t.at(p.x, p.y)
-		if at.y < lo or at.y > hi or absf(t.height(p.x + 1, p.y) - at.y) > 0.75 or absf(t.height(p.x, p.y + 1) - at.y) > 0.75:
+		if at.y < lo or at.y > hi or absf(t.height(p.x + 1, p.y) - at.y) > 0.75 or absf(t.height(p.x, p.y + 1) - at.y) > 0.75 or t.at_mouth(p.x, p.y):
 			continue
+		if type == "spring" and tries < 4000 and t.slope(p.x, p.y, 2.6) > 0.3:
+			continue   # das Becken braucht ebenen Boden
 		var free := true
 		for q in taken:
 			if Vector2(q.x - at.x, q.z - at.z).length_squared() < gap * gap:
@@ -63,14 +88,25 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		count -= 1
 	return out
 
+## Der Stollen und das Schwarzpulver darin
+static func mine(t: Terrain) -> Array:
+	if t.mine.is_empty():
+		return []
+	var out := [["mine", t.mine_spot(Vector3.ZERO), t.mine.yaw]]
+	for o in Mine.ORE:
+		out.append(["powder", t.mine_spot(o[0]), o[1]])
+	return out
+
 ## Was auf einer unbewohnten Insel steht und liegt, wenn zum ersten Mal jemand kommt
 static func stock(t: Terrain) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = t.form.seed + 7
+	if t.form.kind < 0:
+		return _home(t, rng)
 	var k: Dictionary = KINDS[t.form.kind]
 	var size: float = pow(t.form.radius / 60.0, 2.0)
 	var taken := []
-	var out := []
+	var out := mine(t)
 	var put := func(type: String, count: float, lo: float, hi: float, gap: float) -> void:
 		out.append_array(spread(t, rng, taken, type, roundi(count), lo, hi, gap, t.form.radius + 14.0))
 	if t.form.radius > 40.0:
@@ -85,4 +121,19 @@ static func stock(t: Terrain) -> Array:
 	put.call("p_wood", 14 * size, 0.3, 1.2, 2.6)
 	put.call("p_coconut", 12 * size * k.palm, 0.5, 5.0, 2.4)
 	put.call(["barrel", "crate", "anchor"][rng.randi() % 3], rng.randi_range(1, 3), 0.4, 1.4, 3.0)
+	return out
+
+## Heimatinsel: Angeschwemmtes am Strand und so viel von allem wie auf der Insel in der Mitte
+static func _home(t: Terrain, rng: RandomNumberGenerator) -> Array:
+	var camp := beach(t)
+	var a := t.angle_of(camp)
+	var taken := [camp]
+	var out := mine(t)
+	for e in [["barrel", -0.09, 4.0], ["barrel", -0.13, 6.5], ["crate", 0.08, 5.0], ["crate", 0.11, 7.5], ["anchor", 0.16, 2.5], ["p_wood", 0.05, 9.0], ["p_wood", -0.05, 9.5], ["p_pitcher", 0.03, 5.0]]:
+		var p := t.coast_at(a + e[1], -e[2])
+		taken.append(p)
+		out.append([e[0], p, rng.randf() * TAU])
+	for e in [["spring", 1, 2.4, 6.0, 6.0], ["chest", Catalog.CHESTS, 1.4, 30.0, 14.0], ["palm", 34, 0.9, 1.7, 4.5], ["palm", 46, 1.7, 30.0, 4.5], ["bamboo", 26, 1.5, 30.0, 4.0], ["pile", 14, 1.0, 30.0, 6.0],
+			["tuft", 80, 1.7, 30.0, 2.4], ["p_stone", 40, 0.5, 30.0, 2.4], ["p_wood", 22, 0.3, 1.2, 2.6], ["p_coconut", 16, 0.5, 5.0, 2.4]]:
+		out.append_array(spread(t, rng, taken, e[0], e[1], e[2], e[3], e[4]))
 	return out

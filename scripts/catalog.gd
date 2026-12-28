@@ -22,7 +22,7 @@ const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat"
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
 const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
-	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "blueprint", "hold": [Vector3(0.42, 1.12, 0.5), Vector3(-14, -12, 0), 0.75]},
+	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
 	"grass": {"name": "Gras", "max": 64, "model": "grass", "zoom": 0.4},
@@ -32,12 +32,14 @@ const ITEMS := {
 	"flint": {"name": "Feuerstein", "max": 64, "model": "flint"},
 	"wood": {"name": "Holz", "max": 64, "model": "log", "hold": [Vector3(0.6, 1.0, 0.6), Vector3(15, 60, 0), 0.7]},
 	"leaf": {"name": "Palmblatt", "max": 64, "model": "leaf", "zoom": 0.7},
-	"crab_raw": {"name": "Rohe Krabbe", "max": 16, "model": "crab", "cooks": "crab_cooked"},
-	"crab_cooked": {"name": "Gebratene Krabbe", "max": 16, "model": "crab", "red": true, "food": [45.0, 30.0]},
+	"crab_raw": {"name": "Rohe Krabbe", "max": 16, "model": "crab", "zoom": 0.75, "cooks": "crab_cooked"},
+	"crab_cooked": {"name": "Gebratene Krabbe", "max": 16, "model": "crab", "zoom": 0.75, "red": true, "food": [45.0, 30.0]},
 	"fish_raw": {"name": "Roher Fisch", "max": 16, "model": "fish", "cooks": "fish_cooked"},
 	"fish_cooked": {"name": "Gebratener Fisch", "max": 16, "model": "fish", "tint": Color(0.75, 0.5, 0.3), "food": [40.0, 20.0]},
 	"tuna_raw": {"name": "Roher Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "cooks": "tuna_cooked"},
 	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
+	"mussel_raw": {"name": "Rohe Muscheln", "max": 32, "model": "mussel", "cooks": "mussel_cooked"},
+	"mussel_cooked": {"name": "Gebratene Muscheln", "max": 32, "model": "mussel_open", "food": [18.0, 12.0]},
 	"coconut": {"name": "Kokosnuss", "max": 16, "model": "coconut", "food": [8.0, 30.0]},
 	"campfire": {"name": "Lagerfeuer", "max": 8, "model": "campfire", "zoom": 0.4},
 	"desk": {"name": "Tisch", "max": 4, "model": "desk", "zoom": 0.35},
@@ -46,6 +48,8 @@ const ITEMS := {
 	"spyglass": {"name": "Fernglas", "max": 1, "model": "spyglass", "hold": [Vector3(0.5, 1.0, 0.45), Vector3(12, 14, 0), 0.9]},
 	"pitcher": {"name": "Krug (leer)", "max": 1, "model": "pitcher"},
 	"pitcher_full": {"name": "Krug mit Wasser", "max": 1, "model": "pitcher", "food": [0.0, 60.0], "leaves": "pitcher"},
+	"powder": {"name": "Schwarzpulver", "max": 64, "model": "powder"},
+	"ball": {"name": "Kanonenkugel", "max": 32, "model": "ball"},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
 }
 
@@ -77,8 +81,10 @@ const THINGS := {
 	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
 	"tuft": {"kind": "node", "name": "Hohes Gras", "model": "grass", "hp": 1, "regrow": 150.0, "soft": true, "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.6)]]},
 	"pile": {"kind": "node", "name": "Steinhaufen", "model": "stone_pile", "hp": 9, "regrow": 300.0, "col": [[Vector3(0, 0.22, 0), Vector3(1.6, 0.44, 2.0)], [Vector3(0, 0.42, 0), Vector3(0.8, 0.3, 0.9)]]},
+	"powder": {"kind": "node", "name": "Schwarzpulver", "model": "ore", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 0.3, 0), Vector3(0.75, 0.6, 0.65)]]},
 	# Feste Dinge
-	"spring": {"kind": "spring", "name": "Quelle", "model": "spring", "col": [[Vector3(0, 0.1, 0), Vector3(2.7, 0.3, 2.7)]]},
+	"mine": {"kind": "mine", "name": "Stollen", "col": []},
+	"spring": {"kind": "spring", "name": "Quelle", "col": [[Vector3(0, 0.05, 0.1), Vector3(2.7, 0.3, 2.6)], [Vector3(0, 0.55, -1.35), Vector3(1.9, 1.1, 0.7)]]},
 	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
 	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
@@ -87,7 +93,7 @@ const THINGS := {
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
 	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
 	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
-	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 1.5, 0), Vector3(2.6, 3.0, 9.6)]]},
+	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 2.4, 0.4), Vector3(5.4, 4.4, 16.0)], [Vector3(0, 5.4, -7.2), Vector3(5.4, 3.4, 6.0)]]},
 	# Hausbau. "slot": was sich einen Platz teilt, "mid": Höhe der Mitte zum Anvisieren
 	"h_floor": {"kind": "build", "slot": "floor", "name": "Boden", "model": "house#h_floor", "mid": 0.0, "cost": {"wood": 4}, "col": [[Vector3(0, 0, 0), Vector3(3, 0.2, 3)]]},
 	"h_wall": {"kind": "build", "slot": "wall", "name": "Wand", "model": "house#h_wall", "mid": 1.3, "cost": {"wood": 4}, "col": [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.2)]]},
@@ -99,18 +105,25 @@ const THINGS := {
 	"h_stone": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Steinwand", "hole": Rect2(), "mid": 1.3, "cost": {"stone": 8}, "col": [[Vector3(0, 1.35, 0.2), Vector3(3.1, 2.7, 0.22)]]},
 	"h_stone_door": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 2.16), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF},
 	"h_stone_window": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Steinwand mit Fenster", "hole": Rect2(-0.72, 0.92, 1.44, 1.24), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF + [[Vector3(0, 0.46, 0.2), Vector3(1.44, 0.92, 0.22)]]},
+	"h_stone_low": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Halbhohe Steinwand", "hole": Rect2(), "top": 1.35, "mid": 1.3, "cost": {"stone": 4}, "col": [[Vector3(0, 0.67, 0.2), Vector3(3.1, 1.35, 0.22)]]},
+	"h_stone_door_low": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Halbhohe Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 1.35), "top": 1.35, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(-1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)], [Vector3(1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)]]},
+	"h_stone_window_low": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Halbhohe Steinwand unter dem Fenster", "hole": Rect2(), "top": 0.92, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(0, 0.46, 0.2), Vector3(3.1, 0.92, 0.22)]]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
 const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone"]
-const STONES := ["h_stone", "h_stone_door", "h_stone_window"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
+const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
 
 ## Inhalt der Schatztruhen: Gold, Holz und Seile sind immer dabei, manchmal noch anderes Baumaterial.
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
 const LOOT := [["gold", 8, 25], ["wood", 8, 16], ["rope", 3, 6]]
 const LOOT_EXTRA := [["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const POWDER := ["powder", 2, 5]   # liegt in jeder zweiten Truhe
+const POWDER_ORE := 2   # aus einem Brocken im Stollen
+const POWDER_CHANCE := 0.5
 const EXTRA_CHANCE := 0.4
 const SPYGLASS_CHANCE := 0.04
 const CHESTS := 3
+const MUSSELS := 16   # Büschel je Insel
 
 ## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen
 const HANG_MIN := 2.0
@@ -125,24 +138,13 @@ const BOAT_LIMIT := 90.0
 
 ## Einmaster: Bug bei +z, Orte im Schiff gemessen
 const SHIP_SPEED := 10.0
-const SHIP_Y := -1.25    # schwimmend, auf der Helling liegt er höher
-const HELM := Vector3(0, 2.94, -3.05)   # hinter dem Steuerrad
-## Höhe des Decks der Länge nach: [z, Höhe]
-const DECK := [[-4.4, 3.2], [-4.0, 3.18], [-3.0, 2.92], [-2.0, 2.72], [-1.2, 1.94], [2.6, 1.94], [3.2, 2.35], [4.4, 2.45]]
+const SHIP_Y := -ShipDeck.DRAUGHT
+const SHIP_LAND := -0.9     # auf der Helling am Strand
 
-static func deck(p: Vector3) -> Vector3:
-	var z := clampf(p.z, -4.0, 4.0)
-	var half := lerpf(1.1, 0.35, clampf((z - 2.0) / 2.0, 0.0, 1.0))
-	var x := clampf(p.x, -half, half)
-	var off := Vector2(x, z + 0.15)
-	if off.length() < 0.5:   # der Mast steht im Weg
-		off = (off if off.length() > 0.01 else Vector2.RIGHT).normalized() * 0.5
-		x = off.x
-		z = off.y - 0.15
-	for i in range(1, DECK.size()):
-		if z <= DECK[i][0]:
-			return Vector3(x, remap(z, DECK[i - 1][0], DECK[i][0], DECK[i - 1][1], DECK[i][1]), z)
-	return Vector3(x, 2.45, z)
+## Kanonen unter Deck: Baukosten, und was die Werkbank für einen Schwung Kugeln braucht
+const GUN_COST := {"powder": 4, "flint": 2, "stone": 10}
+const BALL_COST := {"powder": 1, "flint": 1, "stone": 2, "rope": 1}
+const BALLS := 3
 
 const CRAB_HP := 40.0
 
@@ -152,6 +154,12 @@ static func thing(type: String) -> Dictionary:
 		var item := type.substr(2)
 		return {"kind": "pickup", "item": item, "name": ITEMS[item].name, "model": ITEMS[item].model}
 	return THINGS[type]
+
+## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
+const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)]}
+
+static func has_model(model: String) -> bool:
+	return ResourceLoader.exists("res://models/%s.glb" % model.split("#")[0])
 
 static func scene(model: String) -> Node3D:
 	var parts := model.split("#")
@@ -165,6 +173,19 @@ static func scene(model: String) -> Node3D:
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
+	if FIT.has(model):
+		var turn := Node3D.new()
+		root.scale = Vector3.ONE * FIT[model][0]
+		root.rotation.y = FIT[model][1]
+		if FIT[model].size() > 2:
+			root.position = FIT[model][2]
+		turn.add_child(root)
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			var skin := mi.mesh.surface_get_material(0) as BaseMaterial3D
+			skin.metallic = 0.0
+			skin.roughness = maxf(skin.roughness, 0.7)
+			skin.roughness_texture = null
+		return turn
 	if parts.size() == 1:
 		return root
 	var part: Node3D = root.find_child(parts[1], true, false)
@@ -210,12 +231,11 @@ static func item_model(item: String) -> Node3D:
 	var m := scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
-			red_mat = StandardMaterial3D.new()
-			red_mat.vertex_color_use_as_albedo = true
-			red_mat.albedo_color = Color(2.6, 0.75, 0.4)
+			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()
+			red_mat.albedo_color = Color(1.9, 0.55, 0.3)
 			red_mat.roughness = 0.5
 			red_mat.emission_enabled = true
-			red_mat.emission = Color(0.35, 0.06, 0.01)
+			red_mat.emission = Color(0.16, 0.03, 0.0)
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
 			mi.material_override = red_mat
 	if d.has("tint"):

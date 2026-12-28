@@ -159,6 +159,13 @@ func _ready() -> void:
 	var floors := g.things.values().filter(func(o): return o.type == "h_floor")
 	check(floors.size() == 1 and g.bag.count("wood") == 36, "Klick setzt einen Boden für 4 Holz")
 	var spot_: Vector3 = floors[0].position if floors.size() == 1 else Vector3.ZERO
+	# Freie Sicht: Gras oder eine Krabbe davor finge sonst den Blick ab
+	for c_ in g.crabs.values():
+		c_.queue_free()
+	g.crabs.clear()
+	for t in g.things.values():
+		if t.def.kind in ["node", "pickup", "deco"] and t.position.distance_to(spot_) < 6.0:
+			g._all("cl_gone", [t.id, false])
 	await mouse(MOUSE_BUTTON_WHEEL_DOWN)
 	check(Catalog.BUILD_BAR[p.piece] == "h_wall", "Mausrad wechselt das Teil")
 	if floors.size() == 1:
@@ -175,6 +182,7 @@ func _ready() -> void:
 		print("        Füße ", snappedf(p.position.y - floors[0].position.y, 0.01), " über dem Boden, Höhe des Bodens über dem Sand ", snappedf(floors[0].position.y - g.terrain.height(floors[0].position.x - 1.6, floors[0].position.z), 0.01))
 		await go(floors[0].position, Vector3(0, 0, -3.0))
 		await aim(floors[0].position + Vector3(0, 0, -1.3))
+		print("        Im Blick: ", p.look.type if p.look is Thing else p.look, ", Boden ", snappedf(floors[0].position.y - p.position.y, 0.01), " über den Füßen, Abstand ", snappedf(p.position.distance_to(floors[0].position), 0.01))
 		await key(KEY_X)
 		check(not g.things.values().any(func(o): return o.def.kind == "build"), "X reißt ab, die Wand fällt mit")
 	# Steinwand und Abrisswerkzeug aus dem Baumenü
@@ -190,6 +198,11 @@ func _ready() -> void:
 		await go(o, Vector3(0, 0, 4.2))
 		await aim(o + Vector3(0, 1.4, 1.5))
 		await frames(4)
+		await key(KEY_R)
+		await frames(3)
+		check(p.ghost_type == "h_stone_low" and "4 Stein" in hud.build_info.text, "R macht die Steinwand halb hoch: %s" % hud.build_info.text.replace("\n", ", "))
+		await key(KEY_R)
+		await frames(3)
 		await mouse(MOUSE_BUTTON_LEFT)
 		check(g.bag.count("stone") == rocks - 8 and g.things.values().any(func(t): return t.type == "h_stone" and absf(t.rotation.y) < 0.1), "Steinwand steht auf der Seite, von der man schaut")
 		await key(KEY_9)

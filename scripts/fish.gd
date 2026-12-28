@@ -25,6 +25,8 @@ var prey := 0        # Hai: verfolgter Spieler
 var mats: Array = []
 var swim := 0.0
 var flash := 0.0
+var anim: AnimationPlayer      # Hai: bewegt sich mit Skelett, die kleinen Fische mit dem Shader
+var skin: BaseMaterial3D
 var shy := false      # Fisch: hält sich weiter draussen auf
 var _last := Vector3.ZERO
 
@@ -66,11 +68,13 @@ func _ready() -> void:
 	var m := Catalog.scene(kind)
 	m.position.y = -size.y / 2.0
 	add_child(m)
+	if kind == "shark":
+		return _rig(m)
 	if shader == null:
 		shader = Shader.new()
 		shader.code = SHADER
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = 40.0 if kind != "shark" else 120.0
+		mi.visibility_range_end = 40.0
 		for i in mi.mesh.get_surface_count():
 			var sm := ShaderMaterial.new()
 			sm.shader = shader
@@ -79,16 +83,37 @@ func _ready() -> void:
 			mi.set_surface_override_material(i, sm)
 			mats.append(sm)
 
+func _rig(m: Node3D) -> void:
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 120.0
+		skin = mi.mesh.surface_get_material(0).duplicate()
+		skin.roughness = 0.55
+		mi.material_override = skin
+	anim = m.find_child("AnimationPlayer", true, false)
+	anim.get_animation("swim").loop_mode = Animation.LOOP_LINEAR
+	anim.play("swim")
+	anim.seek(randf() * 2.0)
+
+## Maul auf, dann weiter schwimmen
+func bite() -> void:
+	if anim:
+		anim.play("bite", 0.15)
+		anim.queue("swim")
+
 func _process(dt: float) -> void:
 	if not game.is_server:
 		position = position.lerp(net_pos, minf(1, dt * 12))
 		rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 10))
-	if mats.is_empty():
+	if mats.is_empty() and anim == null:
 		return
 	var v := minf(position.distance_to(_last) / maxf(dt, 0.001), 6.0)
 	_last = position
-	swim += dt * (2.0 + v * (4.0 if kind != "shark" else 1.6))
+	swim += dt * (2.0 + v * 4.0)
 	flash = maxf(0.0, flash - dt * 4.0)
+	if anim:
+		anim.speed_scale = 1.4 if anim.current_animation == "bite" else 0.7 + v * 0.35
+		skin.albedo_color = Color(0.72 + flash * 0.28, 0.72 - flash * 0.4, 0.72 - flash * 0.4)
+		return
 	for m in mats:
 		m.set_shader_parameter("swim", swim)
 		m.set_shader_parameter("flash", flash)
@@ -198,7 +223,7 @@ func _hunt() -> void:
 	goal = p.net_pos
 	var flat := (p.net_pos - position) * Vector3(1, 0, 1)
 	if flat.length() < 2.3 and absf(p.net_pos.y + 0.8 - position.y) < 1.6:
-		game.hurt_player(prey, BITE, position, "wurde von einem Hai gefressen")
+		game.shark_bites(self, prey)
 		prey = 0
 		tired = 7.0
 		_away(p.net_pos, 18.0)

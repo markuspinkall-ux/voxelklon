@@ -14,24 +14,40 @@ var wait := 0.0
 var angry := 0.0
 var pinch := 0.0
 var flash := 0.0
-var walk := 0.0
+var anim: AnimationPlayer
+var pace := 0.0
 
 func _ready() -> void:
 	collision_layer = Catalog.L_CRAB
 	collision_mask = 0
 	var c := CollisionShape3D.new()
 	var b := BoxShape3D.new()
-	b.size = Vector3(0.75, 0.45, 0.65)
+	b.size = _shape()
 	c.shape = b
-	c.position.y = 0.22
+	c.position.y = b.size.y / 2.0
 	add_child(c)
 	net_pos = position
 	goal = position
-	if game.visual:
-		model = Catalog.scene("crab")
+	if game.visual and Catalog.has_model(_model()):
+		model = Catalog.scene(_model())
 		add_child(model)
+		anim = model.find_child("AnimationPlayer", true, false)
+		if anim:
+			for n in anim.get_animation_list():
+				anim.get_animation(n).loop_mode = Animation.LOOP_NONE if n in ["bite", "die"] else (Animation.LOOP_PINGPONG if n == "move" else Animation.LOOP_LINEAR)
+			anim.play(anim.get_animation_list()[0])
+			anim.seek(randf() * 2.0)
 		for mi in model.find_children("*", "GeometryInstance3D", true, false):
 			mi.visibility_range_end = 75.0
+
+func _shape() -> Vector3:
+	return Vector3(0.75, 0.45, 0.65)
+
+func _model() -> String:
+	return "crab"
+
+func _animate(moved: float, _dt: float) -> void:
+	anim.speed_scale = moved * 1.3
 
 func _process(dt: float) -> void:
 	if not game.is_server:
@@ -40,9 +56,8 @@ func _process(dt: float) -> void:
 	if model:
 		var moved := minf(position.distance_to(_last) / maxf(dt, 0.001), 4.0)
 		_last = position
-		walk += moved * dt * 14.0
-		model.position.y = absf(sin(walk)) * 0.025 * minf(moved, 1.5)
-		model.rotation.z = sin(walk) * 0.05 * minf(moved, 1.5)
+		pace = lerpf(pace, moved, minf(1.0, dt * 8.0))   # Meldungen kommen stoßweise
+		_animate(pace, dt)
 		flash = maxf(0.0, flash - dt * 4.0)
 		model.scale = Vector3.ONE * (1.0 + flash * 0.15)
 

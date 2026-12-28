@@ -1,8 +1,8 @@
 extends Node
-## Die meisten Klänge werden beim Start berechnet. Holz, Bambus, Gras, Feuer und Möwen kommen aus sounds/.
+## Die meisten Klänge werden beim Start berechnet. Aufnahmen von Tieren, Holz, Wetter und anderem kommen aus sounds/.
 
 const RATE := 22050
-const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "gull": 3}   # Aufnahmen je Klang
+const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "eat": 2, "drink": 2, "parrot": 4, "gull": 3, "cannon": 2, "hull": 2, "plunge": 1, "thunder": 2, "rumble": 2}   # Aufnahmen je Klang
 var streams := {}
 
 func _ready() -> void:
@@ -17,17 +17,17 @@ func _ready() -> void:
 	streams["crack"] = make(0.15, func(t): return noise() * exp(-fmod(t, 0.05) * 90) * exp(-t * 18) * 0.8)
 	streams["rustle"] = make(0.35, func(t): return noise() * sin(PI * t / 0.35) * (0.5 + 0.5 * sin(t * 90)) * 0.35)
 	streams["break"] = make(0.7, func(t): return noise() * exp(-t * 6) * (0.4 + 0.6 * float(int(t * 40) % 3 == 0)))
-	streams["pickup"] = make(0.16, func(t): return sin(t * TAU * (620.0 if t < 0.06 else 930.0)) * exp(-t * 14) * 0.3)
 	streams["craft"] = make(0.4, func(t): return (noise() * 0.5 + sin(t * 1100)) * exp(-fmod(t, 0.13) * 50) * 0.45)
 	streams["build"] = make(0.25, func(t): return (noise() * 0.6 + sin(t * 700)) * exp(-fmod(t, 0.12) * 45) * 0.6)
 	streams["deny"] = make(0.18, func(t): return signf(sin(t * TAU * 130)) * exp(-t * 12) * 0.2)
 	streams["empty"] = make(0.05, func(t): return noise() * exp(-t * 120) * 0.4)
 	streams["hurt"] = make(0.3, func(t): return sin(t * 700 * exp(-t * 4)) * exp(-t * 11) * 0.7 + noise() * exp(-t * 30) * 0.4)
-	streams["eat"] = make(0.8, func(t): return noise() * exp(-fmod(t, 0.2) * 32) * 0.4)
-	streams["drink"] = make(0.8, func(t): return sin(t * TAU * (260.0 + 160.0 * fmod(t, 0.2) * 5.0)) * exp(-fmod(t, 0.2) * 16) * 0.4)
 	streams["sizzle"] = make(1.6, func(t): return noise() * (0.6 + 0.4 * sin(t * 71)) * minf(1.0, (1.6 - t) * 1.5) * 0.22)
 	streams["done"] = make(0.5, func(t): return sin(t * TAU * (780.0 if t < 0.14 else 1040.0)) * exp(-fmod(t, 0.14 if t < 0.14 else 2.0) * 9) * 0.35)
 	streams["splash"] = make(0.6, func(t): return noise() * exp(-t * 7) * minf(1.0, t * 30) * 0.35)
+	streams["hiss"] = make(0.7, func(t): return noise() * minf(1.0, t * 14) * exp(-t * 3.2) * (0.7 + 0.3 * sin(t * 260)) * 0.3)
+	streams["growl"] = make(1.5, func(t): return (signf(sin(t * TAU * (46.0 + 6.0 * sin(t * 5)))) * 0.35 + sin(t * TAU * 70.0) * 0.4 + noise() * 0.2) * (0.6 + 0.4 * sin(t * TAU * 19)) * sin(PI * t / 1.5) * 0.7)
+	streams["snap"] = make(0.35, func(t): return noise() * exp(-t * 45) + sin(t * TAU * 95) * exp(-t * 16) * 0.8)
 	streams["shark"] = make(1.4, func(t): return sin(t * TAU * (82.0 if fmod(t, 0.7) < 0.35 else 87.0)) * exp(-fmod(t, 0.35) * 5) * 0.7)
 	streams["step"] = make(0.09, func(t): return noise() * sin(PI * t / 0.09) * 0.07)
 	streams["stage"] = make(1.0, func(t): return sin(t * TAU * [392.0, 523.0, 659.0][mini(int(t * 6), 2)]) * exp(-fmod(t, 0.166 if t < 0.33 else 2.0) * 4) * 0.4)
@@ -119,17 +119,46 @@ func play(n: String, pitch := 0.0) -> void:
 	add_child(p)
 	p.play()
 
+var last_effort := -1
+var effort_at := 0
+
+## Leises Ächzen, wenn man etwas geerntet oder aufgehoben hat. Nie zweimal dieselbe Aufnahme und nicht pausenlos
+func effort() -> void:
+	if Time.get_ticks_msec() - effort_at < 1200:
+		return
+	effort_at = Time.get_ticks_msec()
+	last_effort = (last_effort + randi_range(1, FILES.effort - 1)) % int(FILES.effort)
+	var p := AudioStreamPlayer.new()
+	p.bus = "Ton"
+	p.stream = streams.effort[last_effort]
+	p.volume_db = -11.0
+	p.pitch_scale = randf_range(0.93, 1.02)
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.play()
+
 func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
 	p.bus = "Ton"
 	p.stream = _one_of(n)
-	p.unit_size = 14.0
-	p.max_distance = 130.0
+	p.unit_size = 45.0 if n == "cannon" else 14.0
+	p.max_distance = 700.0 if n == "cannon" else (220.0 if n in ["hull", "plunge"] else 130.0)
 	p.volume_db = db
 	p.pitch_scale = randf_range(0.92, 1.08)
 	p.finished.connect(p.queue_free)
 	parent.add_child(p)
 	p.global_position = pos
+	p.play()
+
+## Donner kommt von überall. Leiser, je weiter der Blitz weg war
+func thunder(n: String, db: float) -> void:
+	var p := AudioStreamPlayer.new()
+	p.bus = "Ton"
+	p.stream = _one_of(n)
+	p.volume_db = db
+	p.pitch_scale = randf_range(0.88, 1.04)
+	p.finished.connect(p.queue_free)
+	add_child(p)
 	p.play()
 
 ## Unter Wasser klingt alles dumpf

@@ -11,6 +11,7 @@ class Builder:
 	var st := {}
 	var tool: SceneTree
 	var node := Node3D.new()
+	var smooth := -1   # Glättungsgruppe, -1: kantig
 
 	func _init(t: SceneTree) -> void:
 		tool = t
@@ -29,6 +30,7 @@ class Builder:
 			s.set_smooth_group(-1)
 			s.set_material(tool.material(mat))
 			st[mat] = s
+		st[mat].set_smooth_group(smooth)
 		for p in [a, b, c]:
 			st[mat].set_color(col.srgb_to_linear())
 			st[mat].add_vertex(p)
@@ -143,7 +145,7 @@ func vary(c: Color, a := 0.08) -> Color:
 
 func _init() -> void:
 	var only := OS.get_cmdline_user_args()
-	for f in ["log", "spear", "stone", "flint", "leaf", "blueprint", "bamboo_pole", "spring"]:
+	for f in ["log", "spear", "stone", "flint", "leaf", "bamboo_pole", "powder", "ball", "mussel", "mussel_open"]:
 		if not only.is_empty() and not f in only:
 			continue
 		rng.seed = hash(f)
@@ -196,6 +198,17 @@ func m_flint(b: Builder) -> void:
 	b.ball(Vector3(0, 0.05, 0), Vector3(0.11, 0.045, 0.06), Color(0.17, 0.17, 0.2), "metal", 0.25, 7, 4)
 	b.ball(Vector3(0.05, 0.05, 0.01), Vector3(0.05, 0.035, 0.05), Color(0.62, 0.58, 0.5), "matt", 0.2, 6, 3)
 
+func m_powder(b: Builder) -> void:   # Beutel aus Leinen, oben zugebunden, etwas Pulver davor
+	var bag := Color(0.42, 0.31, 0.18)
+	b.ball(Vector3(0, 0.12, 0), Vector3(0.15, 0.125, 0.14), bag, "matt", 0.02, 12, 8)
+	b.cyl(Vector3(0, 0.25, 0), 0.055, 0.045, 0.05, bag, "matt", Vector3.ZERO, 10)
+	b.cyl(Vector3(0, 0.3, 0), 0.05, 0.09, 0.06, bag * 1.15, "matt", Vector3.ZERO, 10, 0.012)
+	b.cyl(Vector3(0, 0.26, 0), 0.062, 0.062, 0.025, Color(0.62, 0.5, 0.3), "matt", Vector3.ZERO, 10)
+	b.ball(Vector3(0.12, 0.012, 0.13), Vector3(0.09, 0.03, 0.07), Color(0.05, 0.05, 0.055), "matt", 0.008, 10, 5)
+
+func m_ball(b: Builder) -> void:
+	b.ball(Vector3(0, 0.11, 0), Vector3(0.11, 0.11, 0.11), Color(0.1, 0.1, 0.11), "matt", 0.0, 18, 12)
+
 func m_leaf(b: Builder) -> void:
 	var g := Color(0.3, 0.5, 0.16)
 	b.cyl(Vector3(0, 0.03, 0.28), 0.014, 0.01, 0.4, Color(0.55, 0.5, 0.22), "matt", Vector3(90, 0, 0), 6)
@@ -204,27 +217,46 @@ func m_leaf(b: Builder) -> void:
 		var d := Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(a))
 		b.box(Vector3(0, 0.03, 0.08) + d * 0.22 + Vector3.UP * (0.04 - absf(a) * 0.0005), Vector3(0.035, 0.006, 0.44), vary(g, 0.2), "matt", Vector3(6, a, 0))
 
-func m_blueprint(b: Builder) -> void:   # Pergament im Hochformat, Blick auf +Z
-	var paper := Color(0.86, 0.76, 0.55)
-	for i in 6:
-		b.box(Vector3(0, 0.035 + i * 0.07, -absf(i - 2.5) * 0.004), Vector3(0.52, 0.074, 0.004), vary(paper, 0.03), "matt", Vector3((i - 2.5) * 2.2, 0, 0))
-	for s in [0.0, 0.42]:
-		b.cyl(Vector3(0, s, -0.005), 0.017, 0.017, 0.56, paper.darkened(0.12), "matt", Vector3(0, 0, 90), 10)
-	var ink := Color(0.16, 0.2, 0.36)
-	var line := func(x0: float, y0: float, x1: float, y1: float) -> void:
-		var d := Vector2(x1 - x0, y1 - y0)
-		b.box(Vector3((x0 + x1) / 2, (y0 + y1) / 2, 0.006), Vector3(d.length(), 0.005, 0.004), ink, "matt", Vector3(0, 0, rad_to_deg(d.angle())))
-	for l in [[-0.17, 0.13, -0.13, 0.07], [-0.13, 0.07, 0.11, 0.07], [0.11, 0.07, 0.17, 0.14], [-0.17, 0.13, 0.17, 0.14], [0.17, 0.14, 0.23, 0.17],   # Rumpf
-			[-0.01, 0.135, -0.01, 0.38], [-0.1, 0.34, 0.08, 0.34], [-0.13, 0.18, 0.11, 0.18], [-0.1, 0.34, -0.13, 0.18], [0.08, 0.34, 0.11, 0.18],
-			[-0.21, 0.045, 0.21, 0.045], [-0.21, 0.035, -0.21, 0.055], [0.21, 0.035, 0.21, 0.055]]:
-		line.call(l[0], l[1], l[2], l[3])
-
 func m_bamboo_pole(b: Builder) -> void:
 	cane(b, 0.035, 0.0, 1.2)
 
-func m_spring(b: Builder) -> void:   # Quelle: Steinkranz, das Wasser legt das Spiel hinein
-	for i in 15:
-		var a := TAU * i / 15 + rng.randf() * 0.1
-		b.ball(Vector3(cos(a) * 1.25, 0.12, sin(a) * 1.25), Vector3(0.34, rng.randf_range(0.2, 0.36), 0.3), vary(Color(0.47, 0.46, 0.42), 0.1), "matt", 0.12, 8, 5, Vector3(0, rng.randf() * 360, 0))
-	for i in 7:
-		b.ball(Vector3(-0.9 + rng.randf() * 0.5, 0.3 + i * 0.1, -0.95 + rng.randf() * 0.5), Vector3(0.42, 0.28, 0.36) * (1.0 - i * 0.07), vary(Color(0.44, 0.44, 0.41), 0.1), "matt", 0.14, 8, 5)
+## Eine Muschelschale: spitz bei -z, rund bei +z, nach oben gewölbt. Dunkelblau mit hellen Wachstumsringen
+func shell(b: Builder, xf: Transform3D, up: float, size: float) -> void:
+	const ROWS := 9
+	const COLS := 9
+	var pts := []
+	for i in ROWS + 1:
+		var f := float(i) / ROWS
+		var wide := 0.5 * pow(sin(PI * pow(f, 0.62)), 0.75) * 0.62
+		var row := []
+		for k in COLS + 1:
+			var s := float(k) / COLS * 2.0 - 1.0
+			row.append(xf * (Vector3(s * wide, up * sqrt(maxf(0.0, 1.0 - s * s)) * wide * 0.62 + 0.0, f - 0.5) * size))
+		pts.append(row)
+	var tone := rng.randf_range(0.8, 1.25)
+	b.smooth = 1 if up > 0.0 else 2
+	for i in ROWS:
+		var c := Color(0.075, 0.09, 0.17).lerp(Color(0.3, 0.33, 0.45), 0.75 if i % 3 == 2 else 0.12) * tone
+		if i == 0:
+			c = Color(0.45, 0.4, 0.38)
+		c.a = 1.0
+		for k in COLS:
+			var mid: Vector3 = xf * Vector3(0, -up * 9.0, 0)
+			b.tri(pts[i][k], pts[i][k + 1], pts[i + 1][k], mid, c, "skin")
+			b.tri(pts[i][k + 1], pts[i + 1][k + 1], pts[i + 1][k], mid, c, "skin")
+	b.smooth = -1
+
+func m_mussel(b: Builder) -> void:   # Büschel Miesmuscheln
+	for e in [[Vector3(0, 0.05, 0), Vector3(20, 10, 70)], [Vector3(0.06, 0.05, 0.03), Vector3(35, 80, 60)], [Vector3(-0.07, 0.045, 0.02), Vector3(-25, 200, 80)], [Vector3(0.01, 0.045, -0.08), Vector3(30, 150, 75)], [Vector3(-0.03, 0.1, -0.01), Vector3(-50, 40, 40)], [Vector3(0.05, 0.09, -0.05), Vector3(40, 290, 55)], [Vector3(-0.01, 0.04, 0.09), Vector3(15, 330, 85)]]:
+		var xf := b.xform(e[0], e[1])
+		var size := rng.randf_range(0.11, 0.145)
+		shell(b, xf, 1.0, size)
+		shell(b, xf, -1.0, size)
+
+func m_mussel_open(b: Builder) -> void:   # gebraten: aufgeklappt, mit Fleisch darin
+	for e in [[Vector3(0, 0.02, 0), 0.0], [Vector3(0.11, 0.02, 0.04), 130.0], [Vector3(-0.08, 0.02, 0.09), 245.0]]:
+		var turn := Transform3D(Basis(Vector3.UP, deg_to_rad(e[1])), e[0])
+		shell(b, turn * Transform3D(Basis(Vector3.BACK, 0.15), Vector3(0.03, 0, 0)), -1.0, 0.13)
+		shell(b, turn * Transform3D(Basis(Vector3.BACK, -2.2), Vector3(-0.045, 0.028, 0)), -1.0, 0.13)
+		var at: Vector3 = turn * Vector3(0.03, 0.008, 0.012)
+		b.ball(at, Vector3(0.022, 0.012, 0.04), vary(Color(0.93, 0.55, 0.2), 0.08), "skin", 0.08, 10, 6, Vector3(0, e[1], 0))

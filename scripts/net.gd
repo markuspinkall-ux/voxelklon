@@ -12,7 +12,7 @@ var args := {}
 var server_name := "Hijacked Ship"
 var password := ""  # vom Server verlangt oder vom Client mitgeschickt
 var status_file := ""
-var max_players := 6   # ein Bündnis, siehe Game.CREW_MAX
+var max_players := 24  # über alle Bündnisse
 var dedicated := false
 var port := PORT
 var online := false
@@ -65,7 +65,9 @@ func _load_config(path: String) -> void:
 	if server_name == "Destroy All":
 		server_name = "Hijacked Ship"
 	password = str(f.get_value("server", "password", password))
-	max_players = clampi(int(f.get_value("server", "max_players", max_players)), 1, Game.CREW_MAX)
+	# Ältere Vorlagen trugen hier die Größe des einzigen Bündnisses ein
+	if not f.has_section("match") and not "Ein Bündnis hat höchstens" in FileAccess.get_file_as_string(path):
+		max_players = clampi(int(f.get_value("server", "max_players", max_players)), 1, 48)
 	status_file = str(f.get_value("server", "status_file", status_file))
 
 func solo() -> void:
