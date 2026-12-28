@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.10.0",
+    "titel": "Hohe See, Fischschwärme und neue Figuren",
+    "neu": [
+      "Hohe Wellen auf offener See: Rund um die Inseln bleibt es ruhig, weiter draußen hebt und neigt sich das Schiff mit der Dünung",
+      "Brecher schlagen gegen die Bordwand, Gischt spritzt hoch und Wasser läuft über das Deck. Im Gewitter kommen sie öfter und höher",
+      "Bunte Fischschwärme im flachen Wasser: Doktorfische, Halfterfische und Clownfische. Sie weichen dir aus und lassen sich nicht jagen",
+      "Zwei neue Figuren in der Charakterauswahl: Barbar und Zwerg, mit eigenen Bewegungen beim Stehen, Gehen und Rennen"
+    ],
+    "verbessert": [
+      "Zielst du unter Deck mit der Kanone, folgt der Schuss deinem Blick auch auf schwankendem Schiff",
+      "Boote, Schwimmer und Treibgut schaukeln auf den Wellen mit"
+    ],
+    "behoben": [
+      "Vergrabene Truhen lagen selten an einem steilen Hang. Jetzt ist der Boden rundum eben"
+    ]
+  },
+  {
     "version": "0.9.0",
     "titel": "Schatzkarten und eigene Flaggen",
     "neu": [

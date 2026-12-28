@@ -124,6 +124,45 @@ static func replica() -> StaticBody3D:
 		body.add_child(c)
 	return body
 
+static var _breadth: ImageTexture
+
+## Halbe Breite des Rumpfs nach Länge (22 m) und Höhe (7 m), aus dem Modell gemessen. Damit schneidet Sea das Wasser im Schiff aus,
+## auch wenn eine Welle weit an der Bordwand hinaufsteigt
+static func breadth() -> ImageTexture:
+	if _breadth:
+		return _breadth
+	const W := 88
+	const H := 35
+	var img := Image.create(W, H, false, Image.FORMAT_RF)
+	var model := Catalog.scene("ship")
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if not mi.name in ["hull", "deck"]:
+			continue
+		var f: PackedVector3Array = mi.mesh.get_faces()
+		for i in range(0, f.size(), 3):
+			var a := f[i] * SIZE
+			var u := f[i + 1] * SIZE - a
+			var v := f[i + 2] * SIZE - a
+			var n := clampi(ceili(maxf(maxf(u.length(), v.length()), (u - v).length()) / 0.12), 1, 200)
+			for j in n + 1:
+				for k in n + 1 - j:
+					var p := a + u * (float(j) / n) + v * (float(k) / n)
+					var x := int((p.z / 22.0 + 0.5) * W)
+					var y := int(p.y / 7.0 * H)
+					if x >= 0 and x < W and y >= 0 and y < H and absf(p.x) - 0.06 > img.get_pixel(x, y).r:
+						img.set_pixel(x, y, Color(absf(p.x) - 0.06, 0, 0))
+	model.free()
+	for x in W:   # über der Reling gilt ihre Breite weiter
+		var last := 0.0
+		for y in H:
+			var r := img.get_pixel(x, y).r
+			if r < last * 0.8:
+				img.set_pixel(x, y, Color(last, 0, 0))
+			else:
+				last = r
+	_breadth = ImageTexture.create_from_image(img)
+	return _breadth
+
 ## Liegt ein Ort innerhalb eines Schiffs? Abstand zur Bordwand, 0 im Schiff
 static func gap(at: Vector3, yaw: float, p: Vector3) -> float:
 	var d := (p - at).rotated(Vector3.UP, -yaw)

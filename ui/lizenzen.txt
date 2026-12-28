@@ -138,13 +138,19 @@ Papageien (CC0): „Macaw Parrot screaming in a park“ von felix.blume, freesou
 Kanone (CC0): „Cannon Shot“ von qubodup, freesound.org/s/187767. Treffer im Holz (CC0): „Wood Crash“ von benjaminpotter,
 freesound.org/s/343164, „Destroying Wood Frame“ von decadylan, freesound.org/s/825800. Kugel im Wasser (CC0):
 „rock splash“ von 13GPanska_Kubinova_Karolina, freesound.org/s/378262.
+Brecher (CC0): „WATRSurf-EXT_WATER-Waves Crashing And Gurgling Onto Large Rock Wall“ und „AMBSea-EXT_AMBIANCE-Ocean Waves Crashing
+On Nearby Wall“ von YouMightLikeThis, freesound.org/s/789505 und freesound.org/s/789503, „Waves crashing on a rocky shore -
+Reunion Island“ von nyoz, freesound.org/s/615750, hier gekürzt, gefiltert und mit tieferem Ton gemischt.
 Regen (CC0): „Rain (loopable)“ von Ylmir, opengameart.org/content/rain-loopable. Donner (CC0): „Thunder Clap And Rumble #7“ von Kinoton,
 freesound.org/s/760214, „Thunder, close crack light rain“ von TRP, freesound.org/s/717909, „Distant Thunder 4“ und „Thunderclap“
 von Fission9, freesound.org/s/581125 und freesound.org/s/534023.
 Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 
+Figuren Barbar und Zwerg (CC0) von Grab3D, grab3d.com: „Barbarian“ und „Dwarf“, vereinfacht, Haltung und Größe angepasst.
+
 Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
+Fischschwärme im flachen Wasser: für dieses Spiel erzeugt (tools/make_fish.py).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik im Menü dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay).
 Musik im Spiel: „Pirate Adventure (Acoustic)“ von ebunny, Pixabay Content License, gekürzt und zur Schleife geschnitten,

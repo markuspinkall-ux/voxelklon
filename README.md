@@ -156,6 +156,7 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res:/
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd      # Schmelzofen, Lehm, Skelette, Wurstfinger
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/saebel.gd   # Säbel, Patronen, Rum
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/kiste.gd  # Holzkiste, kaputt schlagen
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/wellen.gd  # Seegang, Brecher, Schwimmen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/krake.gd  # Krake und Tinte
 xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd  # Schatzkarte, Flagge gestalten, Spielstände
 sh tests/flagge.sh                               # eine gestaltete Flagge kommt beim Mitspieler an

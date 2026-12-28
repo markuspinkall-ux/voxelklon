@@ -112,6 +112,9 @@ func _ready() -> void:
 		var life := Sealife.new()
 		life.game = self
 		add_child(life)
+		var shoals := Shoals.new()
+		shoals.game = self
+		add_child(shoals)
 		if Parrots.present():
 			parrots = Parrots.new()
 			parrots.game = self
@@ -313,7 +316,6 @@ func _tend() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	sea.follow(cam.global_position)
 	for t in isles:
 		if not t.form.is_empty() and t.far == null:
 			t.sketch()   # eine je Bild
@@ -570,7 +572,7 @@ func _place_crab(c: Crab, id: int, p: Vector3) -> Crab:
 func _thing_list() -> Array:
 	var list := []
 	for t in things.values():
-		list.append([t.id, t.type, t.position, t.rotation.y, t.hp, t.parent_id, t.data, t.crew])
+		list.append([t.id, t.type, t.rest(), t.rotation.y, t.hp, t.parent_id, t.data, t.crew])
 	return list + waiting.values()
 
 func world_state(crew: int) -> Array:
@@ -1677,6 +1679,7 @@ func _process(dt: float) -> void:
 		if watch_t <= 0.0 and Net.dedicated and Account.needed:
 			_check_accounts()
 	if terrain:
+		Waves.tick(self, dt)
 		_tend()
 	if env:
 		env.update(self)
@@ -1685,22 +1688,24 @@ func _process(dt: float) -> void:
 		flag_t = 1.0
 		_hoist()
 	if visual and terrain:
-		var list := PackedVector4Array()
+		var list := []
 		var eye := get_viewport().get_camera_3d()
 		for b in boats.values():
 			if list.size() < 8 and (eye == null or eye.global_position.distance_to(b.position) < 150.0):
-				list.append(Vector4(b.position.x, b.position.z, b.rotation.y, 1.0))
-		list.resize(8)
-		sea.mat_.set_shader_parameter("boats", list)
-		var hulls := PackedVector4Array()
+				list.append(b.global_transform)
+		var hulls := []
+		var crests := []
 		for s in ships.values():
 			if hulls.size() < 4 and s.data.stage >= 2 and (eye == null or eye.global_position.distance_to(s.position) < 200.0):
-				hulls.append(Vector4(s.position.x, s.position.z, s.rotation.y, 1.0))
+				hulls.append(s.model.global_transform if s.model else s.global_transform)
+			if s.surge and s.surge.crest.size() > 0:
+				crests.append(s.surge.crest)
 		for r in battle.raiders.values():
 			if hulls.size() < 4 and r.sinking <= 0.0:
-				hulls.append(Vector4(r.position.x, r.position.z, r.rotation.y, 1.0))
-		hulls.resize(4)
-		sea.mat_.set_shader_parameter("ships", hulls)
+				hulls.append(r.model.global_transform if r.model else r.global_transform)
+		if eye:
+			sea.update(eye.global_position, list, hulls)
+			sea.crash(crests)
 	var p: Player = players.get(me)
 	if visual and p and terrain:
 		var t := isle_of(p.position)
@@ -1840,7 +1845,7 @@ func srv_leave() -> void:
 		var h := height(p.x, p.z)
 		if h > top:
 			top = h
-			best = Vector3(p.x, maxf(h + 0.1, Terrain.WATER - 1.2), p.z)
+			best = Vector3(p.x, maxf(h + 0.1, water(p) - 1.2), p.z)
 	_put(id, best)
 
 ## Wasser unter dem Kiel. Unter 0 sitzt das Boot auf.
@@ -1869,9 +1874,10 @@ func srv_boat(pos: Vector3, yaw: float) -> void:
 	if b == null or b.data[0] != id or not pos.is_finite() or not is_finite(yaw):
 		return
 	pos.y = Catalog.BOAT_Y
-	if id != 1 and (pos.distance_to(b.position) > 4.0 or (isle_of(pos).from_mid(pos) > maxf(Catalog.BOAT_LIMIT + 1.0, isle_of(pos).from_mid(b.position) + 0.1) and not boat_free(pos, stats[id].crew)) or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
+	if id != 1 and (pos.distance_to(b.rest()) > 4.0 or (isle_of(pos).from_mid(pos) > maxf(Catalog.BOAT_LIMIT + 1.0, isle_of(pos).from_mid(b.position) + 0.1) and not boat_free(pos, stats[id].crew)) or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
 		return
-	b.position = pos
+	b.position = Vector3(pos.x, b.position.y, pos.z)
+	b.level = pos.y
 	b.rotation.y = yaw
 	for r in roster:
 		if r != 1 and r != id:
@@ -1884,6 +1890,14 @@ func cl_boat(tid: int, pos: Vector3, yaw: float) -> void:
 		boats[tid].net_yaw = yaw
 
 # --- Einmaster auf See --------------------------------------------------------------
+
+## Höhe des Wassers an einem Ort, mit Seegang
+func water(p: Vector3) -> float:
+	return Terrain.WATER + Waves.at(p.x, p.z)
+
+## Ist jemand mit dem Kopf unter Wasser? An Bord nur, wenn das Schiff untergeht
+func under(p: Vector3) -> bool:
+	return p.y < water(p) - 0.05 and (big == null or big.data.has("sinking") or not aboard(me) or not ShipDeck.gap(big.position, big.rotation.y, p) < 0.1)
 
 ## Das Schiff, auf dem jemand steht
 func ship_of(id: int) -> Thing:
@@ -1962,7 +1976,7 @@ func srv_ashore() -> void:
 		var h := height(p.x, p.z)
 		if h > top:
 			top = h
-			best = Vector3(p.x, maxf(h + 0.1, Terrain.WATER - 1.2), p.z)
+			best = Vector3(p.x, maxf(h + 0.1, water(p) - 1.2), p.z)
 	_put(id, best)
 
 @rpc("any_peer", "call_local", "reliable")
@@ -2104,6 +2118,7 @@ func cl_halt(tid: int, pos: Vector3, yaw: float) -> void:
 	if ships.has(tid):
 		_sail_to(ships[tid], pos, yaw, 0.0, 0.0)
 		ships[tid].position = pos
+		ships[tid].level = pos.y
 		ships[tid].rotation.y = yaw
 
 func _hide_chest(isle: Terrain) -> void:
@@ -2134,7 +2149,7 @@ func _players_tick(dt: float) -> void:
 					_tell(id, "Euer Schiff liegt noch %s. Die Seekarte (M) zeigt es, mit dem Fischerboot kommt ihr hin." % ("bei „%s“" % isle_name(isle) if isle.from_mid(ship_.position) < Isles.DOZE else "auf See"), Color(1, 0.75, 0.5))
 			continue
 		# Luft reicht beim Tauchen für 35 Sekunden
-		if players[id].net_pos.y + Player.EYE < Terrain.WATER - 0.05:
+		if players[id].net_pos.y + Player.EYE < water(players[id].net_pos) - 0.05:
 			s.air = maxf(0.0, s.air - dt * 100.0 / 35.0)
 			if s.air <= 0.0:
 				s.hp -= dt * 12.0
@@ -2908,7 +2923,7 @@ func _fill(id: int, sel: int) -> bool:
 func srv_scoop(pos: Vector3, sel: int) -> void:
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or aboard(id) or players[id].net_pos.distance_to(pos) > 8.0 \
-			or absf(pos.y - Terrain.WATER) > 0.3 or height(pos.x, pos.z) >= Terrain.WATER:
+			or absf(pos.y - water(pos)) > 0.6 or height(pos.x, pos.z) >= Terrain.WATER:
 		return
 	if _fill(id, sel):
 		_all("cl_sound", ["splash", pos])

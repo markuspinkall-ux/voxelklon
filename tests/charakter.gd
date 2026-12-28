@@ -35,6 +35,9 @@ func _ready() -> void:
 	check(not menu.root.visible and p.size == menu.root.size, "Schild „Charakter“ öffnet die Seite in voller Größe")
 	await click(find(p, "model_captain"))
 	check(p.look.model == "captain" and p.look.hat == "own" and find(p, "vest_1") == null, "Kapitän hat seinen eigenen Hut und keine Weste")
+	for m in ["barbarian", "dwarf"]:
+		await click(find(p, "model_" + m))
+		check(p.look.model == m and find(p, "hat_own") == null and find(p, "vest_1") == null, "%s ist wählbar, ohne eigenen Hut und ohne Weste" % Figure.MODELS[m].title)
 	await click(find(p, "model_pirate"))
 	await click(find(p, "tone_5"))
 	await click(find(p, "hat_hat_tricorn"))
@@ -59,6 +62,18 @@ func _ready() -> void:
 			var n := Figure.build(Figure.clean({"model": m, "hat": h, "tone": 3, "vest": 1}))
 			check(n.find_children("*", "MeshInstance3D", true, false).size() >= 1, "Figur %s mit Hut „%s“" % [m, Figure.HATS[h]])
 			n.free()
+	for m in ["barbarian", "dwarf"]:
+		var n := Figure.build(Figure.clean({"model": m, "hat": "hat_tricorn"}))
+		add_child(n)
+		var a: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
+		var clips := []
+		for v in [0.0, 1.5, 6.0]:
+			Figure.move(n, {"model": m}, v)
+			clips.append(String(a.current_animation))
+		var box: AABB = n.find_children("*", "MeshInstance3D", true, false)[0].mesh.get_aabb()
+		check(clips == ["idle", "walk", "run"] and n.find_children("*", "BoneAttachment3D", true, false).size() == 1, "%s steht, geht und rennt, der Hut sitzt am Kopf" % Figure.MODELS[m].title)
+		check(box.end.y > 1.55 and box.end.y < 1.9 and absf(box.position.y) < 0.02, "%s passt durch Türen und steht auf dem Boden (%.2f m)" % [Figure.MODELS[m].title, box.end.y])
+		n.free()
 	Cfg.look = before[0]
 	Cfg.player_name = before[1]
 	Cfg.save()

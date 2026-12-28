@@ -89,7 +89,7 @@ func update(g: Game) -> void:
 	var t := g.daytime()
 	var n := smoothstep(0.55, 0.72, t) if t < 0.85 else 1.0 - smoothstep(0.9, 1.0, t)
 	var cam := get_viewport().get_camera_3d()
-	var under := cam != null and cam.global_position.y < Terrain.WATER - 0.05
+	var under := cam != null and g.under(cam.global_position)
 	var deep := cam != null and g.isle_of(cam.global_position).inside_mine(cam.global_position)
 	cave = move_toward(cave, float(deep), get_process_delta_time() * 1.5)
 	var w := g.weather

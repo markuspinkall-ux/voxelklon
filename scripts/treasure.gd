@@ -42,9 +42,12 @@ func _bury(c: Dictionary) -> Dictionary:
 			t.generate(t.form.seed)
 		var there := _things(t)
 		for gap in [4.0, 2.6]:
-			var spot := Isles.spread(t, game.rng, there.map(func(e): return e[1]), "", 1, 1.0, 14.0, gap, t.form.radius)
-			if not spot.is_empty():
-				return _draw_up(nr, spot[0][1], there)
+			for tries in 12:   # spread prüft den Hang nur nach zwei Seiten, eine Truhe soll rundum eben stehen
+				var spot := Isles.spread(t, game.rng, there.map(func(e): return e[1]), "", 1, 1.0, 14.0, gap, t.form.radius)
+				if spot.is_empty():
+					break
+				if t.slope(spot[0][1].x, spot[0][1].z, 1.0) < 0.95:
+					return _draw_up(nr, spot[0][1], there)
 	return {}
 
 ## Was auf einer Insel steht und liegt: [Art, Ort]. War noch niemand dort, steht es trotzdem schon fest

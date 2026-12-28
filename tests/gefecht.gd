@@ -122,6 +122,11 @@ func _fight() -> void:
 	await wait(0.1)
 	r.net_pos = s.to_global(Vector3(30, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
 	var balls := g.bag.count("ball")
+	# Das Deck neigt sich, also wie ein Spieler mit dem Blick auf dem Feind bleiben
+	var way := (s.global_basis.inverse() * (r.global_position + Vector3.UP * 3.2 - s.to_global(Battle.muzzle(2)))).normalized()
+	p.rotation.y = s.rotation.y + atan2(-way.x, -way.z)
+	p.pitch = asin(way.y) - 0.04
+	await get_tree().process_frame
 	p._use_deck()
 	check(g.bag.count("ball") == balls - 1 and b.shots.size() == 1, "Von Hand gefeuert")
 	p._use_deck()

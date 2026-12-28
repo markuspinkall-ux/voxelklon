@@ -119,7 +119,7 @@ func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	drops.visible = rain > 0.01 and cam.global_position.y > Terrain.WATER
+	drops.visible = rain > 0.01 and not game.under(cam.global_position)
 	mat.set_shader_parameter("rain", rain)
 	soaked = move_toward(soaked, float(rain > 0.3), dt / 25.0)
 	if Terrain.ground_mat:

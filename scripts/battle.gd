@@ -107,7 +107,7 @@ func srv_gun(i: int, yaw: float, pitch: float) -> void:
 	if not _take_ball(id, s):
 		game._tell(id, "Keine Kanonenkugel da. An der Werkbank hinten im Laderaum stellst du welche her.")
 		return
-	_fire(s, i, clampf(yaw, -0.4, 0.4), clampf(pitch, -0.06, 0.3))
+	_fire(s, i, clampf(yaw, -0.4, 0.4), clampf(pitch, -0.2, 0.35), true)
 
 ## Vom Steuer aus, für alle, die allein segeln: die ganze Breitseite auf einmal
 @rpc("any_peer", "call_local", "reliable")
@@ -222,7 +222,7 @@ func _aim(s: Node3D, i: int) -> Vector2:
 		var yaw := -atan2(v.z, v.x)
 		if d < near and absf(yaw) < 0.4:
 			near = d
-			best = Vector2(yaw, clampf(0.5 * asin(clampf(FALL * d / (SPEED * SPEED), 0.0, 1.0)), 0.0, 0.3))
+			best = Vector2(yaw, clampf(0.5 * asin(clampf(FALL * d / (SPEED * SPEED), 0.0, 1.0)) + atan2(t.position.y - s.position.y, d), -0.1, 0.3))
 	return best
 
 ## Worauf ein Schiff schießen kann
@@ -235,9 +235,11 @@ func _targets(s: Node3D) -> Array:
 			out.append(o)
 	return out
 
-func _fire(s: Node3D, i: int, yaw: float, pitch: float) -> void:
+## by_eye: von Hand gezielt, dann neigt sich der Schuss mit dem Schiff
+func _fire(s: Node3D, i: int, yaw: float, pitch: float, by_eye := false) -> void:
 	var from := s.to_global(muzzle(i))
-	var v: Vector3 = heading(i, yaw, pitch).rotated(Vector3.UP, s.rotation.y) * SPEED + Vector3(sin(s.rotation.y), 0, cos(s.rotation.y)) * s.net_speed
+	var way := heading(i, yaw, pitch)
+	var v: Vector3 = (s.global_basis * way if by_eye else way.rotated(Vector3.UP, s.rotation.y)) * SPEED + Vector3(sin(s.rotation.y), 0, cos(s.rotation.y)) * s.net_speed
 	for r in game.roster:
 		if r != 1:
 			cl_fire.rpc_id(r, s.id if s is Thing else -s.id, i, from, v)
@@ -289,10 +291,10 @@ func _fly(dt: float) -> void:
 				over = true
 				if game.is_server:
 					_hit(s, e[0], e[3])
-			elif e[0].y < Terrain.WATER:
+			elif e[0].y < minf(game.water(e[0]), Waves.trough(e[0].x, e[0].z)):   # flache Schüsse gehen durch einen Wellenkamm hindurch
 				over = true
 				game.fx.sound("plunge", e[0])
-				game.fx.puff(Vector3(e[0].x, 0.2, e[0].z), Color(0.92, 0.97, 1.0), 26)
+				game.fx.puff(Vector3(e[0].x, game.water(e[0]) + 0.2, e[0].z), Color(0.92, 0.97, 1.0), 26)
 			elif e[0].y < game.height(e[0].x, e[0].z):
 				over = true
 				game.fx.puff(e[0], Color(0.7, 0.6, 0.42), 20)
