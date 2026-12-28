@@ -49,15 +49,15 @@ const ITEMS := {
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
 }
 
-## "any": Reihenfolge egal. Sonst zählt das Muster, auch gespiegelt und verschoben. "each": so viel liegt auf jedem Feld.
+## Was man aus dem Rucksack herstellen kann und was es kostet
 const RECIPES := [
-	{"out": "rope", "n": 1, "any": true, "grid": [["grass", "grass", "grass"]]},
-	{"out": "spear", "n": 1, "grid": [["", "", "stone"], ["", "rope", ""], ["bamboo", "", ""]]},
-	{"out": "boat", "n": 1, "grid": [["wood", "rope", "wood"], ["wood", "wood", "wood"]]},
-	{"out": "pick", "n": 1, "grid": [["stone", "rope", "stone"], ["", "bamboo", ""]]},
-	{"out": "campfire", "n": 1, "any": true, "grid": [["", "flint", ""], ["wood", "wood", "wood"]]},
-	{"out": "desk", "n": 1, "grid": [["wood", "wood", "wood"], ["wood", "rope", "wood"]]},
-	{"out": "hammock", "n": 1, "each": 5, "grid": [["grass", "", "grass"]]},
+	{"out": "rope", "need": {"grass": 3}},
+	{"out": "spear", "need": {"bamboo": 1, "stone": 1, "rope": 1}},
+	{"out": "pick", "need": {"bamboo": 1, "stone": 2, "rope": 1}},
+	{"out": "campfire", "need": {"wood": 3, "flint": 1}},
+	{"out": "boat", "need": {"wood": 5, "rope": 1}},
+	{"out": "desk", "need": {"wood": 5, "rope": 1}},
+	{"out": "hammock", "need": {"grass": 10}},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material

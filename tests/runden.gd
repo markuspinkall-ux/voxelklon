@@ -60,9 +60,7 @@ func collect(item: String, n: int) -> void:
 func craft(item: String) -> bool:
 	for i in Catalog.RECIPES.size():
 		if Catalog.RECIPES[i].out == item:
-			g.srv_inv("fill", i)
-			g.srv_inv("craft", 0)
-			g.srv_inv("close", 0)
+			g.srv_inv("craft", i)
 	return inv().count(item) > 0
 
 func _ready() -> void:
@@ -356,17 +354,26 @@ func _ready() -> void:
 	var door: Thing = all(func(o): return o.type == "h_doorway")[0]
 	g.srv_use(door.id, 8)
 	check(door.data == true, "Tür geht auf")
-	# Zweite Spitzhacke, während die erste noch am Mauszeiger hängt
+	# Zweite Spitzhacke
 	for e in [["stone", 4], ["rope", 2], ["bamboo", 2]]:
 		inv().add(e[0], e[1])
 	check(inv().missing(0) == {} or inv().missing(0).has("grass"), "Fehlendes Material wird benannt")
 	var picks := inv().count("pick")
 	var nr := Catalog.RECIPES.find(Catalog.RECIPES.filter(func(r): return r.out == "pick")[0])
 	for i in 2:
-		g.srv_inv("fill", nr)
-		g.srv_inv("craft", 0)
-	g.srv_inv("close", 0)
+		g.srv_inv("craft", nr)
 	check(inv().count("pick") == picks + 2, "Zwei Spitzhacken nacheinander gemacht")
+	# Alter Stand mit Resten im Handwerksfeld, und ein voller Rucksack
+	var packed := []
+	packed.resize(46)
+	packed[0] = ["grass", 4]
+	packed[40] = ["stone", 2]
+	packed[45] = ["pick", 1]
+	var older := Inv.new(packed)
+	check(older.count("stone") == 2 and older.count("pick") == 1 and older.slots.size() == Inv.SIZE, "Reste aus dem alten Handwerksfeld landen im Rucksack")
+	for i in Inv.PACK:
+		older.slots[i] = ["grass", 64]
+	check(older.craft(0) == 0 and older.count("grass") == 64 * Inv.PACK, "Voller Rucksack: nichts geht verloren")
 	inv().take("pick", 2)
 	# Fallen lassen im Haus: Es muss auf dem Boden liegen, im Haus bleiben und sich aufheben lassen
 	for k in 6:

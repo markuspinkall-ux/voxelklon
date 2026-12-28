@@ -125,10 +125,6 @@ func v_inventar() -> void:
 	own_cam()
 	give({"wood": 22, "grass": 7, "stone": 5, "bamboo": 3, "rope": 4, "flint": 2, "coconut": 3, "crab_raw": 2, "leaf": 6})
 	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
-	var r := 0
-	while Catalog.RECIPES[r].out != "pick":
-		r += 1
-	g.srv_inv("fill", r)
 	get_node("/root/Main").hud.open_bag(true)
 
 func v_feuer() -> void:
