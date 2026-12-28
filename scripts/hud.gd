@@ -526,7 +526,7 @@ F1   Hilfe,   Esc   Pause
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
 8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
-9. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
+9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
 10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, der Eimer holt Wasser von der Quelle. Wasser und 4 Erde ergeben Lehm. Er verkleidet Holzwände und schließt offene Stellen am Haus (B, Platz 9).
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
@@ -831,6 +831,15 @@ func _balls(ship: Thing) -> int:
 	return n
 
 func _prompt(p: Player) -> String:
+	var text := _hint(p)
+	if is_instance_valid(p.near):   # liegt etwas daneben, geht E dorthin
+		text = _lift(p.near) + (", " + text if text != "" and is_instance_valid(p.look) else "")
+	return text
+
+func _lift(t: Thing) -> String:
+	return "E  %s aufheben%s" % [t.def.name, " (%d)" % int(t.hp) if t.hp > 1.0 else ""]
+
+func _hint(p: Player) -> String:
 	if not p.alive():
 		return ""
 	if game.aboard(p.peer):
@@ -880,7 +889,8 @@ func _prompt(p: Player) -> String:
 		if game.foreign(t) and t.def.kind == "ship":
 			return "Einmaster von „%s“" % game.crews[t.crew].name
 		match t.def.kind:
-			"pickup": return "E  %s aufheben%s" % [t.def.name, " (%d)" % int(t.hp) if t.hp > 1.0 else ""]
+			"pickup": return _lift(t)
+			"deco": return "Links klicken: %s aufschlagen" % t.def.name if t.type in Game.FLOTSAM else ""
 			"node":
 				if t.type == "palm":
 					return "Links klicken: Holz schlagen" if it == "pick" else "Palme: rütteln für eine Kokosnuss, Holz mit der Spitzhacke"

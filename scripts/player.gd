@@ -39,6 +39,7 @@ var lift := 0.0          # gleicht Stufen für die Kamera aus
 var send_t := 0.0
 var pitch := 0.0
 var look: Node = null
+var near: Thing = null   # Fundstück neben dem Fadenkreuz, siehe _grab
 var building := false
 var scope := 0.0          # wie weit das Fernglas am Auge ist, 0 bis 1
 var scope_wish := false
@@ -275,6 +276,9 @@ func use() -> void:
 		return
 	if game.boat_of(peer) and alive() and not (is_instance_valid(look) and look is Thing and look.def.kind == "pickup"):
 		game.srv_leave.rpc_id(1)
+		return
+	if is_instance_valid(near) and alive():
+		game.srv_use.rpc_id(1, near.id, sel)
 		return
 	if is_instance_valid(look) and look is Thing and look.type == "box" and alive():
 		opened.emit(look.id)
@@ -695,12 +699,40 @@ func reach() -> float:
 		return 6.0
 	return Catalog.ITEMS[item()].get("reach", REACH) if item() != "" else REACH
 
+## Das nächste Fundstück neben dem Fadenkreuz, damit man nicht genau treffen muss und auch Verdecktes bekommt.
+## Nur wenn das Angeschaute selbst nichts mit E anfängt, und nicht durch Wände.
+func _grab() -> Thing:
+	if building or not (look == null or look is Thing and (look.def.kind in ["node", "deco"] or look.type == "mine")):
+		return null
+	var ball := CapsuleShape3D.new()
+	ball.radius = 0.45
+	ball.height = REACH + 0.9
+	var ahead := -cam.global_basis.z
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform = Transform3D(cam.global_basis * Basis(Vector3.RIGHT, PI / 2), cam.global_position + ahead * REACH / 2)
+	q.collision_mask = Catalog.L_PICKUP
+	var space := get_world_3d().direct_space_state
+	var best: Thing = null
+	var off := 9.0
+	for h in space.intersect_shape(q, 32):
+		var t := h.collider as Thing
+		if t == null or t.def.kind != "pickup":
+			continue
+		var way := t.position + Vector3.UP * 0.15 - cam.global_position
+		var d := (way - ahead * clampf(way.dot(ahead), 0.0, REACH)).length()
+		if d < off and space.intersect_ray(PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position + way * 0.97, Catalog.L_STRUCT)).is_empty():
+			best = t
+			off = d
+	return best
+
 func _aim_at() -> void:
 	look = null
 	if alive():
 		var h := _ray(reach(), Catalog.SOLID | Catalog.L_PICKUP | Catalog.L_CRAB)
 		if not h.is_empty() and (h.collider is Thing or h.collider is Crab or h.collider is Fish):
 			look = h.collider
+	near = _grab() if alive() and not game.aboard(peer) and not game.boat_of(peer) else null
 	_mark_doomed()
 	_update_ghost()
 
@@ -726,7 +758,7 @@ func attack() -> void:
 		if look is Crab or look is Fish:
 			hitmark = 1.0
 			game.srv_stab.rpc_id(1, look.id, sel)
-		elif look.def.kind in ["node", "build"] or look.type in Game.PLACED:
+		elif look.def.kind in ["node", "build"] or look.type in Game.PLACED + Game.FLOTSAM:
 			game.srv_hit.rpc_id(1, look.id, sel)
 		elif look.def.kind == "pickup":
 			use()

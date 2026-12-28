@@ -119,7 +119,13 @@ static func mine(t: Terrain) -> Array:
 	var out := [["mine", t.mine_spot(Vector3.ZERO), t.mine.yaw]]
 	for o in Mine.ORE:
 		out.append(["powder", t.mine_spot(o[0]), o[1]])
-	return out
+	return out + kegs(t)
+
+## Fässer und Kiste vor dem Stollen
+static func kegs(t: Terrain) -> Array:
+	return [] if t.mine.is_empty() else Mine.KEGS.map(func(e):
+		var p := t.mine_spot(e[1])
+		return [e[0], Vector3(p.x, t.height(p.x, p.z), p.z), t.mine.yaw + e[2]])
 
 ## Was auf einer unbewohnten Insel steht und liegt, wenn zum ersten Mal jemand kommt
 static func stock(t: Terrain) -> Array:

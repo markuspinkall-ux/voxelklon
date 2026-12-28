@@ -151,7 +151,7 @@ func _old_save() -> void:
 	var camp := o.coast_at(1.0, -7.0)
 	var n := list.size()
 	var new := g._open_mine(o, list, {"camp": camp, "crews": {}, "known": {}, "regrow": []})
-	check(new.size() == Mine.ORE.size() + 1, "Der alte Stand bekommt einen Stollen")
+	check(new.size() == Mine.ORE.size() + Mine.KEGS.size() + 1, "Der alte Stand bekommt einen Stollen")
 	check(absf(o.height(house.x, house.z) - house.y) < 0.05 and absf(o.height(camp.x, camp.z) - camp.y) < 0.05, "Haus und Lager bleiben unberührt")
 	var off := list.filter(func(e): return e[0] > 2 and absf(e[2].y - o.height(e[2].x, e[2].z)) > 0.1)
 	check(off.is_empty() and list.filter(func(e): return e[1] == "chest").size() == 3, "Alles liegt auf dem neuen Boden, %d von %d Dingen noch da" % [list.size(), n])

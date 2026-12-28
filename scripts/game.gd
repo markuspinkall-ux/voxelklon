@@ -30,7 +30,8 @@ var battle: Battle
 ## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
-const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8}
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "barrel": 4, "crate": 4}
+const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
 const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
 var crews := {}     # Nummer → {name, isle, camp}, auf dem Server dazu seen, beim Client count und on
@@ -581,7 +582,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "camp": landing, "tidy": true, "wide": true, "ore": true, "slain": slain})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -653,6 +654,9 @@ func _load() -> bool:
 	if not d.has("ore"):   # bis 0.4.0 gab es weder Erz noch Skelette
 		for t in isles:
 			_add_finds(t)
+	if not d.has("kegs"):   # bis 0.5.0 gehörten die Fässer vor dem Stollen zu seinem Modell
+		for t in isles:
+			_add_kegs(t)
 	regrow = d.regrow
 	clock = d.clock
 	known = d.known
@@ -681,6 +685,19 @@ func _add_finds(t: Terrain) -> void:
 			_spawn(e[0], e[1], e[2])
 		else:
 			t.stored.append([next_id, e[0], e[1], e[2], float(Catalog.thing(e[0]).get("hp", 1)), 0, null, 0])
+			next_id += 1
+
+func _add_kegs(t: Terrain) -> void:
+	var here: bool = t == terrain or t.state == Terrain.AWAKE
+	if not here and not t.known:
+		return
+	if t.heights.is_empty():
+		t.generate(t.form.seed)
+	for e in Isles.kegs(t):
+		if here and not things.values().any(func(o): return o.type == e[0] and o.position.distance_to(e[1]) < 0.5):
+			_spawn(e[0], e[1], e[2])
+		elif not here and not t.stored.any(func(o): return o[1] == e[0] and o[2].distance_to(e[1]) < 0.5):
+			t.stored.append([next_id, e[0], e[1], e[2], 1.0, 0, null, 0])
 			next_id += 1
 
 ## Bis 0.3.1 gab es keine Stollen. Der neue Hügel kommt dorthin, wo nichts gebaut ist, und was darauf wächst oder liegt, wandert mit nach oben.
@@ -813,8 +830,8 @@ func _add(d: Array) -> void:
 		boats[t.id] = t
 	elif t.def.kind == "ship":
 		ships[t.id] = t
-	if visual and terrain and not t.def.kind in ["node", "pickup", "boat"]:
-		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 11.0}.get(t.def.kind, 1.2))
+	if visual and terrain and not t.def.kind in ["node", "boat"]:   # Abgelegtes soll nicht im Gebüsch verschwinden
+		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 11.0, "pickup": 0.9 if Catalog.LONG.has(t.def.get("item", "")) else 0.4}.get(t.def.kind, 1.2))
 
 func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
@@ -1935,7 +1952,42 @@ func cl_got(item: String, n: int) -> void:
 	if visual:
 		Sfx.effort()
 
+## Fallengelassenes darf nicht in einem Felsen, Baum oder Fass verschwinden: sucht rund um from einen freien Platz
+func _free(from: Vector3, to: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var ball := SphereShape3D.new()
+	ball.radius = 0.25
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.collision_mask = Catalog.L_PROP
+	for i in 24:
+		var way := (to - from).rotated(Vector3.UP, (i + 1) / 2 * (0.45 if i % 2 else -0.45)) * (1.0 if i < 14 else 0.6)
+		var p := from + way
+		var wall := PhysicsRayQueryParameters3D.create(from, p, Catalog.SOLID)
+		wall.hit_from_inside = false
+		if i > 0 and not space.intersect_ray(wall).is_empty():
+			continue
+		q.transform.origin = Vector3(p.x, _surface(p) + 0.35, p.z)
+		if isle_of(p).inside_mine(p) or space.intersect_shape(q, 1).is_empty():
+			return p
+	return to
+
+## An Bord bliebe nichts liegen, das Schiff fährt weiter: dort kommt alles in die Vorratskiste. Liefert, was nicht hineinpasst.
+func _stow(id: int, item: String, n: int) -> int:
+	var s := ship_of(id)
+	var store: Array = s.data.get("store", []).duplicate(true)
+	store.resize(Battle.STORE)
+	var rest: int = Crate.put(store, item, n)
+	if rest < n:
+		battle._change(s, {"store": store})
+		_tell(id, "%s liegt jetzt in der Vorratskiste unter Deck." % Catalog.ITEMS[item].name)
+	return rest
+
 func _drop(id: int, item: String, n: int) -> void:
+	if aboard(id):
+		n = _stow(id, item, n)
+		if n == 0:
+			return
 	var p: Player = players[id]
 	var a := p.net_yaw + rng.randf_range(-0.5, 0.5)
 	var dir := Vector3(-sin(a), 0, -cos(a))
@@ -1949,6 +2001,7 @@ func _drop(id: int, item: String, n: int) -> void:
 		q.exclude = [ship_of(id).get_rid()]
 	var wall := get_world_3d().direct_space_state.intersect_ray(q)
 	var at := chest + dir * (1.3 if wall.is_empty() else maxf(chest.distance_to(wall.position) - 0.25, 0.0))
+	at = _free(chest, at)
 	at.y = maxf(_surface(at), Terrain.WATER - 1.2)   # im tiefen Wasser treibt es in Reichweite
 	_spawn("p_" + item, at, rng.randf() * TAU, 0, n)
 
@@ -2010,7 +2063,13 @@ func srv_inv(op: String, i: int) -> void:
 					_tell(id, "%s wirst du nicht mehr los." % Catalog.ITEMS[s[0]].name)
 					return
 				var n: int = s[1] if op == "dropall" else 1
-				_drop(id, s[0], n)
+				if aboard(id):   # was nicht in die Vorratskiste passt, bleibt im Rucksack
+					n -= _stow(id, s[0], n)
+					if n == 0:
+						_tell(id, "Die Vorratskiste ist voll. Über Bord wäre es verloren.")
+						return
+				else:
+					_drop(id, s[0], n)
 				inv.use_slot(i, n)
 	_send_inv(id)
 
@@ -2060,7 +2119,7 @@ func _held(id: int, sel: int) -> String:
 func srv_hit(tid: int, sel: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
-	if id == 0 or not _reach(id, t) or stats[id].hit_t > 0.0 or not (t.def.kind in ["node", "build"] or t.type in PLACED):
+	if id == 0 or not _reach(id, t) or stats[id].hit_t > 0.0 or not (t.def.kind in ["node", "build"] or t.type in PLACED + FLOTSAM):
 		return
 	stats[id].hit_t = 0.3
 	if t.def.kind != "node":
@@ -2122,6 +2181,18 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 	if worn < 1.0:
 		return
 	raids.erase(t.id)
+	if t.type in FLOTSAM:
+		var list := Catalog.FLOTSAM.duplicate()
+		var found := []
+		for i in 2:
+			var e: Array = list.pop_at(rng.randi() % list.size())
+			found.append([e[0], rng.randi_range(e[1], e[2])])
+		if rng.randf() < Catalog.FLOTSAM_POWDER:
+			found.append(["powder", 1])
+		_all("cl_gone", [t.id, true])
+		_spill(found, t.position)
+		_tell(id, "Darin war: %s." % ", ".join(found.map(func(e): return "%d %s" % [e[1], Catalog.ITEMS[e[0]].name])), Color(1, 0.85, 0.45))
+		return
 	var back := {}
 	if t.def.kind == "build":
 		back = _tear(t.id)
@@ -2165,8 +2236,8 @@ func _spill(slots, pos: Vector3) -> void:
 	for s in slots:
 		if s != null:
 			var p := pos + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(0.3, 1.1)
-			var ground := at(p.x, p.z)
-			_spawn("p_" + s[0], Vector3(p.x, maxf(ground.y, pos.y + 0.02), p.z), rng.randf() * TAU, 0, float(s[1]))
+			p = _free(pos + Vector3.UP * 0.8, p + Vector3.UP * 0.8)
+			_spawn("p_" + s[0], Vector3(p.x, maxf(_surface(p), Terrain.WATER - 1.2), p.z), rng.randf() * TAU, 0, float(s[1]))
 
 @rpc("authority", "reliable")
 func cl_thud(id: int, worn: float) -> void:
