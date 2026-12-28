@@ -77,12 +77,22 @@ func _treasure() -> void:
 		c.queue_free()
 	g.crabs.clear()
 	# daneben graben
-	await dig_at(g.at(m.at.x + 6.0, m.at.z))
+	var side := g.at(m.at.x + 6.0, m.at.z)
+	for i in 80:   # eine flache, freie Stelle, auf der man auch davor stehen kann
+		var q := Vector2.from_angle(i * 0.39) * (5.0 + i * 0.12)
+		var spot := g.at(m.at.x + q.x, m.at.z + q.y)
+		if g.no_dirt(spot) == "" and t.slope(spot.x, spot.z, 1.6) < 0.6 and g.rooted(spot).all(func(k): return Pits.gap(k, Vector2(spot.x, spot.z) - t.mid) > 1.6):
+			side = spot
+			break
+	for o in g.things.values():   # hohes Gras davor fängt den Blick ab
+		if o.type == "tuft" and o.position.distance_to(side) < 4.0:
+			g.cl_gone(o.id, false)
+	await dig_at(side)
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(40)
 	check(mine().map.left == Treasure.DIGS, "Daneben liegt nichts")
-	var side := g.at(m.at.x + 6.0, m.at.z)
-	var pit := func() -> float: return t.pits.at(m.at.x + 6.0 - t.mid.x, m.at.z - t.mid.y)
+	var pit := func() -> float: return t.pits.at(side.x - t.mid.x, side.z - t.mid.y)
+	side = g.at(side.x, side.z)
 	if have("earth") == 1:   # am Strand gibt es keine Erde
 		check(pit.call() > 0.1, "Aber ein Loch bleibt")
 		await hold("earth")
@@ -103,6 +113,7 @@ func _treasure() -> void:
 	g._send_inv(1)
 	var n := 0
 	while not mine().map.is_empty() and n < 20:
+		await aim(g.at(m.at.x, m.at.z))   # das Loch wird tiefer, also mit dem Blick hinterher
 		await mouse(MOUSE_BUTTON_LEFT)
 		await frames(40)
 		n += 1
