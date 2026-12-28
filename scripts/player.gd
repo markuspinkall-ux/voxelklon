@@ -93,7 +93,7 @@ var tint := Color.WHITE
 func set_label(t: String, other := "") -> void:
 	tint = Color.WHITE if other == "" else Color(1, 0.62, 0.45)
 	if label:
-		label.text = t if other == "" else "%s\n%s" % [t, other]
+		label.text = t if other in ["", t] else "%s\n%s" % [t, other]
 
 func alive() -> bool:
 	return hp > 0.0

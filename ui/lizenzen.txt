@@ -146,6 +146,9 @@ Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud�
 
 Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
-Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Übrige Geräusche: im Spiel berechnet.
+Musik im Menü dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay).
+Musik im Spiel: „Pirate Adventure (Acoustic)“ von ebunny, Pixabay Content License, gekürzt und zur Schleife geschnitten,
+https://pixabay.com/de/music/orchestral-pirate-adventure-acoustic-557980/
+Übrige Geräusche: im Spiel berechnet.
 
 Erstellt mit der Godot Engine (MIT-Lizenz), godotengine.org/license

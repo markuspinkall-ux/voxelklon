@@ -104,8 +104,8 @@ func parse_address(text: String) -> Array:
 func server_address() -> String:
 	if args.has("join"):
 		return args["join"]
-	if Cfg.server.strip_edges() != "":
-		return Cfg.server.strip_edges()
+	if args.has("adresse"):   # nur für Tests: anderer Server, ohne gleich beizutreten
+		return args["adresse"]
 	for l in FileAccess.get_file_as_string("res://ui/server.txt").split("\n"):
 		if l.strip_edges() != "" and not l.begins_with("#"):
 			return l.strip_edges()

@@ -46,6 +46,11 @@ func _ready() -> void:
 	if Net.args.has("bot") and ResourceLoader.exists(Net.args["bot"]):
 		add_child(load(Net.args["bot"]).new())
 
+func _process(_dt: float) -> void:
+	if not Net.dedicated:
+		var on := game != null and hud != null and game.ready_to_play
+		Sfx.accompany(on, on and (Weather.kind(game.world, game.clock) == Weather.STORM or not game.battle.raiders.is_empty()))
+
 func play_solo(fresh := false) -> void:
 	Net.solo()
 	if fresh and FileAccess.file_exists("user://insel_allein.dat"):   # der alte Stand wird nie gelöscht

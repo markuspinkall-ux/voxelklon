@@ -21,19 +21,23 @@ func until(f: Callable, secs: float) -> bool:
 func wait(s: float) -> void:
 	await until(func(): return false, s)
 
-## A gründet ein Bündnis, wer sonst kommt, fragt bei A an
-func enlist() -> void:
-	if not await until(func(): return main.game and (main.game.lobby or main.game.ready_to_play), 30) or main.game.ready_to_play:
+## Jeder beginnt allein. A lädt ein, bis size zusammen sind, wer sonst kommt, nimmt an
+func enlist(size := 2) -> void:
+	if not await until(func(): return main.game and main.game.ready_to_play and main.game.players.has(main.game.me), 30):
 		return
+	var o: Game = main.game
+	var mine := func() -> int: return o.crews.get(o.crew_of(o.me), {}).get("count", 1)
 	if Cfg.player_name == "A":
-		main.game.srv_found.rpc_id(1, "Crew A")
-		await until(func(): return not main.game.asks.is_empty(), 30)
-		if not main.game.asks.is_empty():
-			main.game.srv_reply.rpc_id(1, main.game.asks.keys()[0], true)
-	else:
-		await until(func(): return main.game.crews.values().any(func(c): return c.on > 0), 20)
-		for c in main.game.crews:
-			main.game.srv_ask.rpc_id(1, c)
+		var end := Time.get_ticks_msec() + 40000
+		while mine.call() < size and Time.get_ticks_msec() < end:
+			for id in o.roster:
+				if o.crew_of(id) != o.crew_of(o.me) and not id in o.sent:
+					o.srv_invite.rpc_id(1, id, "Crew A")
+			await wait(0.3)
+	elif mine.call() < 2:
+		await until(func(): return not o.invited.is_empty(), 40)
+		o.srv_accept.rpc_id(1, true)
+		await until(func(): return mine.call() > 1, 10)
 
 func things(type: String) -> Array:
 	return g.things.values().filter(func(t): return t.type == type)

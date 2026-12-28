@@ -41,7 +41,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | 1 bis 9, Mausrad | Schnellleiste |
 | Q | Gegenstand fallen lassen |
 | B | Hausbau: 1 bis 9 wählt das Teil, R dreht, Taste 0 reißt ab und gibt alle Rohstoffe zurück |
-| J, N | jemanden ins Bündnis aufnehmen oder ablehnen |
+| J, N | Einladung in ein Bündnis ansehen oder ablehnen |
 | F1, Esc | Hilfe, Pause |
 
 ## Handwerk
@@ -85,12 +85,13 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 
 ## Bündnisse
 
-Auf dem Server wählt jeder beim ersten Mal ein Bündnis: ein neues gründen oder bei einem bestehenden anfragen, dann entscheidet ein anwesendes Mitglied mit J oder N. Ein Bündnis hat bis zu 6 Mitglieder und eine eigene Insel, es gibt Platz für 8 Bündnisse. Umbenennen und wechseln geht unter Esc, Bündnis. Der Rucksack kommt mit.
+Auf dem Server beginnt jeder allein auf einer eigenen Insel. Unter Esc, Bündnis stehen alle, die gerade online sind: jemanden auswählen, einen Namen vorschlagen, einladen. Ist niemand online, gibt es niemanden einzuladen. Wer eingeladen wird, sieht mit J, was sich ändert, und nimmt an oder lehnt ab. Wer annimmt, zieht mit dem Rucksack auf die Insel des anderen. Dort weht dann die Flagge des Bündnisses, auch auf der Seekarte. Ein Bündnis hat bis zu 6 Mitglieder.
 
+- **Eigene Insel:** Wer allein war und annimmt, bringt seine Insel samt Bauten und Schiff in das Bündnis ein. Beim Verlassen bekommt er beides zurück. Wer nichts mitgebracht hat, beginnt auf einer neuen Insel.
+- **Platz:** Es gibt 8 Heimatinseln. Sind alle vergeben, beginnt man auf einer der größeren unbewohnten Inseln, die noch niemand betreten hat.
 - **Klauen:** Auf fremden Inseln darf man alles mitnehmen, auch wenn die Besitzer nicht da sind.
 - **Fremde Häuser:** Türen sind für andere verschlossen. Mit der Spitzhacke bricht Holz nach 8 Schlägen, eine Steinwand nach 24, siehe „Kaputt schlagen“. Die Hälfte der Rohstoffe ist Beute, anwesende Besitzer werden gewarnt.
 - **Einmaster:** Jedes Bündnis baut sein eigenes Schiff, andere kommen nicht an Bord.
-- Hat ein Bündnis keine Mitglieder mehr, löst es sich auf. Was es gebaut hat, gehört dann niemandem.
 
 ## Server auf Gibeon OS Server
 
@@ -112,7 +113,6 @@ Neu einrichten:
 5. Für Freunde außerhalb des Heimnetzes im Router Port **24680 (UDP)** auf den Server weiterleiten.
 
 Das Spiel verbindet sich beim Start von selbst mit dem Server aus [ui/server.txt](ui/server.txt) (`creaos.duckdns.org`).
-Ein anderer Server lässt sich in den Einstellungen eintragen.
 
 Die Statusseite unter `http://<Server>:24680` zeigt Version und Spieler und bietet das Spiel zum Laden an.
 Das Programm sucht alle 10 Minuten nach einer neuen Version und spielt sie ein, sobald niemand spielt.
@@ -153,7 +153,7 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --
 sh tests/konto.sh                                # Registrieren, Einloggen, Spielstand übernehmen, mit nachgestelltem Forum
 sh tests/schiff.sh                               # zu zweit auf dem Einmaster zur nächsten Insel
 sh tests/gefecht.sh                              # zu zweit im Gefecht
-sh tests/buendnis.sh                             # drei Mitspieler in zwei Bündnissen
+sh tests/buendnis.sh                             # drei Mitspieler: einladen, umziehen, verlassen
 sh tests/update.sh                               # Update im Spiel, nach tools/paket.sh
 ./tools/paket.sh                                 # Pakete nach build/paket/
 ```
@@ -162,9 +162,12 @@ Alle Spielwerte und Rezepte stehen in `scripts/catalog.gd`. Eine neue Version en
 `project.godot` erhöht und nach `main` übernommen wird.
 
 Der Server entscheidet über Insel, Rucksäcke, Tiere und Schiff. Eine Insel ist ein `Game` mit eigenem Spielstand. Sie gehört
-einem Bündnis (`owner_crew`), Spieler und Bauteile tragen dessen Nummer (`crew`). Darauf bauen weitere
-Bündnisse, Kapern und Meutern später auf, heute gibt es ein Bündnis. Die unbewohnten Inseln entstehen aus einer Zahl im
+einem Bündnis (`owner_of`), Spieler und Bauteile tragen dessen Nummer (`crew`). Wer allein spielt, ist ein Bündnis mit einem
+Mitglied. Darauf bauen Kapern und Meutern später auf. Die unbewohnten Inseln entstehen aus einer Zahl im
 Spielstand (`Isles`). Sie schlafen, solange kein Spieler in der Nähe ist, und werden im Hintergrund aufgebaut.
+
+Die Musik im Spiel liegt verschlüsselt im Repository, weil ihre Lizenz sie nur als Teil des Spiels erlaubt, siehe `tools/musik.sh`.
+Ohne den Schlüssel `MUSIK_KEY` entsteht das Spiel ohne sie.
 
 Zum Ausprobieren stellt `-- --solo --schiff` einen fertigen Einmaster an den Strand.
 

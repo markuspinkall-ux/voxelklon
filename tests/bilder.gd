@@ -694,11 +694,60 @@ func _foes() -> int:
 		g._found(n)
 	return 2
 
-func v_buendnis() -> void:
-	own_cam()
-	_foes()
+## Mitspieler, die es nur für das Bild gibt: [Name, Bündnis]
+func _guests(list: Array) -> void:
+	g.set_physics_process(false)   # für sie gibt es keine Verbindung
+	for i in list.size():
+		g.roster[100 + i] = {"name": list[i][0], "skin": 0, "look": {}, "crew": list[i][1]}
+		g.known["bild%d" % i] = {"crew": list[i][1]}
+
+func _crews_open() -> void:
 	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
 	get_node("/root/Main").hud.show_crews(true)
+
+func v_buendnis_leer() -> void:
+	own_cam()
+	_crews_open()
+
+func v_buendnis() -> void:
+	own_cam()
+	_guests([["Anna", g._found("Anna")], ["Jonas", g._found("Jonas")], ["Kalle", g._found("Schwarze Möwen")]])
+	g.known["bild9"] = {"crew": g.next_crew - 1}
+	_crews_open()
+	var c: CrewPanel = get_node("/root/Main").hud.crews
+	await frames(2)
+	c.new_name.text = "Die Rumpiraten"
+	c.list.select(0)
+	c._ready_to_ask()
+
+func v_einladung_hinweis() -> void:
+	own_cam()
+	g.invited = {"by": "Anna", "name": "Die Rumpiraten"}
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+
+func v_einladung() -> void:
+	v_einladung_hinweis()
+	_crews_open()
+
+func _allies() -> void:
+	g.crews[1].name = "Die Rumpiraten"
+	_guests([["Anna", 1], ["Jonas", g._found("Jonas")]])
+	g._hoist()
+
+func v_buendnis_drin() -> void:
+	own_cam()
+	_allies()
+	_crews_open()
+
+func v_flagge() -> void:
+	_allies()
+	var f: Flag = g.flags[0]
+	var side := f.global_basis.z
+	free_cam(f.position + f.global_basis.x * 1.2 + side * 6.0 + Vector3.UP * 2.6, f.position + f.global_basis.x * 0.8 + Vector3.UP * 3.6)
+
+func v_karte_flagge() -> void:
+	_allies()
+	v_karte_fremd()
 
 func v_karte_fremd() -> void:
 	own_cam()
