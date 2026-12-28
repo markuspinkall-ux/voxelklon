@@ -144,6 +144,8 @@ von Fission9, freesound.org/s/581125 und freesound.org/s/534023.
 Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 
+Figuren Barbar und Zwerg (CC0) von Grab3D, grab3d.com: „Barbarian“ und „Dwarf“, vereinfacht, Haltung und Größe angepasst.
+
 Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik im Menü dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay).
