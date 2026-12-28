@@ -9,6 +9,8 @@ const RELOAD := 6.0
 const LEAKS := 6
 const FLOOD := 1.0 / 420.0 # je Leck und Sekunde
 const PUMP := 1.0 / 45.0   # so schnell läuft es ab, wenn alles dicht ist
+const WASH := 0.03        # so viel drückt ein Brecher je Meter Höhe in den Laderaum
+const WASHED := 0.5        # mehr wird es durch Brecher allein nie, ohne Leck sinkt also kein Schiff
 const PATCH := 2           # Holz je Leck
 const STORE := 18
 const DOWN := 9.0          # Sekunden bis zum Untergang
@@ -16,6 +18,7 @@ const DOWN := 9.0          # Sekunden bis zum Untergang
 var game: Game
 var raiders := {}          # Nummer → Raider
 var shots := []            # fliegende Kugeln: [Ort, Tempo, Zeit, Schiff, Kugel im Bild]
+var washed := {}           # Server: Schiff → letzter Brecher, der es getroffen hat
 var going := {}            # Server: sinkende Schiffe und wie viele Sekunden ihnen bleiben
 var loading := {}          # "Schiff/Platz" → Zeitpunkt, ab dem wieder geschossen werden kann
 var next_raider := 1
@@ -354,7 +357,17 @@ func _flood(dt: float) -> void:
 			continue
 		if n > 0 and s.data.get("aboard", []).is_empty():
 			continue   # ein verlassenes Schiff bleibt liegen, wie es ist, auch mit Lecks
-		var to := clampf(w + (n * FLOOD if n > 0 else -PUMP) * dt, 0.0, 1.0)
+		# Im Gewitter läuft das Wasser auf offener See nur langsam ab, die Brecher sind schneller
+		var rough := Waves.storm * Waves.open(s.net_pos.x, s.net_pos.z)
+		var to := clampf(w + (n * FLOOD if n > 0 else -PUMP * lerpf(1.0, 0.2, rough)) * dt, 0.0, 1.0)
+		var b := Waves.breaker(s.id, s.net_pos) if not s.data.get("aboard", []).is_empty() else {}
+		if not b.is_empty() and b.since >= 0.0 and b.since < 2.5 and washed.get(s.id, -1) != b.nr:
+			washed[s.id] = b.nr
+			var most := 1.0 if n > 0 else maxf(WASHED, to)
+			to = minf(to + b.tall * WASH * (1.0 + Waves.storm * 0.4), most)
+			if w < 0.25 and to >= 0.25 and n == 0:
+				for o in s.data.aboard:
+					game._tell(o, "Brecher drücken Wasser in den Laderaum, das Schiff wird langsamer. In ruhigem Wasser läuft es wieder ab.", Color(1, 0.75, 0.5))
 		if to != w:
 			s.data["water"] = to
 			for r in game.roster:
@@ -461,6 +474,7 @@ func clear() -> void:
 	shots.clear()
 	loading.clear()
 	going.clear()
+	washed.clear()
 
 ## Tiefes Wasser, weit genug von jeder Insel
 func open_sea(p: Vector3) -> bool:

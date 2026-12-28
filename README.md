@@ -158,7 +158,9 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res:/
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/saebel.gd   # Säbel, Patronen, Rum
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/kiste.gd  # Holzkiste, kaputt schlagen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/wellen.gd  # Seegang, Brecher, Schwimmen
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/brecher.gd  # Folgen der Brecher
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/krake.gd  # Krake und Tinte
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/harpune.gd  # Harpune und Haifischsteak
 xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd  # Schatzkarte, Flagge gestalten, Spielstände
 sh tests/flagge.sh                               # eine gestaltete Flagge kommt beim Mitspieler an
 sh tests/konto.sh                                # Registrieren, Einloggen, Spielstand übernehmen, Forum und Verwaltung im Spiel, mit nachgestelltem Forum

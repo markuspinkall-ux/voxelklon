@@ -17,6 +17,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	g._board(1, s)
 	await frames(5)
+	s.data["water"] = float(Net.args.get("wasser", "0"))
 	g.clock = float(Net.args.get("uhr", "130"))
 	var at := Vector3(0, Catalog.SHIP_Y, 0)
 	for r in range(150, 1500, 10):
