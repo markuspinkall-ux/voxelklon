@@ -33,8 +33,8 @@ func _ready() -> void:
 	await click(find(menu, "charakter"))
 	var p: CharPanel = menu.get_children().filter(func(c): return c is CharPanel)[0]
 	check(not menu.root.visible and p.size == menu.root.size, "Schild „Charakter“ öffnet die Seite in voller Größe")
-	await click(find(p, "model_pirate_b"))
-	check(p.look.model == "pirate_b" and p.look.hat == "" and find(p, "hat_own") == null and find(p, "vest_1") == null, "Schwertkämpfer hat keinen eigenen Hut und keine Weste")
+	await click(find(p, "model_captain"))
+	check(p.look.model == "captain" and p.look.hat == "own" and find(p, "vest_1") == null, "Kapitän hat seinen eigenen Hut und keine Weste")
 	await click(find(p, "model_pirate"))
 	await click(find(p, "tone_5"))
 	await click(find(p, "hat_hat_tricorn"))
@@ -52,7 +52,7 @@ func _ready() -> void:
 	check(f.get_value("s", "look") == want and f.get_value("s", "player_name") == "Rote Anna", "steht nach einem Neustart noch da")
 	if Net.args.has("out"):
 		get_viewport().get_texture().get_image().save_png(Net.args["out"].replace(".png", "_menue.png"))
-	check(Figure.clean({}, 0) == {"model": "pirate", "hat": "own", "tone": 0, "vest": 0} and Figure.clean({}, 1) == {"model": "pirate_b", "hat": "", "tone": 0, "vest": 0}, "alte Spielstände behalten ihre Figur")
+	check(Figure.clean({}, 0) == {"model": "pirate", "hat": "own", "tone": 0, "vest": 0} and Figure.clean({}, 1) == {"model": "captain", "hat": "own", "tone": 0, "vest": 0}, "alte Spielstände bekommen Seebär oder Kapitän")
 	check(Figure.clean({"model": "../x", "hat": 7, "tone": 99, "vest": "a"}) == {"model": "pirate", "hat": "own", "tone": Figure.TONES.size() - 1, "vest": 0}, "Unsinn aus dem Netz wird ersetzt")
 	for m in Figure.MODELS:
 		for h in Figure.HATS:

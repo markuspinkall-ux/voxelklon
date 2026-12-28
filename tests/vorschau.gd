@@ -6,7 +6,7 @@ extends Node
 
 const LOOKS := [
 	{"model": "pirate", "tone": 2, "hat": "hat_tricorn", "vest": 1},
-	{"model": "pirate_b", "tone": 1, "hat": "hat_captain"},
+	{"model": "captain", "tone": 5, "hat": "hat_captain"},
 	{"model": "pirate", "tone": 6, "hat": "hat_captain", "vest": 2},
 	{"model": "captain", "tone": 0, "hat": "own"}]
 var out: String

@@ -64,7 +64,7 @@ func _ready() -> void:
 		check(main.menu and Net.args["expect"] in main.menu.notice, "Abgelehnt mit „%s“" % (main.menu.notice if main.menu else "nichts"))
 		return get_tree().quit(fails)
 	var back := Net.args.has("zurueck")
-	const LOOKS := {"A": {"model": "pirate_b", "hat": "hat_captain", "tone": 4, "vest": 0}, "B": {"model": "pirate", "hat": "hat_tricorn", "tone": 6, "vest": 3}}
+	const LOOKS := {"A": {"model": "captain", "hat": "hat_captain", "tone": 4, "vest": 0}, "B": {"model": "pirate", "hat": "hat_tricorn", "tone": 6, "vest": 3}}
 	Cfg.look = {} if back else LOOKS.get(Cfg.player_name, {})   # beim zweiten Mal gilt, was der Server gespeichert hat
 	await enlist()
 	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == (1 if back else 2), 45)

@@ -4,19 +4,16 @@ class_name Figure
 
 ## skin: Flächen mit Haut und ihre mittlere Farbe. head: Mitte des Kopfs, Blickrichtung, Breite für Hüte.
 ## torso, mid, half, front: Bereich der Weste, fehlt er, gibt es keine.
-## own: Kästen um den Hut, der schon zum Modell gehört. bun: Haare, die unter keinen Hut passen. loose: Fläche, in der beides liegt.
+## own: Kästen um den Hut, der schon zum Modell gehört. loose: Fläche, in der er liegt.
 ## dark: ab welcher Helligkeit eine Farbe als Haut zählt. stride: Schrittweite, kleiner unter langen Mänteln.
 const MODELS := {
 	"pirate": {"title": "Seebär", "skin": [1], "mean": Color(0.88, 0.56, 0.41),
 		"head": Vector3(0.06, 1.512, 0.092), "yaw": 160.0, "width": 0.46, "tilt": 9.0,
-		"own": [AABB(Vector3(-0.13, 1.485, -0.01), Vector3(0.36, 0.21, 0.26)), AABB(Vector3(-0.031, 1.465, 0.005), Vector3(0.17, 0.1, 0.15))], "bun": [], "loose": 0,
+		"own": [AABB(Vector3(-0.13, 1.485, -0.01), Vector3(0.36, 0.21, 0.26)), AABB(Vector3(-0.031, 1.465, 0.005), Vector3(0.17, 0.1, 0.15))], "loose": 0,
 		"torso": Vector2(0.86, 1.33), "mid": Vector2(0.02, 0.05), "half": 0.33, "front": 170.0},
-	"pirate_b": {"title": "Schwertkämpfer", "skin": [1, 2, 3], "mean": Color(0.89, 0.75, 0.64),
-		"head": Vector3(0.0, 1.7, -0.18), "yaw": 135.0, "width": 0.46,
-		"own": [], "bun": [AABB(Vector3(-0.21, 1.725, -0.16), Vector3(0.16, 0.15, 0.16))], "loose": 1},
 	"captain": {"title": "Kapitän", "skin": [1], "mean": Color(0.68, 0.52, 0.44), "dark": 0.2, "stride": 0.45,
 		"head": Vector3(0.018, 1.715, -0.075), "yaw": 180.0, "width": 0.5,
-		"own": [AABB(Vector3(-1, 1.5, -1), Vector3(2, 1, 2))], "bun": [], "loose": 2},
+		"own": [AABB(Vector3(-1, 1.5, -1), Vector3(2, 1, 2))], "loose": 2},
 }
 const HATS := {"": "Ohne Hut", "own": "Eigener Hut", "hat_tricorn": "Totenkopf-Dreispitz", "hat_captain": "Alter Dreispitz"}
 const TONES := [Color(0, 0, 0, 0), Color("e9c3a6"), Color("dbab85"), Color("c98f63"), Color("a86e45"), Color("7c4a2c"), Color("55311e"), Color("38211a")]
@@ -93,7 +90,7 @@ static func _material(code: String, set_: Dictionary) -> ShaderMaterial:
 	return m
 
 ## Macht aus einer Angabe aus dem Netz oder einem alten Spielstand ein gültiges Aussehen. Unbekanntes fällt weg.
-## skin ist die Nummer der Figur aus Ständen bis 0.5.1.
+## skin ist die Nummer der Figur aus Ständen bis 0.5.1. Nummer 1 war der Schwertkämpfer, der jetzt der Kapitän ist.
 static func clean(look: Dictionary, skin := 0) -> Dictionary:
 	var model = look.get("model")
 	if not (model is String and MODELS.has(model)):
@@ -112,9 +109,7 @@ static func build(look: Dictionary) -> Node3D:
 	var root := Catalog.scene(look.model)
 	var hat: String = look.get("hat", "own")
 	var mi: MeshInstance3D = root.find_children("*", "MeshInstance3D", true, false)[0]
-	var cut: Array = [] if hat == "own" else d.own.duplicate()
-	if hat not in ["", "own"]:
-		cut += d.bun
+	var cut: Array = [] if hat == "own" else d.own
 	var source := mi.mesh
 	if not cut.is_empty():
 		mi.mesh = _without(source, d.loose, cut)
