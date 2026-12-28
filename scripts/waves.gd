@@ -49,6 +49,10 @@ static func at(x: float, z: float) -> float:
 	var o := open(x, z)
 	return o * _swell(x, z) if o > 0.0 else 0.0
 
+## So tief liegen dort die tiefsten Täler
+static func trough(x: float, z: float) -> float:
+	return -open(x, z) * trains[0].w * 2.0 if trains.size() > 0 else 0.0
+
 static func _swell(x: float, z: float) -> float:
 	var h := 0.0
 	for t in trains:

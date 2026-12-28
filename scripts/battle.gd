@@ -291,7 +291,7 @@ func _fly(dt: float) -> void:
 				over = true
 				if game.is_server:
 					_hit(s, e[0], e[3])
-			elif e[0].y < game.water(e[0]):
+			elif e[0].y < minf(game.water(e[0]), Waves.trough(e[0].x, e[0].z)):   # flache Schüsse gehen durch einen Wellenkamm hindurch
 				over = true
 				game.fx.sound("plunge", e[0])
 				game.fx.puff(Vector3(e[0].x, game.water(e[0]) + 0.2, e[0].z), Color(0.92, 0.97, 1.0), 26)
