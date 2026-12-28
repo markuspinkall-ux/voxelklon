@@ -350,6 +350,8 @@ func _flood(dt: float) -> void:
 		if s.data.has("sinking") or w >= 1.0:
 			_founder(s)
 			continue
+		if n > 0 and s.data.get("aboard", []).is_empty():
+			continue   # ein verlassenes Schiff bleibt liegen, wie es ist, auch mit Lecks
 		var to := clampf(w + (n * FLOOD if n > 0 else -PUMP) * dt, 0.0, 1.0)
 		if to != w:
 			s.data["water"] = to

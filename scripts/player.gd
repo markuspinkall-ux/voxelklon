@@ -553,7 +553,7 @@ func _in_boat(dt: float, b: Thing, active: bool) -> void:
 		var to := b.position - Vector3(sin(yaw), 0, cos(yaw)) * row * dt
 		var isle := game.isle_of(b.position)
 		edge_t -= dt
-		if isle.from_mid(to) > Catalog.BOAT_LIMIT and isle.from_mid(to) > isle.from_mid(b.position):
+		if isle.from_mid(to) > Catalog.BOAT_LIMIT and isle.from_mid(to) > isle.from_mid(b.position) and not game.boat_free(b.position, game.crew_of(peer)):
 			to = b.position
 			row = 0.0
 			if edge_t <= 0.0 and push != 0.0:
