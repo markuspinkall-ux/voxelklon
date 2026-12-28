@@ -166,8 +166,8 @@ einem Bündnis (`owner_of`), Spieler und Bauteile tragen dessen Nummer (`crew`).
 Mitglied. Darauf bauen Kapern und Meutern später auf. Die unbewohnten Inseln entstehen aus einer Zahl im
 Spielstand (`Isles`). Sie schlafen, solange kein Spieler in der Nähe ist, und werden im Hintergrund aufgebaut.
 
-Die Musik im Spiel liegt verschlüsselt im Repository, weil ihre Lizenz sie nur als Teil des Spiels erlaubt, siehe `tools/musik.sh`.
-Ohne den Schlüssel `MUSIK_KEY` entsteht das Spiel ohne sie.
+Die Musik für Menü und Spiel liegt verschlüsselt im Repository, weil ihre Lizenz sie nur als Teil des Spiels erlaubt, siehe `tools/musik.sh`.
+Ohne den Schlüssel `MUSIK_KEY` entsteht das Spiel ohne Musik.
 
 Zum Ausprobieren stellt `-- --solo --schiff` einen fertigen Einmaster an den Strand.
 
