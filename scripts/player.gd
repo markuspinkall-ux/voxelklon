@@ -25,6 +25,7 @@ var shape: CollisionShape3D
 
 # Eigene Figur
 var cam: Camera3D
+var neck: Node3D         # neigt den Blick mit dem Schiff oder Boot
 var hand: Node3D
 var held := ""           # Gegenstand, der gerade gezeigt wird
 var held_node: Node3D
@@ -141,7 +142,7 @@ func _show_remote(dt: float) -> void:
 		m.set_shader_parameter("amount", minf(speed * 0.25, 1.0))
 		m.set_shader_parameter("step_", stride)
 	Figure.move(model, figure, speed if alive() else 0.0)
-	var swim := position.y < Terrain.WATER - 1.0
+	var swim := position.y < game.water(position) - 1.0
 	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
 	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)
 	label.modulate = tint if alive() else Color(1, 0.4, 0.4)
@@ -154,7 +155,9 @@ func _setup_local() -> void:
 	cam.fov = Cfg.fov
 	cam.near = 0.04
 	cam.far = 3200
-	add_child(cam)
+	neck = Node3D.new()
+	add_child(neck)
+	neck.add_child(cam)
 	cam.make_current()
 	hand = Node3D.new()
 	cam.add_child(hand)
@@ -319,9 +322,9 @@ func _physics_process(dt: float) -> void:
 		send_t = 0.05
 		game.srv_state.rpc_id(1, deck if on_ship else position, rotation.y, pitch, sel, 1 if on_ship else 0)
 		if on_ship and game.helmsman() == peer:
-			game.srv_ship.rpc_id(1, game.big.position, game.big.rotation.y, way, rudder)
+			game.srv_ship.rpc_id(1, game.big.rest(), game.big.rotation.y, way, rudder)
 		if boat and boat.data[0] == peer:
-			game.srv_boat.rpc_id(1, boat.position, boat.rotation.y)
+			game.srv_boat.rpc_id(1, boat.rest(), boat.rotation.y)
 	_aim_at()
 	fire_t -= dt
 	_reloading(dt)
@@ -389,8 +392,9 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 		sail = minf(sail, 0.0)
 		if game.ship_room(to, yaw) < now:
 			yaw = s.rotation.y
-	to.y = lerpf(s.position.y, lerpf(Catalog.SHIP_Y, Catalog.SHIP_LAND, clampf(-game.ship_room(to, yaw) / 0.9, 0.0, 1.0)), minf(1.0, dt * 1.5))
-	s.position = to
+	to.y = lerpf(s.level, lerpf(Catalog.SHIP_Y, Catalog.SHIP_LAND, clampf(-game.ship_room(to, yaw) / 0.9, 0.0, 1.0)), minf(1.0, dt * 1.5))
+	s.position = Vector3(to.x, s.position.y, to.z)
+	s.level = to.y
 	s.rotation.y = yaw
 	s.net_pos = to
 	s.net_yaw = yaw
@@ -528,6 +532,16 @@ func _stand() -> void:
 	rotation.y += angle_difference(ship_yaw, game.big.rotation.y)
 	ship_yaw = game.big.rotation.y
 	position = game.big.to_global(deck)
+	_lean(game.big)
+
+## Neigt den Blick mit dem Deck unter den Füßen, sonst richtet er sich wieder auf
+func _lean(on: Node3D) -> void:
+	if on == null:
+		neck.basis = neck.basis.orthonormalized().slerp(Basis.IDENTITY, minf(1.0, get_process_delta_time() * 6.0))
+		return
+	var tilt := on.global_basis.orthonormalized() * Basis(Vector3.UP, -on.rotation.y)
+	var own := Basis(Vector3.UP, rotation.y)
+	neck.basis = own.inverse() * tilt * own
 
 ## Im Boot: Der erste Platz rudert mit W und S und lenkt mit A und D. Umsehen und stechen gehen weiter.
 func _in_boat(dt: float, b: Thing, active: bool) -> void:
@@ -553,7 +567,7 @@ func _in_boat(dt: float, b: Thing, active: bool) -> void:
 				game.message.emit("Weiter hinaus trägt dich das Fischerboot nicht. Dafür brauchst du den Einmaster.", Color(1, 0.85, 0.6))
 		var room := game.boat_room(to, yaw)
 		if room >= 0.0 or room >= game.boat_room(b.position, before):
-			b.position = to
+			b.position = Vector3(to.x, b.position.y, to.z)
 			b.rotation.y = yaw
 		else:
 			row = 0.0
@@ -571,6 +585,8 @@ func _in_boat(dt: float, b: Thing, active: bool) -> void:
 
 var boat_yaw := INF      # Richtung des Boots beim letzten Mal
 
+var tide := 0.0          # Wasserhöhe beim letzten Schritt
+
 func _move(dt: float, wish: Vector3, active: bool) -> void:
 	var isle := game.isle_of(position)
 	if isle.state != Terrain.AWAKE and isle.from_mid(position) < Terrain.HALF * 1.4:   # der Boden entsteht gerade
@@ -579,7 +595,10 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 	var sp := 7.0 if sprint else 4.6
 	if hunger <= 0.0 or thirst <= 0.0:
 		sp = 3.4
-	var deep := Terrain.WATER - position.y
+	var level := game.water(position)
+	var rise := clampf((level - tide) / dt, -4.0, 4.0) if absf(level - tide) < 1.0 else 0.0
+	tide = level
+	var deep := level - position.y
 	var swim := deep > 1.15
 	if deep > 0.45:
 		sp *= 0.6
@@ -603,6 +622,7 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 		elif deep > 1.75 or (ahead > 0.1 and pitch < -0.6):
 			up = ahead * sin(pitch) * sp + (0.25 if ahead < 0.1 else 0.0)
 		velocity.y = lerpf(velocity.y, up, minf(1.0, dt * 5.0))
+		position.y += rise * dt   # die Wellen tragen einen mit
 	elif is_on_floor():
 		if jump:
 			velocity.y = 5.6
@@ -691,13 +711,14 @@ func _paint(m: Material) -> void:
 ## Das Meer in Reichweite: die angeschaute Stelle, sonst da, wo man selbst im Wasser steht. INF: keins
 func sea_ahead() -> Vector3:
 	var from := cam.global_position
+	var level := game.water(position)
 	var ahead := -cam.global_basis.z
-	if ahead.y < -0.05 and from.y > Terrain.WATER:
-		var way := (from.y - Terrain.WATER) / -ahead.y
+	if ahead.y < -0.05 and from.y > level:
+		var way := (from.y - level) / -ahead.y
 		var to := from + ahead * way
 		if way < 6.0 and game.height(to.x, to.z) < Terrain.WATER and _ray(way, Catalog.SOLID).is_empty():
 			return to
-	return Vector3(position.x, Terrain.WATER, position.z) if Terrain.WATER - position.y > 0.1 else Vector3.INF
+	return Vector3(position.x, level, position.z) if level - position.y > 0.1 else Vector3.INF
 
 ## Platz des Eimers oder Krugs, den E hier im Meer füllt, sonst -1. Steckt er im Rucksack, muss man aufs Wasser schauen,
 ## sonst stünde der Hinweis beim Schwimmen ständig im Bild.
@@ -989,8 +1010,14 @@ func _process(dt: float) -> void:
 		if game.visual:
 			_show_remote(dt)
 		return
+	var boat := game.boat_of(peer)
 	if alive() and game.aboard(peer):   # das Schiff bewegt sich in jedem Bild
 		_stand()
+	elif alive() and boat:
+		position = boat.to_global(Catalog.SEATS[maxi(0, boat.data.find(peer))])
+		_lean(boat)
+	else:
+		_lean(null)
 	var v := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor():
 		var before := int(bob / PI)

@@ -1219,3 +1219,38 @@ func v_schoepfen() -> void:
 	var to: Vector3 = g.home.coast_at(1.0, 2.5) - p.position
 	p.rotation.y = atan2(-to.x, -to.z)
 	p.pitch = -0.38
+
+## Ein Zierschwarm neben der Kamera: Art, Blick vom Schwarm aus, Taucher im Bild
+func _shoal(kind: String, eye: Vector3, under := true) -> void:
+	g.clock = Catalog.DAY * 0.15
+	var sh: Shoals = g.find_children("*", "Shoals", false, false)[0]
+	var at := shore(0.0, -6.5)   # shore zählt nach innen
+	p.frozen = true
+	p.position = g.terrain.at(0, 0)
+	free_cam(at + Vector3(1, 1, 1), at)
+	await frames(10)
+	var n := 0
+	for s in sh.shoals:
+		if kind == "" or s.kind == kind:
+			sh.place(s, at + Vector3(n * 0.9 - 0.6, 0, n * 0.7 - 0.4))
+			n += 1
+			if kind != "" or n == 4:
+				break
+	await frames(50)
+	var mid := Vector3.ZERO
+	var s0: Shoals.Shoal = sh.shoals.filter(func(s): return kind == "" or s.kind == kind)[0]
+	for q in s0.pos:
+		mid += q / s0.pos.size()
+	var land := (Vector3(g.terrain.mid.x, 0, g.terrain.mid.y) - mid).normalized()
+	var right := Vector3(-land.z, 0, land.x)
+	var from := mid + right * eye.x + land * eye.z + Vector3.UP * eye.y
+	if under:
+		from.y = clampf(from.y, g.terrain.height(from.x, from.z) + 0.25, Terrain.WATER - 0.25)
+	free_cam(from, mid)
+
+func v_schwarm_gelb() -> void: await _shoal("tang_yellow", Vector3(1.0, 0.0, -1.9))
+func v_schwarm_blau() -> void: await _shoal("tang_blue", Vector3(1.0, 0.0, -1.9))
+func v_schwarm_halfter() -> void: await _shoal("idol", Vector3(0.8, 0.0, -1.5))
+func v_schwarm_clown() -> void: await _shoal("clownfish", Vector3(0.5, 0.0, -1.0))
+func v_schwarm_bunt() -> void: await _shoal("", Vector3(1.4, 0.1, -2.4))
+func v_schwarm_ufer() -> void: await _shoal("", Vector3(1.0, 1.9, 2.6), false)

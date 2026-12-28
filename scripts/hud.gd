@@ -127,7 +127,7 @@ class Overlay extends Control:
 			var a := p.hurt_dir - PI / 2
 			draw_arc(c, 150, a - 0.45, a + 0.45, 20, Color(1, 0.2, 0.15, p.hurt * 0.9), 12)
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.7, 0, 0, p.hurt * 0.16))
-		if p.alive() and p.position.y < Terrain.WATER - 1.55:
+		if p.alive() and p.cam and hud.game.under(p.cam.global_position):
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.3, 0.4, 0.18))
 
 func _ready() -> void:
