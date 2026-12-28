@@ -9,7 +9,8 @@ var def := {}
 var hp := 0.0        # bei Fundstücken die Anzahl
 var parent_id := 0
 var crew := 0        # Bündnis, dem es gehört. 0: niemandem
-var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände. Boot: wer darin sitzt
+var sill := false    # Wand auf einer Wand: eine Leiste schliesst die Fuge dazwischen
+var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände. Boot: wer darin sitzt. Passstück am Haus: Umriss, siehe Fit
 var model: Node3D
 var door: Node3D
 var door_shape: CollisionShape3D
@@ -73,12 +74,24 @@ func setup(d: Array, visual: bool) -> void:
 			collision_layer = Catalog.L_PICKUP if def.has("soft") else Catalog.L_PROP
 	if type == "mine":
 		_shape(Mine.collision(), Vector3.ZERO)
-	for c in def.get("col", []):
+	var fit: PackedVector2Array = d[6].fit if def.kind == "build" and d[6] is Dictionary and d[6].has("fit") else PackedVector2Array()
+	if not fit.is_empty():
+		var body := ConvexPolygonShape3D.new()
+		body.points = Fit.solid(type, fit)
+		_shape(body, Vector3.ZERO)
+	if fit.is_empty() and def.get("slot", "") == "wall" and game:
+		var below: Thing = game.things.get(parent_id)
+		sill = below != null and below.def.get("slot", "") == "wall"
+	if sill:
+		var bar := BoxShape3D.new()
+		bar.size = Vector3(3, 0.12, 0.2)
+		_shape(bar, Vector3(0, -0.05, 0))
+	for c in (def.get("col", []) if fit.is_empty() else []):
 		var b := BoxShape3D.new()
 		b.size = c[1]
 		door_shape = _shape(b, c[0])
 	for k in ["hull", "hull_z"]:
-		if def.has(k):
+		if def.has(k) and fit.is_empty():
 			var v := ConvexPolygonShape3D.new()
 			var pts := PackedVector3Array()
 			for p in def[k]:
@@ -87,7 +100,7 @@ func setup(d: Array, visual: bool) -> void:
 			v.points = pts
 			_shape(v, Vector3.ZERO)
 	if visual:
-		_visual()
+		_visual(fit)
 	set_data(d[6])
 
 func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
@@ -137,8 +150,12 @@ static func _leaf() -> Node3D:
 	hinge.add_child(Catalog.scene("house#Door"))
 	return hinge
 
-func _visual() -> void:
-	model = make_model(type)
+func _visual(fit: PackedVector2Array) -> void:
+	model = make_model(type) if fit.is_empty() else Fit.model(type, fit)
+	if sill:
+		var bar := Fit.model("h_clay_fill" if def.has("clay") else "h_wall", Fit.rect(Rect2(-1.5, 2.48, 3, 0.12)))
+		bar.position.y = -2.59
+		model.add_child(bar)
 	add_child(model)
 	if def.kind == "pickup" and Catalog.LONG.has(def.item):
 		var size: float = Catalog.LONG[def.item]
@@ -163,7 +180,7 @@ func _visual() -> void:
 		if game:
 			model.quaternion = Quaternion(Vector3.UP, (_slope() * Basis(Vector3.UP, rotation.y)).normalized())
 	elif type == "h_floor":
-		if game and position.y - game.height(position.x, position.z) < 2.2:
+		if game and fit.is_empty() and position.y - game.height(position.x, position.z) < 2.2:
 			model.add_child(Catalog.scene("house#h_stilts"))
 	elif def.kind == "fire":
 		_flames()

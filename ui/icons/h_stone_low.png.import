@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ch4bwxymue1j2"
-path="res://.godot/imported/h_clay.png-b16f5c5b8a99511fba28e35b310a2989.ctex"
+uid="uid://dt74f1vqqq6l2"
+path="res://.godot/imported/h_stone_low.png-2d509a2e731d1e02ad2e0673b75761b2.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://ui/icons/h_clay.png"
-dest_files=["res://.godot/imported/h_clay.png-b16f5c5b8a99511fba28e35b310a2989.ctex"]
+source_file="res://ui/icons/h_stone_low.png"
+dest_files=["res://.godot/imported/h_stone_low.png-2d509a2e731d1e02ad2e0673b75761b2.ctex"]
 
 [params]
 

@@ -53,7 +53,7 @@ const ITEMS := {
 	"powder": {"name": "Schwarzpulver", "max": 64, "model": "powder"},
 	"ore": {"name": "Erz", "max": 64, "model": "ore_pile", "zoom": 0.3},
 	"earth": {"name": "Erde", "max": 64, "model": "earth", "mud": Color(0.42, 0.33, 0.27)},
-	"clay": {"name": "Lehm", "max": 64, "model": "clay", "mud": Color(0.95, 0.92, 0.9)},
+	"clay": {"name": "Lehm", "max": 64, "model": "clay", "reach": 4.5, "mud": Color(0.95, 0.92, 0.9)},
 	"bucket": {"name": "Eimer (leer)", "max": 1, "model": "bucket", "hold": [Vector3(0.6, 0.95, 0.55), Vector3(10, 30, 0), 0.8]},
 	"bucket_full": {"name": "Eimer mit Wasser", "max": 1, "model": "bucket", "hold": [Vector3(0.6, 0.95, 0.55), Vector3(10, 30, 0), 0.8], "water": true, "food": [0.0, 100.0], "leaves": "bucket"},
 	"furnace": {"name": "Schmelzofen", "max": 1, "model": "furnace", "zoom": 0.24},
@@ -135,9 +135,9 @@ const THINGS := {
 	"h_roof": {"kind": "build", "slot": "roof", "name": "Dach", "model": "house#h_roof", "mid": 1.0, "cost": {"wood": 5}, "hull": [Vector3(1.5, -0.15, 1.74), Vector3(1.5, 0.02, 1.74), Vector3(1.5, 2.1, -1.5), Vector3(1.5, 2.27, -1.5)]},
 	"h_gable": {"kind": "build", "slot": "gable", "name": "Giebel", "model": "house#h_gable", "mid": 0.7, "cost": {"wood": 3}, "hull_z": [Vector3(-1.5, 0, 0.1), Vector3(1.5, 0, 0.1), Vector3(-1.5, 2.1, 0.1)]},
 	# Verstärkung aussen oder innen an einer Holzwand. "on": passende Wand, "hole": Öffnung bleibt frei
-	"h_stone": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Steinwand", "hole": Rect2(), "mid": 1.3, "cost": {"stone": 8}, "col": [[Vector3(0, 1.35, 0.2), Vector3(3.1, 2.7, 0.22)]]},
-	"h_stone_door": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 2.16), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF},
-	"h_stone_window": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Steinwand mit Fenster", "hole": Rect2(-0.72, 0.92, 1.44, 1.24), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF + [[Vector3(0, 0.46, 0.2), Vector3(1.44, 0.92, 0.22)]]},
+	"h_stone": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Hohe Steinwand", "hole": Rect2(), "mid": 1.3, "cost": {"stone": 8}, "col": [[Vector3(0, 1.35, 0.2), Vector3(3.1, 2.7, 0.22)]]},
+	"h_stone_door": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Hohe Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 2.16), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF},
+	"h_stone_window": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Hohe Steinwand mit Fenster", "hole": Rect2(-0.72, 0.92, 1.44, 1.24), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF + [[Vector3(0, 0.46, 0.2), Vector3(1.44, 0.92, 0.22)]]},
 	"h_stone_low": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Halbhohe Steinwand", "hole": Rect2(), "top": 1.35, "mid": 1.3, "cost": {"stone": 4}, "col": [[Vector3(0, 0.67, 0.2), Vector3(3.1, 1.35, 0.22)]]},
 	"h_stone_door_low": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Halbhohe Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 1.35), "top": 1.35, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(-1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)], [Vector3(1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)]]},
 	"h_stone_window_low": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Halbhohe Steinwand unter dem Fenster", "hole": Rect2(), "top": 0.92, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(0, 0.46, 0.2), Vector3(3.1, 0.92, 0.22)]]},
@@ -150,9 +150,9 @@ const THINGS := {
 	"h_clay_gable": {"kind": "build", "slot": "gable", "name": "Lehmgiebel", "clay": true, "solid": 0.12, "mid": 0.7, "cost": {"clay": 3}, "hull_z": [Vector3(-1.5, 0, 0.12), Vector3(1.5, 0, 0.12), Vector3(-1.5, 2.1, 0.12)]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
-const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_clay"]
-const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
-const CLAYS := ["h_clay", "h_clay_door", "h_clay_window", "h_clay_cover", "h_clay_fill", "h_clay_gable"]   # ebenso
+const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_stone_low"]
+const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü eine hohe und eine halbhohe, die Wand dahinter bestimmt die Form
+const CLAYS := ["h_clay", "h_clay_door", "h_clay_window", "h_clay_cover", "h_clay_fill", "h_clay_gable"]   # nicht im Baumenü: Lehm in die Hand nehmen und die Wand anklicken
 
 ## Inhalt der Schatztruhen: Gold, Holz und Seile sind immer dabei, manchmal noch anderes Baumaterial.
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.

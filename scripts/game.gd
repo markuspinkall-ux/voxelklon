@@ -490,7 +490,7 @@ func housed(p: Vector3, more := 0.0) -> bool:
 	for t in things.values():
 		if t.type == "h_floor" and absf(t.position.x - p.x) < 4.0 + more and absf(t.position.z - p.z) < 4.0 + more:
 			var d: Vector3 = t.to_local(p)
-			if absf(d.x) < 1.6 + more and absf(d.z) < 1.6 + more:
+			if Fit.holds(Fit.outline(t), Vector2(d.x, d.z), 0.1 + more):
 				return true
 	return false
 
@@ -2413,7 +2413,7 @@ func _surface(from: Vector3, without: Thing = null) -> float:
 func _on_floor(f: Thing, lo: float, hi: float) -> Array:
 	return things.values().filter(func(t):
 		var d: Vector3 = (t.position - f.position).rotated(Vector3.UP, -f.rotation.y)
-		return t.def.kind == "pickup" and absf(d.x) < 1.5 and absf(d.z) < 1.5 and d.y > lo and d.y < hi)
+		return t.def.kind == "pickup" and absf(d.x) < 1.5 and absf(d.z) < 1.5 and d.y > lo and d.y < hi and Fit.holds(Fit.outline(f), Vector2(d.x, d.z)))
 
 func _move_pickup(t: Thing, y: float) -> void:
 	_all("cl_gone", [t.id, false])
@@ -2518,7 +2518,7 @@ func cl_dug(p: Vector3) -> void:
 func cl_made(item: String) -> void:
 	if visual:
 		Sfx.play("craft", 0.05)
-		message.emit("%s hergestellt" % Catalog.ITEMS[item].name, Color(0.7, 1, 0.8))
+		message.emit("%s hergestellt%s" % [Catalog.ITEMS[item].name, ". Nimm ihn in die Hand und klicke eine Holzwand an" if item == "clay" else ""], Color(0.7, 1, 0.8))
 
 func _reach(id: int, t: Thing) -> bool:
 	return t != null and players[id].net_pos.distance_to(t.position) < (18.0 if t.type == "ship" else 6.5)
@@ -3080,7 +3080,7 @@ func ship_spot(p: Vector3) -> Dictionary:
 	var d := isle.coast_at(a, 9.0)
 	return {"pos": Vector3(d.x, Terrain.WATER + Catalog.SHIP_LAND, d.z), "yaw": PI / 2 - a, "parent": 0}
 
-func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0) -> String:
+func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0, fit := PackedVector2Array()) -> String:
 	if things.has(parent) and foreign(things[parent], crew):
 		return "Das gehört „%s“." % crews[things[parent].crew].name
 	if isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5):
@@ -3116,15 +3116,17 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 			if t.def.kind in ["node", "fire", "desk", "furnace", "box", "chest", "spring"] and not t.def.has("soft") and t.position.distance_to(pos) < (0.75 if type == "box" and t.def.kind == "box" else 1.4):
 				return "%s steht im Weg." % t.def.name
 		return ""
-	return Building.check(self, type, pos, yaw, parent, who)
+	return Building.check(self, type, pos, yaw, parent, who, fit)
 
 @rpc("any_peer", "call_local", "reliable")
-func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) -> void:
+func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, gap := Vector3.INF) -> void:   # gap: ein Punkt in der Lücke
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES + Catalog.CLAYS or type in PLACED + ["ship"]):
 		return
 	var inv: Inv = stats[id].inv
 	var why := ""
+	var fit := PackedVector2Array()
+	var cost := {}
 	if type == "ship":
 		var spot := ship_spot(players[id].net_pos)
 		pos = spot.pos
@@ -3133,10 +3135,24 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 			why = "Dafür brauchst du die Blaupause."
 	elif type in PLACED and Catalog.PLACE.get(_held(id, sel), "") != type:
 		why = "Das hast du nicht in der Hand."
-	elif Catalog.THINGS[type].kind == "build" and not inv.has_all(Catalog.THINGS[type].cost):
-		why = "Dir fehlt %s." % Catalog.stuff(type)
+	elif Catalog.THINGS[type].kind == "build":
+		if gap.is_finite() and Fit.bends(type) == type:
+			var r := Fit.again(things, type, pos, yaw, parent, gap)
+			if r.is_empty():
+				why = "Hier ist keine Lücke mehr."
+			else:
+				fit = r.fit
+				if parent == 0:
+					parent = r.on[0]
+				if r.on.any(func(i): return foreign(things[i], stats[id].crew)):
+					why = "Daneben steht ein fremdes Haus."
+		elif Catalog.THINGS[type].slot == "stone" and things.has(parent) and Fit.fitted(things[parent]):
+			fit = Building.layer(things[parent], yaw)
+		cost = Fit.cost(type, fit)
+		if why == "" and not inv.has_all(cost):
+			why = "Dir fehlt %s." % Catalog.stuff(type)
 	if why == "":
-		why = check_place(type, pos, yaw, parent, players[id].net_pos, stats[id].crew)
+		why = check_place(type, pos, yaw, parent, players[id].net_pos, stats[id].crew, fit)
 	if why != "":
 		_tell(id, why)
 		return
@@ -3147,13 +3163,15 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 		yaw = h.yaw
 		parent = 0
 		data = h.data
+	if not fit.is_empty():
+		data = {"fit": fit}
 	if type == "boat":
 		pos.y = Catalog.BOAT_Y
 	if type in PLACED:
 		inv.use_slot(sel)
 	elif type != "ship":
-		for k in Catalog.THINGS[type].cost:
-			inv.take(k, Catalog.THINGS[type].cost[k])
+		for k in cost:
+			inv.take(k, cost[k])
 	_send_inv(id)
 	# Gras und Fundstücke unter dem neuen Teil wegräumen
 	for t in things.values():

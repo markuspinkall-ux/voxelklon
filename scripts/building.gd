@@ -1,12 +1,13 @@
 class_name Building
 ## Hausbau im Raster von 3 m. Ein Boden steht frei im Gelände, alles andere rastet an vorhandenen Teilen ein.
+## Wo das Raster nicht aufgeht, passen sich Wand, Boden und Dach in der Größe an, siehe Fit.
 
 ## Alle Plätze, an die ein Bauteil passt: [Ort, Drehung, Nummer des Teils, an dem es hängt]
 static func places(things: Dictionary, type: String, near: Vector3) -> Array:
 	var slot: String = Catalog.THINGS[type].slot
 	var out := []
 	for t in things.values():
-		if t.def.kind != "build" or t.position.distance_to(near) > 12.0:
+		if t.def.kind != "build" or t.position.distance_to(near) > 12.0 or (slot != "stone" and Fit.fitted(t)):
 			continue
 		var xf := Transform3D(Basis(Vector3.UP, t.rotation.y), t.position)
 		var put := func(p: Vector3, turn: float) -> void: out.append([xf * p, wrapf(t.rotation.y + turn, -PI, PI), t.id])
@@ -39,6 +40,8 @@ static func places(things: Dictionary, type: String, near: Vector3) -> Array:
 				for s in [-1.5, 1.5]:
 					for k in 4:
 						put.call(Vector3(0, Catalog.WALL_H - 0.1, s), k * PI / 2)
+			["roof", "floor"]:   # flacher First zwischen zwei Dächern
+				put.call(Vector3(0, 2.17, -Catalog.CELL), 0.0)
 			["roof", "roof"]:
 				put.call(Vector3(Catalog.CELL, 0, 0), 0.0)
 				put.call(Vector3(-Catalog.CELL, 0, 0), 0.0)
@@ -46,17 +49,47 @@ static func places(things: Dictionary, type: String, near: Vector3) -> Array:
 				put.call(Vector3(0, Catalog.ROOF_H, -Catalog.CELL), 0.0)
 	return out
 
-static func taken(things: Dictionary, type: String, pos: Vector3) -> bool:
+## near: so nah am selben Platz gilt er als besetzt
+static func taken(things: Dictionary, type: String, pos: Vector3, yaw: float, near := 0.5) -> bool:
 	var slot: String = Catalog.THINGS[type].slot
 	for t in things.values():
-		if t.def.kind == "build" and t.def.slot == slot and t.position.distance_to(pos) < 0.5:
+		if t.def.kind == "build" and t.def.slot == slot and t.position.distance_to(pos) < near and (slot != "stone" or _covers(t, type, yaw)):
 			return true
 	return false
 
-## Platz zum Blick: der eingerastete Platz, der dem Sehstrahl am nächsten liegt, sonst freier Boden.
-static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vector3, yaw: float) -> Dictionary:
+## Verträgt sich eine neue Schicht nicht mit der vorhandenen? Jede Seite der Wand zählt für sich.
+## Über einer halbhohen Steinwand darf das Holz verputzt sein.
+static func _covers(t: Thing, type: String, yaw: float) -> bool:
+	if absf(angle_difference(t.rotation.y, yaw)) > 1.0 and not t.def.has("solid"):
+		return false
+	var other := t.type if type in Catalog.CLAYS else type
+	return (t.type in Catalog.CLAYS) == (type in Catalog.CLAYS) or not other.ends_with("_low")
+
+## Platz zum Blick: eine Lücke, in die sich das Teil einpasst, sonst der eingerastete Platz, der dem Sehstrahl am
+## nächsten liegt, sonst freier Boden. seen: Entfernung bis zum ersten Hindernis
+static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vector3, yaw: float, seen := 7.0) -> Dictionary:
+	var fits := Fit.bends(type)
+	if fits != "":
+		var gap := Fit.find(game.things, fits, from, dir, seen)
+		if not gap.is_empty():
+			return _gable(game.things, fits, gap)
+	var out := snap(game, type, from, dir, yaw)
+	if out.is_empty():
+		var p := hit
+		if type == "h_floor":
+			p.y = _ground(game, hit, yaw)[1] + 0.02
+		return {"pos": p, "yaw": yaw, "parent": 0}
+	if fits == type or type in ["h_doorway", "h_window"]:
+		var rest := Fit.trim(game.things, type, out)
+		if not rest.is_empty() and fits == type:
+			rest["type"] = type
+			return rest
+		if not rest.is_empty() and Fit.area(rest.fit) < 6.6:
+			out["why"] = "Für %s ist hier zu wenig Platz. Nimm eine Wand, sie passt sich an." % ("eine Tür" if type == "h_doorway" else "ein Fenster")
+	return out
+
+static func snap(game: Game, type: String, from: Vector3, dir: Vector3, yaw: float, best := 1.7) -> Dictionary:
 	var mid := Vector3.UP * float(Catalog.THINGS[type].mid)
-	var best := 1.7
 	var out := {}
 	for c in places(game.things, type, from):
 		var m: Vector3 = c[0] + mid
@@ -64,53 +97,94 @@ static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vect
 		if along < 0.4 or along > 8.5:
 			continue
 		var s := (from + dir * along).distance_to(m) + along * 0.06 + absf(angle_difference(c[1], yaw)) * 0.12
-		if s < best and not taken(game.things, type, c[0]):
+		if s < best and not taken(game.things, type, c[0], c[1], 0.06 if Fit.bends(type) == type else 0.5):
 			best = s
 			out = {"pos": c[0], "yaw": c[1], "parent": c[2]}
-	if out.is_empty():
-		var p := hit
-		if type == "h_floor":
-			p.y = _ground(game, hit, yaw)[1] + 0.02
-		out = {"pos": p, "yaw": yaw, "parent": 0}
 	return out
 
-## Die Steinwand, die zur anvisierten Holzwand passt
-static func stone(game: Game, from: Vector3, dir: Vector3, look: Node, low: bool) -> String:
+## Hat die Lücke genau die Form eines Giebels, kommt ein richtiger Giebel hinein
+static func _gable(things: Dictionary, type: String, gap: Dictionary) -> Dictionary:
+	gap["type"] = type
+	if Fit.kind(type) == "wall" and absf(Fit.area(gap.fit) - 3.15) < 0.45:
+		var whole := {"h_wall": "h_gable", "h_clay_fill": "h_clay_gable"}
+		for c in places(things, whole[type], gap.pos):
+			if c[0].distance_to(gap.pos + Vector3.DOWN * 0.1) > 0.06 or absf(sin(c[1] - gap.yaw)) > 0.02:
+				continue
+			var side := signf(cos(c[1] - gap.yaw))
+			var line := PackedVector2Array([Vector2(-1.5 * side, -0.1), Vector2(1.5 * side, -0.1), Vector2(-1.5 * side, 2.0)])
+			if Fit.area(Fit.common(gap.fit, line)) > 2.75 and not taken(things, whole[type], c[0], c[1]):
+				return {"pos": c[0], "yaw": c[1], "parent": c[2], "type": whole[type]}
+	return gap
+
+## Stein oder Lehm für die Wand, die man anschaut, auf der Seite, auf der man steht. Leer, wenn der Blick keine Wand trifft
+static func cover(game: Game, kinds: Array, from: Vector3, look: Node) -> Dictionary:
+	if not is_instance_valid(look) or not look is Thing or look.def.kind != "build":
+		return {}
+	var wall: Thing = game.things.get(look.parent_id) if look.def.slot == "stone" else look
+	if wall == null:
+		return {}
+	var out := {}
+	for t in kinds:
+		if Catalog.THINGS[t].get("on", "") == wall.type:
+			var front: bool = wall.to_local(from).z >= 0.0 or t == "h_clay_cover"
+			out = {"type": t, "pos": wall.position, "yaw": wrapf(wall.rotation.y + (0.0 if front else PI), -PI, PI), "parent": wall.id}
+			if Fit.fitted(wall):
+				out["fit"] = layer(wall, out.yaw)
+				if Catalog.THINGS[t].has("top") and Fit.area(Fit.cut(out.fit, Vector2(0, -1), -Catalog.THINGS[t].top)) < 0.05:
+					out["why"] = "Dieses Stück sitzt zu weit oben für eine halbhohe Steinwand."
+	if out.is_empty():
+		if wall.type in Catalog.CLAYS:
+			return {"type": kinds[0], "pos": wall.position, "yaw": wall.rotation.y, "parent": wall.id, "why": "Hier ist schon Lehm."}
+		return {}
+	for t in game.things.values():
+		if t.parent_id == wall.id and t.def.slot == "stone" and _covers(t, out.type, out.yaw):
+			out["why"] = "Hier ist schon Lehm." if t.type in Catalog.CLAYS else ("Hier steht schon eine Steinwand." if out.type in Catalog.STONES else "Auf einer hohen Steinwand hält kein Lehm.")
+	return out
+
+## Umriss der Schicht vor einem Passstück, von der Rückseite gespiegelt
+static func layer(wall: Thing, yaw: float) -> PackedVector2Array:
+	var line := Fit.shape(wall)
+	if cos(yaw - wall.rotation.y) < 0.0:
+		for i in line.size():
+			line[i].x = -line[i].x
+	return line
+
+## Die Steinwand zum Blick: hoch oder halbhoch, um Tür und Fenster herum
+static func stone(game: Game, from: Vector3, dir: Vector3, look: Node, low: bool, yaw: float) -> Dictionary:
 	var end := "_low" if low else ""
 	var kinds := ["h_stone" + end, "h_stone_door" + end, "h_stone_window" + end]
-	if is_instance_valid(look) and look is Thing:
-		for t in kinds:
-			if look.type == Catalog.THINGS[t].on or look.type == t:
-				return t
-	var best := 9.0
-	var out: String = kinds[0]
+	var out := cover(game, kinds, from, look)
+	if not out.is_empty():
+		return out
+	var best := 1.7
 	for t in kinds:
-		var a := aim(game, t, from, dir, Vector3.ZERO, 0.0)
-		if a.parent != 0:
+		var a := snap(game, t, from, dir, yaw)
+		if not a.is_empty():
 			var m: Vector3 = a.pos + Vector3.UP * 1.3
 			var d := (from + dir * (m - from).dot(dir)).distance_to(m)
 			if d < best:
 				best = d
-				out = t
-	return out
+				out = cover(game, kinds, from, game.things[a.parent])
+	return out if not out.is_empty() else {"type": kinds[0], "pos": from + dir * 3.0 - Vector3.UP * 1.3, "yaw": yaw, "parent": 0}
 
-## Der Lehm zum Blick: Putz für die anvisierte Holzwand, sonst Wand oder Giebel für die nächste offene Stelle
-static func clay(game: Game, from: Vector3, dir: Vector3, look: Node) -> String:
-	if is_instance_valid(look) and look is Thing and look.def.kind == "build":
-		for t in Catalog.CLAYS:
-			if look.type == Catalog.THINGS[t].get("on", "") or look.type == t:
-				return t
-	var best := 1.7
-	var out := "h_clay_fill"
+## Lehm in der Hand: Putz für die angeschaute Holzwand, sonst Lehmwand oder Giebel für die offene Stelle. Leer: nichts davon
+static func clay(game: Game, from: Vector3, dir: Vector3, look: Node, yaw: float, seen: float) -> Dictionary:
+	if is_instance_valid(look):
+		if not look is Thing or look.def.kind != "build" or game.foreign(look):
+			return {}
+	var gap := Fit.find(game.things, "h_clay_fill", from, dir, seen)
+	if not gap.is_empty():
+		return _gable(game.things, "h_clay_fill", gap)
+	if is_instance_valid(look):
+		return cover(game, Catalog.CLAYS, from, look)
 	for t in ["h_clay_fill", "h_clay_gable"]:
-		var a := aim(game, t, from, dir, Vector3.ZERO, 0.0)
-		if a.parent != 0:
-			var m: Vector3 = a.pos + Vector3.UP * float(Catalog.THINGS[t].mid)
-			var d := (from + dir * (m - from).dot(dir)).distance_to(m)
-			if d < best:
-				best = d
-				out = t
-	return out
+		var a := snap(game, t, from, dir, yaw, 1.2)
+		if not a.is_empty() and game.things[a.parent].position.distance_to(from) < 4.5:
+			var rest := Fit.trim(game.things, t, a) if t == "h_clay_fill" else {}
+			a = a if rest.is_empty() else rest
+			a["type"] = t
+			return a
+	return {}
 
 ## Was fällt, wenn man ein Teil abreisst: [Nummern der Teile, neuer Halt der übrigen Teile].
 ## Was noch an einem anderen Teil Halt findet, bleibt stehen und hängt sich dort an.
@@ -128,6 +202,9 @@ static func fall(game: Game, tid: int) -> Array:
 			if on[k.id] != out[i]:
 				continue
 			var hold := 0
+			for id in (Fit.touching(rest, k) if Fit.fitted(k) and k.def.slot != "stone" else []):
+				if not _hangs_on(on, id, k.id):
+					hold = id
 			for c in places(rest, k.type, k.position):
 				if c[2] != k.id and c[0].distance_to(k.position) < 0.05 and not _hangs_on(on, c[2], k.id):
 					hold = c[2]
@@ -152,7 +229,7 @@ static func _hangs_on(on: Dictionary, a: int, b: int) -> bool:
 static func refund(game: Game, list: Array) -> Dictionary:
 	var out := {}
 	for id in list:
-		var cost: Dictionary = game.things[id].def.cost
+		var cost := Fit.cost(game.things[id].type, Fit.shape(game.things[id]))
 		for k in cost:
 			out[k] = out.get(k, 0) + cost[k]
 	return out
@@ -160,16 +237,18 @@ static func refund(game: Game, list: Array) -> Dictionary:
 ## Eine verstärkte Holzwand ist geschützt: Zuerst fällt der Stein oder Lehm davor.
 static func target(game: Game, t: Thing) -> Thing:
 	if t.def.get("slot", "") in ["wall", "gable"]:
+		var out := t
 		for k in game.things.values():
-			if k.parent_id == t.id and k.def.slot == "stone":
-				return k
+			if k.parent_id == t.id and k.def.slot == "stone" and not out.type in Catalog.STONES:
+				out = k
+		return out
 	return t
 
 ## Platz für eine Hängematte: zwischen zwei parallelen Wänden, die sich gegenüberstehen. Nimmt das Paar, dessen Mitte near am nächsten ist.
 static func hang(game: Game, near: Vector3, yaw: float) -> Dictionary:
 	var walls := []
 	for t in game.things.values():
-		if t.type == "h_wall" and t.position.distance_to(near) < 9.0:
+		if t.type == "h_wall" and not Fit.fitted(t) and t.position.distance_to(near) < 9.0:
 			walls.append(t)
 	var best := 3.0
 	var out := {"pos": near, "yaw": yaw, "parent": 0, "why": "Eine Hängematte braucht zwei Wände, die sich gegenüberstehen."}
@@ -211,10 +290,13 @@ static func _ground(game: Game, p: Vector3, yaw: float) -> Array:
 	return [lo, hi]
 
 ## Leer, wenn hier gebaut werden darf, sonst der Grund. Prüft der Server noch einmal.
-static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: int, who: Vector3) -> String:
+## fit: Umriss eines Passstücks, das in seine Lücke schon eingepasst ist
+static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, fit := PackedVector2Array()) -> String:
 	if pos.distance_to(who) > 9.0:
 		return "Zu weit weg."
-	if taken(game.things, type, pos):
+	if not fit.is_empty() and Catalog.THINGS[type].slot != "stone":
+		return _floor_fits(game, pos, yaw, fit) if type == "h_floor" else ""
+	if taken(game.things, type, pos, yaw):
 		return "Hier steht schon ein Teil."
 	if parent != 0:
 		var fits := false
@@ -246,4 +328,15 @@ static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: in
 					var r := (1.2 if t.def.kind == "spring" else 0.35)
 					if absf(d.x) < 1.5 + r and absf(d.z) < 1.5 + r and absf(d.y) < 4.0:
 						return "%s steht im Weg." % t.def.name
+	return ""
+
+static func _floor_fits(game: Game, pos: Vector3, yaw: float, fit: PackedVector2Array) -> String:
+	var f := Fit.frame("floor", pos, yaw)
+	for p in fit:
+		var q := Fit.deep(f, p)
+		if game.height(q.x, q.z) > pos.y + 0.35:
+			return "Der Hang ist im Weg."
+	for t in game.things.values():
+		if t.def.kind in ["node", "spring", "fire", "furnace", "chest"] and not t.def.has("soft") and absf(t.position.y - pos.y) < 2.0 and Fit.holds(fit, Fit.flat(f, t.position), 1.2 if t.def.kind == "spring" else 0.35):
+			return "%s steht im Weg." % t.def.name
 	return ""

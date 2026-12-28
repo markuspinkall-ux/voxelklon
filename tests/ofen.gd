@@ -95,7 +95,7 @@ func _ready() -> void:
 	var floor_: Thing = all(func(t): return t.type == "h_floor")[0]
 	var spot := func(type: String, turn: float) -> Array:
 		for c in Building.places(g.things, type, b):
-			if absf(angle_difference(c[1], turn)) < 0.1 and not Building.taken(g.things, type, c[0]):
+			if absf(angle_difference(c[1], turn)) < 0.1 and not Building.taken(g.things, type, c[0], c[1]):
 				return c
 		return []
 	for e in [["h_wall", 0.0], ["h_doorway", PI / 2]]:
@@ -107,8 +107,8 @@ func _ready() -> void:
 	g.srv_place("h_clay", wall.position, wall.rotation.y, wall.id, 0)
 	g.srv_place("h_clay_door", door.position, door.rotation.y, door.id, 0)
 	check(inv().count("clay") == had - 5 and all(func(t): return t.type in ["h_clay", "h_clay_door"]).size() == 2, "Holzwand und Türwand mit Lehm verkleidet")
-	g.srv_place("h_stone", wall.position, wall.rotation.y + PI, wall.id, 0)
-	check(all(func(t): return t.type == "h_stone").is_empty(), "Auf Lehm passt kein Stein")
+	g.srv_place("h_stone", wall.position, wall.rotation.y, wall.id, 0)
+	check(all(func(t): return t.type == "h_stone").is_empty(), "Auf Lehm passt keine hohe Steinwand")
 	var open: Array = spot.call("h_clay_fill", PI)
 	g.srv_place("h_clay_fill", open[0], open[1], open[2], 0)
 	check(all(func(t): return t.type == "h_clay_fill").size() == 1, "Offene Seite mit Lehm geschlossen")

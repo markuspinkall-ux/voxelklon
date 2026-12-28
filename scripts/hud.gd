@@ -431,6 +431,8 @@ func _tip(item: String) -> void:
 	tip.text = d.name
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
+	if item == "clay":
+		tip.text += ": in die Hand nehmen und eine Holzwand oder Lücke am Haus anklicken"
 
 var store_box: VBoxContainer
 var store_title: Label
@@ -546,7 +548,7 @@ E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
-B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht, Steinwände macht R halb oder ganz hoch. Taste 0 reißt ab und gibt alle Rohstoffe zurück
+B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Schau eine Lücke in Wand, Boden oder Dach an: Das Teil passt sich in der Größe an. Hohe und halbhohe Steinwände (8 und 9) verstärken Holzwände. Taste 0 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -558,7 +560,7 @@ F1   Hilfe,   Esc   Pause
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
 8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
-10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Er verkleidet Holzwände und schließt offene Stellen am Haus (B, Platz 9).
+10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt ihn in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
@@ -818,10 +820,11 @@ func _process(_dt: float) -> void:
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
-		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type in Catalog.STONES + Catalog.CLAYS else Catalog.BUILD_BAR[p.piece])
+		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type != "" else Catalog.BUILD_BAR[p.piece])
 		var d: Dictionary = Catalog.THINGS[type] if type != "" else {}
+		var fits: bool = p.spot.has("seed")
 		var why: String = p.spot.get("why", "")
-		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: %s, X: abreißen, B: fertig" % (("volle Höhe" if p.low else "halbe Höhe") if type in Catalog.STONES else "drehen")]
+		build_info.text = _tear_text(p) if type == "" else "%s%s, %s (du hast %d)%s" % [d.name, " als Passstück" if fits else "", Catalog.cost_text(p.spot.get("cost", d.cost)), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else ("\nLinks: Lücke schließen, B: fertig" if fits else "\nLinks: bauen, %sX: abreißen, B: fertig" % ("" if type in Catalog.STONES else "R: drehen, "))]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
 	blur.visible = p.drunk > 0.0
@@ -985,6 +988,8 @@ func _hint(p: Player) -> String:
 	if p.ghost_type in Game.PLACED:
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: %s aufstellen, R: drehen" % Catalog.THINGS[p.ghost_type].name
 	var it := p.item()
+	if p.ghost_type in Catalog.CLAYS and not p.building:
+		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: %s, %s (du hast %d)" % ["Lücke mit Lehm schließen" if Catalog.THINGS[p.ghost_type].slot != "stone" else "Holz mit Lehm verputzen", Catalog.cost_text(p.spot.cost), game.bag.count("clay")]
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
 		if game.foreign(t) and t.def.kind == "build":
@@ -1043,6 +1048,8 @@ func _hint(p: Player) -> String:
 		return "Wird geladen, noch %d s" % ceili(p.loading) if p.loading > 0.0 else ("R  nachladen, Patronen: %d" % game.bag.count("cartridge") if game.bag.count("cartridge") > 0 else "")
 	if it == "map":
 		return "Rechts klicken: Schatzkarte ansehen"
+	if it == "clay":
+		return "Schau eine Holzwand oder eine Lücke im Haus an und klicke links"
 	if it == "ink":
 		return "Rechts klicken: Flagge gestalten"
 	if it == "rum":
