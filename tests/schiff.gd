@@ -96,7 +96,7 @@ func _ready() -> void:
 			p.position = under   # sonst treibt man von selbst nach oben
 		return one.hp < 0.0, 75)
 	check(ok, "A ist ertrunken")
-	check(await until(func(): return one.hp > 0.0 and g.terrain.from_mid(one.position) < 150.0, 20), "A wacht zu Hause auf")
+	check(await until(func(): return one.hp > 0.0 and g.home.from_mid(one.position) < 150.0, 20), "A wacht zu Hause auf")
 	await wait(2.0)
 	check(g.big == s and g.things.has(s.id) and s.position.distance_to(berth) < 0.5 and s.position.distance_to(one.position) > 300.0, "Das Schiff liegt noch dort, %d m weit weg" % s.position.distance_to(one.position))
 	# Und holt es mit dem Fischerboot: Der Server lässt es jetzt aufs offene Meer
