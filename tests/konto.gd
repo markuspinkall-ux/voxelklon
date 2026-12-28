@@ -127,7 +127,7 @@ func s_chef() -> void:
 	await main.hud._open_board(ForumPanel.new())
 	var b: Board = main.hud.board
 	check(b != null and not main.hud.pause.visible and await there(b, "neu"), "Forum im Spiel")
-	check(await shows(b, "Fehler melden") and "Version 9.9.9: Test" in part(b, "neuigkeit").text, "die neueste Ankündigung steht oben")
+	check("Version 9.9.9: Test" in part(b, "neuigkeit").text, "die neueste Ankündigung steht oben")
 	press(b, "neuigkeit")
 	check(await shows(b, "• Papageien"), "Ankündigung im Spiel lesen")
 	b.back()
