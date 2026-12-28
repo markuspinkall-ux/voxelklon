@@ -68,6 +68,7 @@ func _ready() -> void:
 	own.add_child(row)
 	own_name = _field(row, "Name eures Bündnisses")
 	row.add_child(Style.button("Namen ändern", func(): game.srv_rename.rpc_id(1, own_name.text)))
+	own.add_child(Style.button("Flagge gestalten", func(): hud.show_flag(true)))
 	quit_text = _text(own, 15, Style.MUTED)
 	quit = Style.button("", _quit)
 	own.add_child(quit)

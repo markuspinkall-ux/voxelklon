@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.9.0",
+    "titel": "Schatzkarten und eigene Flaggen",
+    "neu": [
+      "Schatzkarten: Aus Tinte und Papier zeichnest du eine Karte, die auf einer anderen Insel eine vergrabene Truhe zeigt. Beim roten Kreuz gräbst du sie mit dem Spaten aus",
+      "In der vergrabenen Truhe liegen viel Gold, Schwarzpulver, Erz, Kanonenkugeln, Rum und ein Säbel oder Fernglas, falls dir eins davon fehlt",
+      "Eigene Flagge: Stoff, Zeichen und Farben wählen und selbst darauf malen. Das Hissen kostet eine Tinte",
+      "Deine Flagge weht auf deiner Insel und auf der Seekarte, auch wenn du allein spielst, und andere Spieler sehen sie ebenfalls"
+    ],
+    "verbessert": [
+      "Die Seekarte zeigt auch die Flaggen anderer Bündnisse, deren Insel du entdeckt hast"
+    ],
+    "behoben": [
+      "Die Hilfe (F1) ragte über den Bildschirm hinaus. Jetzt passt sie hinein, mit dem Mausrad blätterst du weiter"
+    ]
+  },
+  {
     "version": "0.8.2",
     "titel": "Eimer und Lehm",
     "verbessert": [

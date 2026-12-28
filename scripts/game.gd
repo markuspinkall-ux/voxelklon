@@ -26,6 +26,7 @@ var env: DayNight
 var weather: Weather
 var fx: Fx
 var battle: Battle
+var treasure: Treasure
 ## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
 ## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
@@ -35,7 +36,7 @@ const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "de
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
 const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
-var crews := {}     # Nummer → {name, isle, camp, also}, auf dem Server dazu seen, beim Client count und on. also: weitere Inseln, die Mitglieder mitgebracht haben
+var crews := {}     # Nummer → {name, isle, camp, also, flag}, auf dem Server dazu seen und map (siehe Treasure), beim Client count und on. flag: Entwurf, siehe FlagFace. also: weitere Inseln, die Mitglieder mitgebracht haben
 var invited := {}   # wer einen gerade einlädt: {by, name}, leer: niemand
 var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
@@ -97,6 +98,9 @@ func _ready() -> void:
 	battle.name = "Battle"   # derselbe Name auf jedem Rechner, sonst finden sich die Aufrufe nicht
 	battle.game = self
 	add_child(battle)
+	treasure = Treasure.new()
+	treasure.game = self
+	add_child(treasure)
 	if visual:
 		weather = Weather.new()
 		weather.game = self
@@ -1141,6 +1145,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	_send_inv(id)
 	_share_invites()
 	_send_base(id)
+	treasure.send(id)
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
@@ -1248,7 +1253,7 @@ func crew_list() -> Dictionary:
 	var out := {}
 	for c in crews:
 		var m := _members(c)
-		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true)}
+		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {})}
 	return out
 
 func _share_crews() -> void:
@@ -1269,33 +1274,89 @@ func cl_pid(pid: String) -> void:
 var flag_t := 0.0
 var flags := {}   # Inselnummer → Flagge des Bündnisses, dem sie gehört
 
-## Zeigt auf jeder wachen Insel eines Bündnisses dessen Flagge. Wer allein spielt, hat noch keine
+## Eine Flagge hat, wer nicht allein ist oder selbst eine gestaltet hat
+func has_flag(c: Dictionary) -> bool:
+	return c.get("count", 1) > 1 or not c.get("flag", {}).is_empty()
+
+## Zeigt auf jeder wachen Insel eines Bündnisses dessen Flagge
 func _hoist() -> void:
 	if not visual:
 		return
 	var want := {}
 	var all := crew_list()
 	for c in all:
-		if all[c].count > 1:
-			want[all[c].isle] = [all[c].name, c != crew_of(me), all[c].camp]
+		if has_flag(all[c]):
+			_sew(c, all[c])
+			want[all[c].isle] = [c, all[c].camp]
 			for nr in all[c].also:
-				want[nr] = [all[c].name, c != crew_of(me), all[c].also[nr].camp]
+				want[nr] = [c, all[c].also[nr].camp]
+	for c in cloths.keys():
+		if not all.has(c) or not has_flag(all[c]):
+			cloths[c][0].queue_free()
+			cloths.erase(c)
 	for nr in flags.keys():
-		if not want.has(nr) or isles[nr].state != Terrain.AWAKE or want[nr][0] != flags[nr].text or want[nr][1] != flags[nr].foe:
+		if not want.has(nr) or isles[nr].state != Terrain.AWAKE or want[nr][0] != flags[nr].crew:
 			flags[nr].queue_free()
 			flags.erase(nr)
 	for nr in want:
-		if flags.has(nr) or isles.size() <= nr or isles[nr].state != Terrain.AWAKE:
+		if isles.size() <= nr or isles[nr].state != Terrain.AWAKE:
+			continue
+		if flags.has(nr):
+			flags[nr].foe = want[nr][0] != crew_of(me)
 			continue
 		var f := Flag.new()
-		f.text = want[nr][0]
-		f.foe = want[nr][1]
-		var at: Vector3 = want[nr][2]
+		f.crew = want[nr][0]
+		f.foe = f.crew != crew_of(me)
+		f.face = flag_of(f.crew)
+		var at: Vector3 = want[nr][1]
 		var inland := Vector2(isles[nr].mid.x - at.x, isles[nr].mid.y - at.z).normalized() * 3.2   # neben dem Platz, an dem man aufwacht
 		f.position = Vector3(at.x + inland.x, isles[nr].height(at.x + inland.x, at.z + inland.y), at.z + inland.y)
 		f.rotation.y = -inland.angle()
 		add_child(f)
 		flags[nr] = f
+
+var cloths := {}   # Bündnis → [SubViewport mit dem Bild seiner Flagge, FlagFace, Prüfzahl]
+
+## Zeichnet das Tuch neu, wenn sich Entwurf oder Name geändert haben. Mast und Seekarte zeigen dasselbe Bild
+func _sew(c: int, crew: Dictionary) -> void:
+	var foe := c != crew_of(me)
+	var key := hash([crew.name, crew.get("flag", {}), foe])
+	if not cloths.has(c):
+		var view := SubViewport.new()
+		view.size = Vector2i(FlagFace.SIZE)
+		var face := FlagFace.new()
+		view.add_child(face)
+		add_child(view)
+		cloths[c] = [view, face, 0]
+	if cloths[c][2] != key:
+		cloths[c][2] = key
+		cloths[c][1].show_design(crew.get("flag", {}), crew.name, foe)
+		cloths[c][0].render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## Bild der Flagge eines Bündnisses, null: Es hat keine
+func flag_of(crew: int) -> Texture2D:
+	return cloths[crew][0].get_texture() if cloths.has(crew) else null
+
+## Hisst eine selbst gestaltete Flagge, das kostet eine Tinte
+@rpc("any_peer", "call_local", "reliable")
+func srv_flag(design: Dictionary) -> void:
+	var id := _acting()
+	if id == 0:
+		return
+	design = FlagFace.clean(design)
+	var c: Dictionary = crews[stats[id].crew]
+	if design.is_empty() or design == c.get("flag", {}):
+		return
+	if stats[id].inv.count("ink") < 1:
+		_tell(id, "Dir fehlt Tinte.")
+		return
+	stats[id].inv.take("ink", 1)
+	_send_inv(id)
+	c.flag = design
+	_share_crews()
+	_hoist()
+	_say_crew(stats[id].crew, "%s hat eure neue Flagge gehisst." % roster[id].name, Color(0.7, 1, 0.8))
+	save()
 
 @rpc("authority", "reliable")
 func cl_answer(text: String) -> void:
@@ -1468,6 +1529,7 @@ func _move(id: int, crew: int) -> void:
 	stats[id].bed = 0
 	roster[id].crew = crew
 	_send_base(id)
+	treasure.send(id)
 	_remember(id)
 	_share_crews()
 	_all("cl_roster", [roster])
@@ -1483,7 +1545,10 @@ func _merge(old: int, crew: int, pid: String) -> void:
 	var c: Dictionary = crews[crew]
 	var ship := crew_ship(old)
 	var also: Dictionary = c.get_or_add("also", {})
-	also[o.isle] = {"pid": pid, "camp": o.camp, "ship": ship.id if ship else 0}
+	also[o.isle] = {"pid": pid, "camp": o.camp, "ship": ship.id if ship else 0, "flag": o.get("flag", {})}
+	for k in ["flag", "map"]:   # eine eigene Flagge und die Suche nach einem Schatz gehen weiter, wenn das neue Bündnis noch nichts davon hat
+		if c.get(k, {}).is_empty():
+			c[k] = o.get(k, {})
 	also.merge(o.get("also", {}))
 	for nr in o.seen + [o.isle]:
 		if not nr in c.seen and nr != c.isle:
@@ -1505,7 +1570,7 @@ func _take_back(crew: int, pid: String, cname: String) -> int:
 		also.erase(nr)
 	var first: Dictionary = rest[mine[0]]
 	rest.erase(mine[0])
-	crews[n] = {"name": cname, "isle": mine[0], "camp": first.camp, "seen": _counted(mine[0]), "also": rest}
+	crews[n] = {"name": cname, "isle": mine[0], "camp": first.camp, "seen": _counted(mine[0]), "also": rest, "flag": first.get("flag", {})}
 	for nr in mine:
 		_hand(crew, n, nr)
 	for e in [first] + rest.values():
@@ -1616,7 +1681,7 @@ func _process(dt: float) -> void:
 	if env:
 		env.update(self)
 	flag_t -= dt
-	if flag_t <= 0.0 and Net.online and terrain:
+	if flag_t <= 0.0 and terrain:
 		flag_t = 1.0
 		_hoist()
 	if visual and terrain:
@@ -1720,7 +1785,7 @@ func _grow() -> void:
 			regrow.append([clock + 30.0, r[1], r[2], r[3]])
 	# Geplünderte Truhen verschwinden, irgendwo auf der Insel taucht später eine neue auf
 	for t in things.values():
-		if t.type == "chest" and t.data != null and clock - float(t.data) > 150.0:
+		if t.def.kind == "chest" and t.data != null and clock - float(t.data) > 150.0:
 			_all("cl_gone", [t.id, false])
 	for c in crews.values():
 		if isles[c.isle].state == Terrain.AWAKE:
@@ -2367,6 +2432,8 @@ func srv_inv(op: String, i: int) -> void:
 			var made := inv.craft(i, op == "craftall")
 			if made > 0:
 				_one(id, "cl_made", [Catalog.RECIPES[i].out])
+				if Catalog.RECIPES[i].out == "map":
+					treasure.ensure(id)
 			elif lack.is_empty():
 				_tell(id, "Dein Rucksack ist voll.")
 			else:
@@ -2400,12 +2467,26 @@ func srv_dig(pos: Vector3, sel: int) -> void:
 	if id == 0 or not pos.is_finite() or stats[id].hit_t > 0.0 or _held(id, sel) != "shovel" or players[id].net_pos.distance_to(pos) > 5.0 or aboard(id):
 		return
 	stats[id].hit_t = 0.45
+	if treasure.dig(id, pos):
+		return
 	var why := no_dirt(pos)
 	if why != "":
 		_tell(id, why)
 		return
 	_give(id, "earth", 1)
 	_all("cl_dug", [pos])
+
+## Eine Schatzkarte ansehen. Erst dann steht fest, wohin sie führt, falls das Bündnis nicht schon sucht
+@rpc("any_peer", "call_local", "reliable")
+func srv_map() -> void:
+	var id := _acting()
+	if id != 0 and stats[id].inv.count("map") > 0:
+		treasure.ensure(id)
+
+@rpc("authority", "reliable")
+func cl_treasure(m: Dictionary) -> void:
+	treasure.here = m
+	treasure.arrived.emit()
 
 ## Leer, wenn man hier Erde stechen kann, sonst der Grund
 func no_dirt(p: Vector3) -> String:
@@ -2859,17 +2940,7 @@ func srv_use(tid: int, sel: int) -> void:
 			if t.data == null:
 				_set_data(tid, clock)
 				_all("cl_sound", ["build", t.position])
-				var loot := Catalog.LOOT.duplicate()
-				if rng.randf() < Catalog.EXTRA_CHANCE:
-					loot.append(Catalog.LOOT_EXTRA[rng.randi() % Catalog.LOOT_EXTRA.size()])
-				if rng.randf() < Catalog.POWDER_CHANCE:
-					loot.append(Catalog.POWDER)
-				if rng.randf() < Catalog.SPYGLASS_CHANCE and s.inv.count("spyglass") == 0:
-					loot.append(["spyglass", 1, 1])
-				if rng.randf() < Catalog.SABER_CHANCE and s.inv.count("saber") == 0:
-					loot.append(["saber", 1, 1])
-				if rng.randf() < Catalog.RUM_CHANCE:
-					loot.append(["rum", 1, 1])
+				var loot := _hoard(s.inv) if t.type == "treasure" else _finds(s.inv)
 				var found := []
 				for l in loot:
 					var n := rng.randi_range(l[1], l[2])
@@ -2905,6 +2976,28 @@ func srv_use(tid: int, sel: int) -> void:
 			_use_desk(id, t)
 		"ship":
 			_use_ship(id, t)
+
+## Inhalt einer gewöhnlichen Schatztruhe: [Gegenstand, von, bis]
+func _finds(inv: Inv) -> Array:
+	var loot := Catalog.LOOT.duplicate()
+	if rng.randf() < Catalog.EXTRA_CHANCE:
+		loot.append(Catalog.LOOT_EXTRA[rng.randi() % Catalog.LOOT_EXTRA.size()])
+	if rng.randf() < Catalog.POWDER_CHANCE:
+		loot.append(Catalog.POWDER)
+	if rng.randf() < Catalog.SPYGLASS_CHANCE and inv.count("spyglass") == 0:
+		loot.append(["spyglass", 1, 1])
+	if rng.randf() < Catalog.SABER_CHANCE and inv.count("saber") == 0:
+		loot.append(["saber", 1, 1])
+	if rng.randf() < Catalog.RUM_CHANCE:
+		loot.append(["rum", 1, 1])
+	return loot
+
+## Inhalt der vergrabenen Truhe: dazu Säbel oder Fernglas, was noch fehlt, sonst mehr Gold
+func _hoard(inv: Inv) -> Array:
+	var loot := Catalog.HOARD.duplicate()
+	var lack := ["saber", "spyglass"].filter(func(k): return not inv.owns(k))
+	loot.append(["gold", 25, 40] if lack.is_empty() else [lack[rng.randi() % lack.size()], 1, 1])
+	return loot
 
 @rpc("authority", "reliable")
 func cl_sleep() -> void:

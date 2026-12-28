@@ -44,6 +44,8 @@ var sail_text: Label
 var pause: PanelContainer
 var help: PanelContainer
 var crews: CrewPanel
+var flag: FlagPanel
+var sheet: MapSheet         # Schatzkarte
 var board: Board           # Forum oder Verwaltung, solange sie offen sind
 var crew_btn: Button
 var bag: Control
@@ -529,7 +531,7 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := bag.visible or pause.visible or crews.visible or board != null
+	var free := bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
@@ -539,7 +541,7 @@ const HELP := """Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaste
 W A S D, Umschalt, Leertaste   laufen, rennen, springen, im Wasser auftauchen
 Strg   abtauchen. Unter Wasser schwimmst du dahin, wohin du schaust
 Linke Maustaste   schlagen, ernten, stechen, schießen, bauen
-Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas schauen
+Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas schauen, Schatzkarte ansehen
 E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
@@ -561,6 +563,7 @@ Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit 
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server beginnt jeder auf einer eigenen Insel. Unter Esc, Bündnis lädst du Mitspieler ein, die gerade online sind. Wer annimmt, zieht zu dir, dann weht dort eure Flagge. Bis zu 6 gehören zusammen. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
+Tinte und ein Bogen Papier (4 Palmblätter und ein Eimer Wasser ergeben 2) werden zur Schatzkarte: Auf einer anderen Insel liegt eine Truhe vergraben, beim roten Kreuz grabt ihr sie mit dem Spaten aus. Mit Tinte gestaltet ihr auch eure Flagge (Tinte in der Hand, Rechtsklick).
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
@@ -578,6 +581,7 @@ func _menus() -> void:
 	crew_btn = Style.button("Bündnis", func(): show_crews(true))
 	crew_btn.visible = Net.online
 	v.add_child(crew_btn)
+	v.add_child(Style.button("Flagge gestalten", func(): show_flag(true)))
 	for e in [["Forum", func(): return Account.on(), func(): _open_board(ForumPanel.new())], ["Verwaltung", Account.staff, func(): _open_board(StaffPanel.new())]]:
 		var b := Style.button(e[0], e[2])
 		b.visible = e[1].call()
@@ -609,18 +613,48 @@ func _menus() -> void:
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map.visible = false
 	root.add_child(map)
+	sheet = MapSheet.new()
+	sheet.game = game
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	sheet.offset_left = -340
+	sheet.offset_right = 340
+	sheet.offset_top = -350
+	sheet.offset_bottom = 330
+	sheet.visible = false
+	root.add_child(sheet)
 	help = PanelContainer.new()
 	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	help.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	help.grow_vertical = Control.GROW_DIRECTION_BOTH
-	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help.visible = false
-	help.add_child(Style.label(HELP, 16))
+	var roll := ScrollContainer.new()   # länger als der Bildschirm: mit dem Mausrad blättern
+	roll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roll.custom_minimum_size = Vector2(1080, 600)
+	var text := Style.label(HELP, 16)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roll.add_child(text)
+	help.add_child(roll)
 	root.add_child(help)
+	help.visibility_changed.connect(_mouse)
 	crews = CrewPanel.new()
 	crews.game = game
 	crews.hud = self
 	root.add_child(crews)
+	flag = FlagPanel.new()
+	flag.game = game
+	flag.hud = self
+	root.add_child(flag)
+
+func show_flag(on: bool) -> void:
+	if on:
+		pause.visible = false
+		crews.visible = false
+		sheet.visible = false
+		flag.open()
+	else:
+		flag.visible = false
+	_mouse()
 
 func show_crews(on: bool) -> void:
 	if on:
@@ -662,6 +696,11 @@ func _input(e: InputEvent) -> void:
 			show_crews(false)
 			get_viewport().set_input_as_handled()
 		return
+	if flag.visible:
+		if e.physical_keycode == KEY_ESCAPE:
+			show_flag(false)
+			get_viewport().set_input_as_handled()
+		return
 	match e.physical_keycode:
 		KEY_ESCAPE:
 			if help.visible:
@@ -670,6 +709,8 @@ func _input(e: InputEvent) -> void:
 				open_bag(false)
 			elif map.visible:
 				map.visible = false
+			elif sheet.visible:
+				sheet.visible = false
 			else:
 				_show_pause(not pause.visible)
 		KEY_TAB, KEY_I:
@@ -698,7 +739,7 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not board and not Net.args.has("bot"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not flag.visible and not board and not Net.args.has("bot"):
 		_show_pause(true)
 
 func say(text: String, c := Color.WHITE) -> void:
@@ -739,6 +780,9 @@ func _process(_dt: float) -> void:
 	crew_was = game.crew_of(game.me)
 	radar.visible = has_chart() and p.alive()
 	map.visible = map.visible and p.alive()
+	sheet.visible = sheet.visible and p.item() == "map" and p.alive() and not bag.visible and not map.visible and not pause.visible
+	if flag.visible and not p.alive():
+		show_flag(false)
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
 	sail_text.visible = game.aboard(p.peer)
 	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
@@ -783,7 +827,7 @@ func _process(_dt: float) -> void:
 	blur.visible = p.drunk > 0.0
 	if blur.visible:
 		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, Catalog.DRUNK - p.drunk) / 0.4, 1.0))
-	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""
+	prompt.text = _prompt(p) if not bag.visible and not map.visible and not sheet.visible else ""
 	prompt.visible = true
 	if store_box.visible:
 		var store = _store_slots(p)
@@ -795,6 +839,11 @@ func _process(_dt: float) -> void:
 	if not p.opened.is_connected(open_store):
 		p.opened.connect(open_store)
 		p.smelting.connect(open_furnace)
+		p.unrolled.connect(func():
+			sheet.visible = not sheet.visible
+			if sheet.visible and game.treasure.here.is_empty():
+				game.srv_map.rpc_id(1))
+		p.dyeing.connect(show_flag.bind(true))
 	if bag.visible:
 		cursor.global_position = root.get_global_mouse_position()
 	if not p.alive():
@@ -983,6 +1032,8 @@ func _hint(p: Player) -> String:
 		return "%s leer: am Meer oder an einer Quelle mit E füllen" % ("Krug" if it == "pitcher" else "Eimer")
 	if it == "shovel":
 		var ground := p._ray(Player.REACH, Catalog.SOLID)
+		if not ground.is_empty() and not ground.collider is Thing and game.treasure.under(ground.position):
+			return "Links klicken: nach dem Schatz graben"
 		if ground.is_empty() or ground.collider is Thing:   # nichts zum Graben vor dem Spaten
 			return "" if p.position.y > Catalog.DIRT else "Erde gibt es weiter oben, wo Gras wächst"
 		return "Links klicken: Erde stechen" if game.no_dirt(ground.position) == "" else "Erde gibt es weiter oben, wo Gras wächst"
@@ -990,6 +1041,10 @@ func _hint(p: Player) -> String:
 		return "Rechte Maustaste halten: durchs Fernglas schauen"
 	if it == "pistol" and not game.loaded:
 		return "Wird geladen, noch %d s" % ceili(p.loading) if p.loading > 0.0 else ("R  nachladen, Patronen: %d" % game.bag.count("cartridge") if game.bag.count("cartridge") > 0 else "")
+	if it == "map":
+		return "Rechts klicken: Schatzkarte ansehen"
+	if it == "ink":
+		return "Rechts klicken: Flagge gestalten"
 	if it == "rum":
 		return "Rechts klicken: trinken"
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
