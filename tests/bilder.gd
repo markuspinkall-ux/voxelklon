@@ -1255,7 +1255,7 @@ func v_schwarm_clown() -> void: await _shoal("clownfish", Vector3(0.5, 0.0, -1.0
 func v_schwarm_bunt() -> void: await _shoal("", Vector3(1.4, 0.1, -2.4))
 func v_schwarm_ufer() -> void: await _shoal("", Vector3(1.0, 1.9, 2.6), false)
 
-# --- Löcher (0.11.0) ---
+# --- Löcher ---
 
 ## Freie Wiese mit etwas Gefälle
 func _meadow(turn := 0.0) -> Vector3:

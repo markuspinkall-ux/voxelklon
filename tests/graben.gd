@@ -98,7 +98,9 @@ func _ready() -> void:
 		if p.position.y < g.height(p.position.x, p.position.z) - 0.05:
 			check(false, "Steckt in der Erde")
 	check(depth(b) == 0.0 and n <= 6 and inv().count("earth") == had + 20 - n, "Mit %d Erde ist das Loch aus 4 Stichen in der Mitte zu" % n)
-	check(p.is_on_floor() and absf(p.position.y - b.y) < 0.06, "Wer darin stand, steht wieder oben")
+	# Am Hang rutscht man im Loch etwas zur Seite, und die runde Figur steht dort eine Handbreit über dem Boden unter ihrer Mitte
+	var over := p.position.y - g.height(p.position.x, p.position.z)
+	check(p.is_on_floor() and over > -0.02 and over < 0.2 and Vector2(p.position.x - b.x, p.position.z - b.z).length() < 0.6 and depth(p.position) < 0.1, "Wer darin stand, steht wieder oben")
 	for i in 14:
 		var ring := b + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 7) * (0.7 if i < 7 else 1.2)
 		if depth(ring) > 0.03:
