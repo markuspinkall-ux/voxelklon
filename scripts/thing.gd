@@ -567,23 +567,47 @@ func _sail(dt: float) -> void:
 	if spray.is_empty():
 		for e in [[Vector3(1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(-1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(0, 0.0, -8.6), 110, 5.0, 0.25]]:
 			spray.append(_foam(e))
+	foam_mat.set_shader_parameter("ship", Sea.rows(model.global_transform))
 	for p in spray:
 		var at := to_global(Vector3(p.position.x, 0, p.position.z))
 		p.position.y = Waves.at(at.x, at.z) - at.y + 0.08
 		p.emitting = absf(net_speed) > 1.5
 		p.scale_amount_max = 0.6 + absf(net_speed) * 0.2
 
+var foam_mat: ShaderMaterial
+
+## Schaum am Bug und im Kielwasser. Das Schiff fährt über ihn hinweg, im Laderaum darf man ihn nicht sehen
+const FOAM := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
+uniform sampler2D blob;
+uniform sampler2D hull : repeat_disable, filter_linear;
+uniform vec4 ship[3];
+varying vec3 w;
+void vertex() {
+	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec4 at = vec4(w, 1.0);
+	vec3 q = vec3(dot(ship[0], at), dot(ship[1], at), dot(ship[2], at));
+	if (abs(q.z) < 11.0 && q.y > 0.0 && abs(q.x) < textureLod(hull, vec2(q.z / 22.0 + 0.5, q.y / 7.0), 0.0).r + 0.05) discard;
+	ALBEDO = COLOR.rgb;
+	ALPHA = texture(blob, UV).a * COLOR.a;
+}
+"""
+
 func _foam(e: Array) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE * 0.9
 	q.orientation = PlaneMesh.FACE_Y
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = Fx.blob()
-	q.material = m
+	if foam_mat == null:
+		foam_mat = ShaderMaterial.new()
+		foam_mat.shader = Shader.new()
+		foam_mat.shader.code = FOAM
+		foam_mat.set_shader_parameter("blob", Fx.blob())
+		foam_mat.set_shader_parameter("hull", ShipDeck.breadth())
+	q.material = foam_mat
 	p.mesh = q
 	p.amount = e[1]
 	p.lifetime = e[2]

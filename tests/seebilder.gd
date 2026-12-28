@@ -53,6 +53,8 @@ func _ready() -> void:
 					await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			RenderingServer.render_loop_enabled = false
+			if film:
+				await get_tree().process_frame   # zwei Schritte je Bild ergeben 30 Bilder je Sekunde
 			if film and i % 30 == 0:
 				print("Bild Film ", i, " Uhr ", g.clock)
 			var img := get_viewport().get_texture().get_image()

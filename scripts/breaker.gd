@@ -74,13 +74,13 @@ void fragment() {
 	float n = texture(froth, at.xz * 0.16 - from * since * 0.22).r * 0.6 + texture(froth, at.xz * 0.6 - from * since * 0.45).r * 0.4;
 	float there = smoothstep(0.0, 1.6, front - way + (n - 0.5) * 3.0);
 	float gone = 1.0 - smoothstep(1.2, 5.5, since);
-	float foam = there * smoothstep(0.62 - gone * 0.3, 0.8 - gone * 0.25, n) * gone;
+	float foam = there * smoothstep(0.6 - gone * 0.16, 0.84 - gone * 0.16, n) * gone;
 	vec2 g = vec2(dFdx(n), dFdy(n)) * 3.0;
 	NORMAL = normalize(NORMAL + vec3(-g, 0.0));
 	ALBEDO = mix(vec3(0.02, 0.07, 0.08), vec3(0.9), foam);
 	ROUGHNESS = mix(0.06, 0.8, foam);
 	SPECULAR = 0.6;
-	ALPHA = there * max(foam * 0.9, 0.42 * (1.0 - smoothstep(2.5, 5.5, since)));
+	ALPHA = there * max(foam * 0.7, 0.42 * (1.0 - smoothstep(2.5, 5.5, since)));
 }
 """
 
