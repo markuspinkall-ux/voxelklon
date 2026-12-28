@@ -99,6 +99,16 @@ func _ready() -> void:
 	await key(KEY_TAB)
 	check(hud.bag.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Tab öffnet den Rucksack")
 	await frames(3)
+	var frame: Control = hud.tip.get_parent().get_parent().get_parent().get_parent()
+	var rect := frame.get_global_rect()
+	for item in Catalog.ITEMS:
+		hud._tip(item)
+		await frames(2)
+		if frame.get_global_rect() != rect:
+			check(false, "Das Inventar ändert seine Größe bei %s" % item)
+	hud._tip("")
+	await frames(2)
+	check(frame is PanelContainer and frame.get_global_rect() == rect, "Das Inventar bleibt bei jedem Hinweis gleich groß")
 	var grass := g.bag.count("grass")
 	await click(hud.recipe_btns[0][0])
 	check(g.bag.count("rope") == 1 and g.bag.count("grass") == grass - 3, "Klick auf Seil macht eins aus 3 Gras")
