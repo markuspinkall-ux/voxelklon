@@ -56,7 +56,7 @@ var roster := {}    # Peer-Nummer → {name, skin}
 var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
 var ready_to_play := false
 var dead_crabs := {}
-var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde, unter -1 minus Nummer der Krake
+var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde, unter -1 minus Nummer der Krake, unter 1000 plus Nummer ein Hai
 
 # Eigenes Inventar, wie es der Server meldet
 var bag := Inv.new()
@@ -442,6 +442,8 @@ func _stock(isle: Terrain) -> void:
 	var n := (Fish.COUNT if _is_home(isle) else Fish.ABROAD).duplicate()
 	if clock - slain.get(-1 - isles.find(isle), -1e9) < Catalog.DAY * 2.0:
 		n.kraken = 0
+	if clock - slain.get(1000 + isles.find(isle), -1e9) < Catalog.DAY:   # nach einem erlegten Hai ist einen Tag Ruhe
+		n.shark = 0
 	for f in fishes.values():
 		if f.isle == isle:
 			n[f.kind] -= 1
@@ -1116,6 +1118,8 @@ func _kit() -> Dictionary:
 	var inv := Inv.new()
 	inv.add("pistol", 1)
 	inv.add("blueprint", 1)
+	if Net.args.has("harpune"):   # zum Ausprobieren
+		inv.add("harpoon", 1)
 	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": 0, "bed": 0}
 
 ## look: gewünschtes Aussehen. Ist es leer, gilt das gespeicherte, bis 0.5.1 nur die Nummer der Figur
@@ -2222,7 +2226,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -2805,10 +2809,12 @@ func srv_stab(cid: int, sel: int) -> void:
 	else:
 		_hurt_crab(c, dmg, players[id].net_pos)
 
-func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
-	if dmg <= 0.0:
+func _hurt_fish(id: int, f: Fish, dmg: float, harpoon := false) -> void:
+	if f.kind == "shark" and not harpoon:
+		_tell(id, "Haie tötet nur die Harpune. So vertreibst du ihn bloß.")
+	elif dmg <= 0.0:
 		_tell(id, "Dafür brauchst du einen Speer.")
-	f.hurt(dmg, players[id].net_pos)
+	f.hurt(dmg, players[id].net_pos, harpoon)
 	var dead := f.hp <= 0.0
 	_all("cl_crab_hit", [f.id, f.position, dead])
 	if dead and f.kind == "kraken":
@@ -2817,6 +2823,11 @@ func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
 		_say_crew(stats[id].crew, "%s hat einen Kraken erlegt und Tinte gewonnen." % roster[id].name, Color(0.7, 1, 0.8))
 	elif dead:
 		_give(id, f.kind + "_raw", 1)
+		if f.kind == "shark":
+			slain[1000 + isles.find(f.isle)] = clock
+			_say_crew(stats[id].crew, "%s hat einen Hai erlegt und ein Haifischsteak am Seil eingeholt." % roster[id].name, Color(0.7, 1, 0.8))
+	elif f.kind == "shark" and harpoon:
+		_tell(id, "Getroffen! Noch ein Treffer, dann ist er erlegt.", Color(0.7, 1, 0.8))
 	elif f.kind == "shark" and f.tired > 100.0:
 		_say_crew(stats[id].crew, "%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
 
@@ -2840,7 +2851,7 @@ func cl_crab_hit(cid: int, p: Vector3, dead: bool) -> void:
 			dead_crabs[cid] = true
 			crabs.erase(cid)
 			fishes.erase(cid)
-			if c is Beast or (c is Fish and c.kind == "kraken"):
+			if c is Beast or (c is Fish and c.kind in ["kraken", "shark"]):
 				c.die()
 			else:
 				c.queue_free()
@@ -2861,6 +2872,48 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 			_hurt_fish(id, c, 200.0)
 		else:
 			_hurt_crab(c, 200.0, from)
+
+## Schuss mit der Harpune. Der Pfeil braucht seine Zeit, erst dann zählt der Treffer. Munition kostet er nicht, er hängt am Seil
+@rpc("any_peer", "call_local", "reliable")
+func srv_harpoon(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
+	var id := _acting()
+	if id == 0 or _held(id, sel) != "harpoon" or not from.is_finite() or not to.is_finite() or clock - stats[id].get("harpoon_at", -99.0) < Catalog.HARPOON_LOAD - 0.5 \
+			or from.distance_to(players[id].net_pos) > 8.0 or from.distance_to(to) > Catalog.HARPOON_RANGE + 1.0:
+		return
+	stats[id].harpoon_at = clock
+	var c: Node3D = crabs.get(cid, fishes.get(cid))
+	if c == null or c.position.distance_to(to) > 4.0:
+		cid = 0
+	_all("cl_harpoon", [id, from, to, cid])
+	if cid == 0:
+		return
+	await get_tree().create_timer(Bolt.flight(from, to), true, true).timeout
+	c = crabs.get(cid, fishes.get(cid))
+	if c == null or not stats.has(id):
+		return
+	if c is Fish:
+		_hurt_fish(id, c, Catalog.HARPOON, true)
+	else:
+		_hurt_crab(c, Catalog.HARPOON, from)
+
+@rpc("authority", "reliable")
+func cl_harpoon(id: int, from: Vector3, to: Vector3, cid: int) -> void:
+	fx.sound("harpoon", from)
+	if not visual or not players.has(id):
+		return
+	var b := Bolt.new()
+	b.by = players[id]
+	b.from = b.by.muzzle()
+	b.to = to
+	b.prey = crabs.get(cid, fishes.get(cid))
+	add_child(b)
+	var level := water(to)
+	if from.y > level and to.y < level:   # hier taucht der Pfeil ein
+		var p := from.lerp(to, (from.y - level) / (from.y - to.y))
+		fx.sound("splash", p)
+		fx.puff(p, Color(0.85, 0.93, 0.96), 10)
+	elif cid == 0 and from.distance_to(to) < Catalog.HARPOON_RANGE - 0.5:
+		fx.puff(to, Color(0.6, 0.55, 0.45), 6)
 
 ## Eine Patrone in die leere Pistole laden. Die Wartezeit läuft beim Spieler, hier wird sie nur nachgeprüft
 @rpc("any_peer", "call_local", "reliable")

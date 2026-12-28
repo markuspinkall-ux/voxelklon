@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.11.0",
+    "titel": "Harpune und Haifischsteak",
+    "neu": [
+      "Harpune: Am Schmelzofen aus 8 Erz, 3 Holz, 1 Bambus und 2 Seilen. Sie schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil am Seil selbst zurück",
+      "Haie lassen sich jetzt erlegen: Zwei Treffer mit der Harpune genügen. Andere Waffen vertreiben sie nur",
+      "Haifischsteak: Jeder erlegte Hai gibt eins. Gebraten füllt es Hunger und Durst um je 40 %",
+      "Deine Mitspieler sehen die Harpune in deiner Hand und den Schuss"
+    ]
+  },
+  {
     "version": "0.10.0",
     "titel": "Hohe See, Fischschwärme und neue Figuren",
     "neu": [

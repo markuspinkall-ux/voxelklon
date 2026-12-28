@@ -532,9 +532,9 @@ func v_mitspieler() -> void:
 	hold("pistol")
 	stand(shore(0.0, 6.0), shore(0.25, 8.0) + Vector3.UP * 1.0)
 	for e in [[7, "Anna", 0, -0.9], [8, "Ben", 1, 0.9]]:
-		g.stats[e[0]] = {"pid": "x%d" % e[0], "alive": true, "hp": 100.0, "hunger": 80.0, "thirst": 80.0, "respawn": 0.0, "hit_t": 0.0, "gold": 0, "loaded": true, "inv": Inv.new(), "crew": 1}
+		g.stats[e[0]] = {"pid": "x%d" % e[0], "alive": true, "hp": 100.0, "hunger": 80.0, "thirst": 80.0, "air": 100.0, "respawn": 0.0, "hit_t": 0.0, "gold": 0, "loaded": true, "inv": Inv.new(), "crew": 1}
 		var r := g.roster.duplicate()
-		r[e[0]] = {"name": e[1], "skin": e[2]}
+		r[e[0]] = {"name": e[1], "skin": e[2], "look": Figure.clean({}, e[2]), "crew": 1}
 		g.cl_roster(r)
 		var o: Player = g.players[e[0]]
 		var q := p.position + p.basis * Vector3(e[3], 0, -4.2)
@@ -1254,3 +1254,88 @@ func v_schwarm_halfter() -> void: await _shoal("idol", Vector3(0.8, 0.0, -1.5))
 func v_schwarm_clown() -> void: await _shoal("clownfish", Vector3(0.5, 0.0, -1.0))
 func v_schwarm_bunt() -> void: await _shoal("", Vector3(1.4, 0.1, -2.4))
 func v_schwarm_ufer() -> void: await _shoal("", Vector3(1.0, 1.9, 2.6), false)
+
+func v_h_harpoon() -> void: _hand("harpoon")
+func v_h_shark_raw() -> void: _hand("shark_raw")
+func v_h_shark_cooked() -> void: _hand("shark_cooked")
+
+## Unter Wasser auf einen Hai geschossen, der Pfeil steckt, das Seil ist gespannt
+func v_harpune_schuss() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.15
+	hold("harpoon")
+	var at := shore(0.3, -13.0)
+	p.set_physics_process(false)
+	stand(Vector3(at.x, -2.4, at.z), Vector3(at.x, -0.6, at.z) * Vector3(1.12, 1, 1.12))
+	var f := _fish("shark")
+	g.fishes.erase(f.id)
+	f.position = p.cam.global_position + p.basis * Vector3(0.9, -0.1, -6.5)
+	f.rotation.y = p.rotation.y + 1.2
+	await frames(20)
+	_stuck(p, f)
+
+## Pfeil im Flug anhalten, damit er im Bild ist
+func _stuck(who: Player, f: Fish, part := 1.0) -> void:
+	var b := Bolt.new()
+	b.by = who
+	b.from = who.muzzle()
+	b.to = f.position + Vector3.UP * 0.1 if f else b.from - who.global_basis.z * 12.0
+	g.add_child(b)
+	b.t = b.way * part + 0.01
+	b._process(0.0)
+	b.set_process(false)
+
+## Vom Boot aus auf die Flosse
+func v_harpune_boot() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.15
+	hold("harpoon")
+	var at := shore(0.3, -12.0)
+	p.set_physics_process(false)
+	stand(Vector3(at.x, -0.3, at.z), Vector3(at.x, -2.0, at.z) * Vector3(1.2, 1, 1.2))
+	var f := _fish("shark")
+	g.fishes.erase(f.id)
+	f.position = p.position + p.basis * Vector3(-0.6, 0, -9.0)
+	f.position.y = Terrain.WATER - 0.45
+	f.rotation.y = p.rotation.y + 1.9
+	await frames(20)
+	_stuck(p, f)
+
+## Ein Mitspieler mit der Harpune am Strand
+func v_harpune_mitspieler() -> void:
+	await v_mitspieler()
+	var o: Player = g.players[7]
+	o.net_yaw = p.rotation.y + PI / 2 + 0.5
+	o.flags = 2
+	await frames(20)
+	_stuck(o, null, 0.7)
+
+func v_harpune_boden() -> void:
+	var at: Vector3 = g.terrain.coast_at(0.5, -5.0)
+	clear(at, 5.0)
+	var i := 0
+	for item in ["harpoon", "shark_raw", "shark_cooked"]:
+		var q := at + Vector3((i - 1) * 0.6, 0, 0)
+		g._spawn("p_" + item, g.terrain.at(q.x, q.z), 0.4)
+		i += 1
+	free_cam(at + Vector3(0, 0.9, 1.1), at + Vector3(0, 0.05, 0))
+
+func v_harpune_rezept() -> void:
+	own_cam()
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	give({"ore": 8, "wood": 3, "bamboo": 1, "rope": 2, "shark_raw": 1, "shark_cooked": 2, "harpoon": 1})
+	g._spawn("furnace", p.position + Vector3(1.8, -0.1, 0), 0.0, 0, 1.0, null, 1)
+	await frames(5)
+	get_node("/root/Main").hud.open_furnace()
+	await frames(3)
+	get_node("/root/Main").hud.recipes.scroll_vertical = 640
+
+func v_harpune_feuer() -> void:
+	own_cam()
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.2, 8.0)
+	clear(at, 5.0)
+	p.select(7)
+	g._spawn("fire", at, 0.3, 0, 1.0, [["shark_raw", 6.0], ["shark_raw", 0.0]], 1)
+	stand(at + Vector3(1.0, 0, 1.0), at + Vector3.UP * 0.3)
+	hold("shark_raw")

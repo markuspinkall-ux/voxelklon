@@ -29,6 +29,7 @@ var swim := 0.0
 var flash := 0.0
 var anim: AnimationPlayer      # Hai: bewegt sich mit Skelett, die kleinen Fische mit dem Shader
 var skins: Array[BaseMaterial3D] = []
+var fright := 0.0      # Hai: Schaden durch alles außer der Harpune. Er tötet nicht, vertreibt ihn aber irgendwann länger
 var strike := 0.0      # Krake: Sekunden, bis die Fangarme zuschlagen
 var dying := false
 var shy := false      # Fisch: hält sich weiter draussen auf
@@ -113,13 +114,19 @@ func bite() -> void:
 func die() -> void:
 	collision_layer = 0
 	dying = true
-	if anim:
+	if anim and anim.has_animation("die"):
 		anim.speed_scale = 1.0
 		anim.play("die", 0.2)
+	elif anim:
+		anim.speed_scale = 0.15
 	await get_tree().create_timer(5.0).timeout
 	queue_free()
 
 func _process(dt: float) -> void:
+	if dying and kind == "shark":   # treibt mit dem Bauch nach oben
+		rotation.z = move_toward(rotation.z, PI, dt * 1.6)
+		position.y = move_toward(position.y, game.water(position) - 0.35, dt * 0.6)
+		return
 	if dying:   # sinkt auf den Grund
 		position.y = maxf(position.y - dt * 0.7, isle.height(position.x, position.z) + 1.3)
 		return
@@ -170,14 +177,17 @@ func roam() -> void:
 	var a := isle.angle_of(position) + game.rng.randf_range(-0.5, 0.5)
 	goal = _sea(a, out())
 
-func hurt(dmg: float, by: Vector3) -> void:
-	hp -= dmg
+func hurt(dmg: float, by: Vector3, harpoon := false) -> void:
+	if kind != "shark" or harpoon:
+		hp -= dmg
 	if kind == "shark":
-		# Ein Treffer hält ihn auf Abstand, nach mehreren verschwindet er für längere Zeit
+		# Nur die Harpune tötet ihn. Alles andere hält ihn auf Abstand, nach mehreren Treffern für längere Zeit
 		prey = 0
 		tired = 7.0
-		if hp <= 0.0:
-			hp = 90.0
+		if not harpoon:
+			fright += dmg
+		if fright >= 90.0:
+			fright = 0.0
 			tired = 240.0
 		_away(by, 30.0)
 	elif kind == "kraken":   # er wehrt sich
