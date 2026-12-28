@@ -8,6 +8,7 @@ var shot: Image            # Bild vom Spiel, kurz bevor sich das Forum geöffnet
 var forums := []
 var at := {}               # der offene Bereich
 var page := 1
+var lost_shot := false      # das Forum hat das Bild nicht angenommen
 var inside := false        # in einem Thema oder beim Schreiben
 
 func sign_name() -> String:
@@ -118,7 +119,10 @@ func show_topic(id: int, nr: int) -> void:
 			send.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			send.pressed.connect(func(): ask("antworten", {"thema": id, "text": e.text}, func(_d): show_topic(id, 0), send))
 			list.add_child(send)
-		foot("", d, func(n): show_topic(id, n)))
+		foot("", d, func(n): show_topic(id, n))
+		if lost_shot:
+			lost_shot = false
+			tell("Dein Beitrag steht im Forum, aber ohne das Bild. Das Forum konnte es nicht speichern."))
 
 func _post(v: Control, p: Dictionary, t: Dictionary, first: bool) -> void:
 	var s := VBoxContainer.new()
@@ -183,7 +187,10 @@ func show_write() -> void:
 			data.text += "\n\n[code]%s[/code]" % facts()
 		if with_shot and with_shot.button_pressed:
 			data.bild = Marshalls.raw_to_base64(shot.save_jpg_to_buffer(0.8))
-		ask("schreiben", data, func(d): show_topic(int(d.thema), 1), send))
+		lost_shot = data.has("bild")
+		ask("schreiben", data, func(d):
+			lost_shot = lost_shot and not d.get("bild", false)
+			show_topic(int(d.thema), 1), send))
 	b.add_child(send)
 	b.add_child(Style.button("Zurück", back))
 	title.grab_focus()
