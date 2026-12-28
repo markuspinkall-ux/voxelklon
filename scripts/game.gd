@@ -122,10 +122,10 @@ func _ready() -> void:
 			ready_to_play = true
 			print("Server bereit: UDP-Port %d, Version %s, Tag %d" % [Net.port, Net.version, day()])
 		else:
-			_add_player(1, Cfg.player_name, Cfg.pid)
+			_add_player(1, Cfg.player_name, Cfg.pid, 0, Cfg.look)
 			ready_to_play = true
 	else:
-		srv_hello.rpc_id(1, Cfg.player_name, Net.version, Net.password, Cfg.pid)
+		srv_hello.rpc_id(1, Cfg.player_name, Net.version, Net.password, Cfg.pid, Cfg.look)
 
 func _exit_tree() -> void:
 	if is_server:
@@ -560,7 +560,7 @@ func world_state(crew: int) -> Array:
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
+		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
 func save() -> void:
 	if save_path == "" or terrain == null:
@@ -903,7 +903,7 @@ func about() -> Dictionary:
 		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != ""}
 
 @rpc("any_peer", "reliable")
-func srv_hello(pname: String, version: String, password: String, pid: String) -> void:
+func srv_hello(pname: String, version: String, password: String, pid: String, look: Dictionary) -> void:
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -925,15 +925,15 @@ func srv_hello(pname: String, version: String, password: String, pid: String) ->
 	pid = pid.left(40)
 	var crew: int = known.get(pid, {}).get("crew", 0)
 	if crews.has(crew):
-		_enter(id, pname, pid, crew)
+		_enter(id, pname, pid, crew, look)
 	else:
-		choosing[id] = {"name": _clean(pname, 16, "Spieler"), "pid": pid}
+		choosing[id] = {"name": _clean(pname, 16, "Spieler"), "pid": pid, "look": Figure.clean(look)}
 		cl_crews.rpc_id(id, crew_list())
 		cl_choose.rpc_id(id)
 
-func _enter(id: int, pname: String, pid: String, crew: int) -> void:
+func _enter(id: int, pname: String, pid: String, crew: int, look: Dictionary) -> void:
 	callv("rpc_id", [id, "cl_world"] + world_state(crew))
-	_add_player(id, pname, pid, crew)
+	_add_player(id, pname, pid, crew, look)
 
 @rpc("authority", "reliable")
 func cl_denied(why: String) -> void:
@@ -961,7 +961,8 @@ func _kit() -> Dictionary:
 	inv.add("blueprint", 1)
 	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": 0, "bed": 0}
 
-func _add_player(id: int, pname: String, pid: String, crew := 0) -> void:
+## look: gewünschtes Aussehen. Ist es leer, gilt das gespeicherte, bis 0.5.1 nur die Nummer der Figur
+func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> void:
 	pname = _clean(pname, 16, "Spieler")
 	for s in stats.values():
 		if s.pid == pid:   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
@@ -974,7 +975,9 @@ func _add_player(id: int, pname: String, pid: String, crew := 0) -> void:
 		crew = old.crew if crews.has(old.get("crew", 0)) else crews.keys()[0]
 	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
 	s.crew = crew
-	roster[id] = {"name": pname, "skin": old.get("skin", (known.size() + roster.size()) % 2), "crew": crew}
+	var skin: int = old.get("skin", (known.size() + roster.size()) % 2)
+	look = Figure.clean(look if not look.is_empty() else old.get("look", {}), skin)
+	roster[id] = {"name": pname, "skin": skin, "look": look, "crew": crew}
 	stats[id] = s
 	_share_crews()
 	_all("cl_roster", [roster])
@@ -1022,7 +1025,7 @@ func cl_roster(r: Dictionary) -> void:
 			p.game = self
 			p.peer = id
 			p.local = id == me and visual
-			p.skin = roster[id].skin
+			p.figure = roster[id].look
 			p.position = spawn_point(id)   # der richtige Ort folgt gleich
 			p.name = "P%d" % id
 			players[id] = p
@@ -1218,7 +1221,7 @@ func _settle(id: int, crew: int) -> void:
 			_prune()
 			cl_denied.rpc_id(id, "Der Server ist voll.")
 			return
-		_enter(id, d.name, d.pid, crew)
+		_enter(id, d.name, d.pid, crew, d.look)
 	else:
 		_leave_boat(id)
 		_leave_ship(id)

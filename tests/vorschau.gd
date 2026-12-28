@@ -34,7 +34,7 @@ func _ready() -> void:
 
 ## Leert die linke Spalte des echten Startmenüs und füllt sie mit den neuen Schildern
 func _left(signs: Array, above := []) -> void:
-	menu.name_edit.get_parent().visible = false
+	menu.who.get_parent().visible = false
 	menu.set_process(false)
 	menu.skull.rotation = Vector3(0, -0.12, 0)
 	if ui:
@@ -129,7 +129,7 @@ func v_angemeldet() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	card.add_child(h)
-	h.add_child(_stage(LOOKS[0], Vector2(84, 84), true))
+	h.add_child(CharPanel.stage(LOOKS[0], Vector2(84, 84), true))
 	var t := VBoxContainer.new()
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
 	t.add_child(Style.label("Käpt'n Markus", 21, Style.GLOW))
@@ -137,148 +137,13 @@ func v_angemeldet() -> void:
 	h.add_child(t)
 	_left(["beitreten", "solospiel", "charakter", ["forum", "verwaltung"], ["einstellungen", "lizenzen"], ["abmelden", "beenden"]], [card])
 
-# --- Charakter --------------------------------------------------------------------------
-
-## Figur auf einem Holzpodest, durchsichtiger Hintergrund. face zeigt nur den Kopf
-func _stage(look: Dictionary, size: Vector2, face := false, turn := 180.0) -> Control:
-	var box := SubViewportContainer.new()
-	box.stretch = true
-	box.custom_minimum_size = size
-	var view := SubViewport.new()
-	view.transparent_bg = true
-	view.own_world_3d = true
-	view.msaa_3d = Viewport.MSAA_4X
-	box.add_child(view)
-	var we := WorldEnvironment.new()
-	we.environment = Environment.new()
-	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	we.environment.ambient_light_color = Color(0.8, 0.8, 0.95)
-	we.environment.ambient_light_energy = 0.6
-	view.add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1, 0.9, 0.78)
-	sun.light_energy = 1.0
-	sun.rotation_degrees = Vector3(-35, 35, 0)
-	sun.shadow_enabled = not face
-	view.add_child(sun)
-	var f := Figure.build(look)
-	f.rotation_degrees.y = turn
-	view.add_child(f)
-	var cam := Camera3D.new()
-	view.add_child(cam)
-	if face:
-		cam.fov = 20
-		var head: Vector3 = f.basis * Figure.MODELS[look.model].head
-		cam.position = head + Vector3(-0.35, 0.0, 1.7)
-		cam.look_at_from_position(cam.position, head - Vector3(0, 0.02, 0))
-	else:
-		cam.fov = 32
-		cam.look_at_from_position(Vector3(0, 1.45, 5.3), Vector3(0, 1.02, 0))
-		var base := MeshInstance3D.new()
-		var c := CylinderMesh.new()
-		c.top_radius = 0.95
-		c.bottom_radius = 1.0
-		c.height = 0.16
-		c.radial_segments = 48
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = load("res://textures/ship_deck.jpg")
-		m.uv1_triplanar = true
-		m.uv1_scale = Vector3.ONE * 0.6
-		c.material = m
-		base.mesh = c
-		base.position.y = -0.08
-		view.add_child(base)
-	return box
-
-func _swatches(v: Control, list: Array, chosen: int, first: String) -> void:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 8)
-	v.add_child(h)
-	for i in list.size():
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(44, 44)
-		var s := Style.box(list[i] if i > 0 else Style.SEA, 22, 4)
-		s.border_color = Style.GLOW if i == chosen else Color(Style.ACCENT, 0.35)
-		s.set_border_width_all(4 if i == chosen else 1)
-		b.add_theme_stylebox_override("normal", s)
-		if i == 0:
-			b.text = first
-			b.add_theme_font_size_override("font_size", 12)
-		h.add_child(b)
-
-## Kacheln mit echten kleinen Ansichten
-func _tiles(v: Control, looks: Array, names: Array, chosen: int, size: Vector2, face: bool) -> void:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 8)
-	v.add_child(h)
-	for i in looks.size():
-		var p := PanelContainer.new()
-		var s := Style.box(Color(0.1, 0.2, 0.26, 0.9), 8, 6)
-		s.border_color = Style.GLOW if i == chosen else Color(Style.ACCENT, 0.3)
-		s.set_border_width_all(3 if i == chosen else 1)
-		p.add_theme_stylebox_override("panel", s)
-		var b := VBoxContainer.new()
-		b.add_theme_constant_override("separation", 2)
-		p.add_child(b)
-		if looks[i].is_empty():
-			var q := Style.label("?", 40, Style.MUTED)
-			q.custom_minimum_size = size
-			q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			b.add_child(q)
-		else:
-			b.add_child(_stage(looks[i], size, face))
-		var l := Style.label(names[i], 12, Style.GLOW if i == chosen else Style.INK)
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.add_child(l)
-		h.add_child(p)
+# --- Charakter: die echte Seite ------------------------------------------------------------
 
 func v_charakter() -> void:
-	_left([])
-	ui.get_child(0).visible = false
-	menu.skull.get_parent().get_parent().visible = false
-	for c in menu.get_child(0).get_children():   # Logo macht der Figur Platz
-		if c is TextureRect and c.texture.resource_path.ends_with("logo.png"):
-			c.visible = false
-	var look: Dictionary = LOOKS[0]
-	var big := _stage(look, Vector2.ZERO)
-	big.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	big.offset_left = 10
-	big.offset_right = 610
-	big.offset_top = 70
-	big.offset_bottom = -50
-	ui.add_child(big)
-	var tag := Style.label("Käpt'n Markus", 28)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tag.position = Vector2(10, 32)
-	tag.custom_minimum_size.x = 600
-	ui.add_child(tag)
-	var turn := Style.label("Mit der Maus ziehen, um die Figur zu drehen", 14, Style.INK)
-	turn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	turn.position = Vector2(10, 680)
-	turn.custom_minimum_size.x = 600
-	ui.add_child(turn)
-	var v := _panel(600, "", true)
-	v.get_parent().offset_left = -20
-	v.get_parent().offset_right = 610
-	v.add_theme_constant_override("separation", 7)
-	v.get_parent().offset_top = 14
-	v.get_parent().offset_bottom = -14
-	_field(v, "Name deines Charakters, steht im Spiel über dir", "Käpt'n Markus")
-	v.add_child(Style.label("Figur", 14, Style.MUTED))
-	var with := func(d: Dictionary) -> Dictionary:
-		var l := look.duplicate()
-		l.merge(d, true)
-		return l
-	_tiles(v, [with.call({}), with.call({"model": "pirate_b"}), {}, {}], ["Seebär", "Schwertkämpfer", "kommt später", "kommt später"], 0, Vector2(120, 92), true)
-	v.add_child(Style.label("Hautton", 14, Style.MUTED))
-	_swatches(v, Figure.TONES, look.tone, "wie\nModell")
-	v.add_child(Style.label("Hut", 14, Style.MUTED))
-	var hats: Array = Figure.HATS.keys()
-	_tiles(v, hats.map(func(k): return with.call({"hat": k})), Figure.HATS.values(), hats.find(look.hat), Vector2(120, 92), true)
-	v.add_child(Style.label("Jacke oder Weste", 14, Style.MUTED))
-	_swatches(v, Figure.VESTS, look.vest, "keine")
-	v.add_child(Style.button("Speichern", Callable(), true))
+	Cfg.look = LOOKS[0]
+	Cfg.player_name = "Käpt'n Markus"
+	menu._character()
+	menu.get_child(-1).tag.text = Cfg.player_name
 
 # --- Verwaltung -------------------------------------------------------------------------
 
@@ -289,7 +154,10 @@ func _cell(h: Control, text: String, wide: float, c := Style.INK, size := 16) ->
 	h.add_child(l)
 
 func v_verwaltung() -> void:
-	menu.skull.get_parent().get_parent().visible = true
+	menu.root.visible = true
+	for c in menu.get_children():
+		if c is CharPanel:
+			c.queue_free()
 	_left(["beitreten", "solospiel", "charakter", ["forum", "verwaltung"], ["abmelden", "beenden"]])
 	var v := _panel(800, "verwaltung", true)
 	v.get_parent().offset_left = -215
@@ -355,7 +223,7 @@ func v_name() -> void:
 			g.cl_gone(t.id, false)
 	var names := ["Rote Anna", "Einauge Ben", "Clara Klippe"]
 	for i in 3:
-		g.roster[i + 2] = {"name": names[i], "skin": 0, "crew": g.crew_of(1)}
+		g.roster[i + 2] = {"name": names[i], "skin": 0, "look": Figure.clean(LOOKS[i + 1]), "crew": g.crew_of(1)}
 	g.cl_roster(g.roster)
 	var eye := at - sea * 3.5
 	for i in 3:
@@ -368,10 +236,6 @@ func v_name() -> void:
 		var d: Vector3 = eye - q
 		p.net_yaw = atan2(-d.x, -d.z)
 		p.rotation.y = p.net_yaw
-		p.model.queue_free()
-		p.model = Figure.build(LOOKS[[1, 2, 3][i]])
-		p.walk_mats = []
-		p.add_child(p.model)
 		p.set_label(names[i], "Schwarze Möwen" if i == 2 else "")
 	var me: Player = g.players[1]
 	me.position = g.terrain.at(eye.x, eye.z) + Vector3.UP * 0.1

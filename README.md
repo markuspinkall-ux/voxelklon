@@ -78,6 +78,7 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Muscheln:** wachsen im flachen Wasser, E sammelt sie, auf dem Feuer werden sie gar.
 - **Wetter:** Klar, bewölkt, Regen und Gewitter wechseln sich ab, für alle Mitspieler gleich.
 - **Tiere:** Auf jeder Insel leben Schlangen (zwei Schläge, ein Biss kostet ein Drittel des Lebens), auf 45 % der Inseln ein Nilkrokodil (sieben Speerhiebe). Im Haus ist man vor ihnen sicher. In den Palmen sitzen Aras, rufen und fliegen von Krone zu Krone.
+- **Charakter:** Unter „Charakter“ im Startmenü wählt ihr Name, Figur, Hautton, Hut und Weste. Mitspieler sehen euch so, der Name steht über der Figur.
 - **Seefahrt:** 30 unbewohnte Inseln liegen rund um die Heimat, jede mit eigenem Namen, Bewuchs, Truhen und Tieren. Ein Radar zeigt sie, sobald der Einmaster fertig ist. Die Heimatinsel und alle besuchten Inseln bleiben, wie ihr sie verlassen habt.
 
 ## Bündnisse

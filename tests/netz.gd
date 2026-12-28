@@ -64,6 +64,8 @@ func _ready() -> void:
 		check(main.menu and Net.args["expect"] in main.menu.notice, "Abgelehnt mit „%s“" % (main.menu.notice if main.menu else "nichts"))
 		return get_tree().quit(fails)
 	var back := Net.args.has("zurueck")
+	const LOOKS := {"A": {"model": "pirate_b", "hat": "hat_captain", "tone": 4, "vest": 0}, "B": {"model": "pirate", "hat": "hat_tricorn", "tone": 6, "vest": 3}}
+	Cfg.look = {} if back else LOOKS.get(Cfg.player_name, {})   # beim zweiten Mal gilt, was der Server gespeichert hat
 	await enlist()
 	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == (1 if back else 2), 45)
 	check(ok, "beigetreten")
@@ -82,10 +84,12 @@ func _ready() -> void:
 		# Nach dem Neustart des Servers: Besitz und Bauten sind noch da
 		check(g.bag.count("rope") >= 1, "Rucksack hat den Neustart überstanden")
 		check(not things("h_floor").is_empty(), "Haus hat den Neustart überstanden")
+		check(g.roster[g.me].look == LOOKS.A, "Aussehen hat den Neustart überstanden")
 		await wait(0.5)
 		print("ERGEBNIS %s: %d Fehler" % [Cfg.player_name, fails])
 		return get_tree().quit(mini(fails, 1))
 	var other: Player = g.players.values().filter(func(o): return o != p)[0]
+	check(g.roster[other.peer].look == LOOKS["B" if Cfg.player_name == "A" else "A"], "sieht das Aussehen des anderen")
 	print("PRUEFSUMME ", hash(g.terrain.pack().h))
 	check(g.bag.count("pistol") == 1 and g.bag.count("blueprint") == 1, "hat Pistole und Blaupause")
 	check(await until(func(): return g.crabs.size() >= 8 and g.fishes.size() >= 10, 5), "sieht %d Krabben, %d Fische und Haie" % [g.crabs.size(), g.fishes.size()])

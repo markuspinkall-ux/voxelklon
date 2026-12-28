@@ -20,10 +20,11 @@ const VESTS := [Color(0, 0, 0, 0), Color("6e1f1c"), Color("20384f"), Color("2e2a
 
 const SKIN := """
 shader_type spatial;
-render_mode cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform vec4 tone : source_color = vec4(0.0);
 uniform vec4 mean : source_color;
+//WALK
+void vertex() { VERTEX = walk(VERTEX); }
 void fragment() {
 	vec3 c = texture(tex, UV).rgb;
 	vec3 s = pow(c, vec3(1.0 / 2.2));
@@ -44,7 +45,8 @@ uniform vec2 mid;
 uniform float half_ = 0.3;
 uniform float front = 0.0;
 varying vec3 at;
-void vertex() { at = VERTEX; VERTEX += NORMAL * 0.014; }
+//WALK
+void vertex() { at = VERTEX; VERTEX = walk(VERTEX) + NORMAL * 0.014; }
 void fragment() {
 	vec2 d = at.xz - mid;
 	vec2 f = vec2(sin(front), cos(front));
@@ -57,17 +59,45 @@ void fragment() {
 	ROUGHNESS = 0.9;
 }
 """
+## Die Figuren haben kein Skelett. Beim Gehen schwingen die Beine unterhalb der Hüfte.
+const WALK := """
+uniform float amount = 0.0;
+uniform float step_ = 0.0;
+vec3 walk(vec3 v) {
+	float leg = 1.0 - smoothstep(0.55, 0.95, v.y);
+	float s = sin(step_) * sign(v.x) * smoothstep(0.0, 0.08, abs(v.x));
+	float y = v.y;
+	v.z += s * leg * (0.95 - y) * 0.75 * amount;
+	v.y += max(cos(step_) * sign(v.x), 0.0) * leg * 0.12 * amount;
+	return v;
+}
+"""
 static var shaders := {}
 
 static func _material(code: String, set_: Dictionary) -> ShaderMaterial:
 	if not shaders.has(code):
 		shaders[code] = Shader.new()
-		shaders[code].code = code
+		shaders[code].code = code.replace("//WALK", WALK)
 	var m := ShaderMaterial.new()
 	m.shader = shaders[code]
 	for k in set_:
 		m.set_shader_parameter(k, set_[k])
 	return m
+
+## Macht aus einer Angabe aus dem Netz oder einem alten Spielstand ein gültiges Aussehen. Unbekanntes fällt weg.
+## skin ist die Nummer der Figur aus Ständen bis 0.5.1.
+static func clean(look: Dictionary, skin := 0) -> Dictionary:
+	var model = look.get("model")
+	if not (model is String and MODELS.has(model)):
+		model = MODELS.keys()[posmod(skin, 2)]
+	var hat = look.get("hat")
+	if not (hat is String and HATS.has(hat)) or (hat == "own" and MODELS[model].own.is_empty()):
+		hat = "" if MODELS[model].own.is_empty() else "own"
+	var tone = look.get("tone")
+	var vest = look.get("vest")
+	return {"model": model, "hat": hat,
+		"tone": clampi(tone, 0, TONES.size() - 1) if tone is int else 0,
+		"vest": clampi(vest, 0, VESTS.size() - 1) if vest is int and MODELS[model].has("torso") else 0}
 
 static func build(look: Dictionary) -> Node3D:
 	var d: Dictionary = MODELS[look.model]
