@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://o0aeofdmfmtw"
-path="res://.godot/imported/shark_1.png-75f92ae7938360b35d1dadc5ade99abe.ctex"
+uid="uid://y8elxv05pu72"
+path="res://.godot/imported/crocodile_10.jpg-62b02e9e7c6316f549a8716eb4b76902.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "39feb5dc49b24eddefa4fc6eee9eaba3"
+"md5": "cc344f81c72bf4d6db077ee9065a3247"
 }
 
 [deps]
 
-source_file="res://models/shark_1.png"
-dest_files=["res://.godot/imported/shark_1.png-75f92ae7938360b35d1dadc5ade99abe.ctex"]
+source_file="res://models/crocodile_10.jpg"
+dest_files=["res://.godot/imported/crocodile_10.jpg-62b02e9e7c6316f549a8716eb4b76902.ctex"]
 
 [params]
 

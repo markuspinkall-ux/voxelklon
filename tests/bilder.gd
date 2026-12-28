@@ -737,6 +737,30 @@ func v_tiere() -> void:
 	free_cam(at + Vector3(1.8, 1.7, 4.4), at + Vector3(0, 0.3, 0))
 	await frames(20)
 
+## Krokodil am Ufer: mit offenem Maul und beim Zubeißen
+func v_krokodil() -> void:
+	g.clock = Catalog.DAY * 0.25
+	var at := shore(0.5, 5.0)
+	clear(at, 8.0)
+	put_away(at)
+	var c := g._make_beast(9100, "crocodile", at)
+	c.rotation.y = 0.0
+	c.wait = 99.0
+	await frames(30)
+	free_cam(at + Vector3(2.2, 1.3, 3.6), at + Vector3(0, 0.35, 0.3))
+
+func v_krokodil_hand() -> void:
+	g.clock = Catalog.DAY * 0.25
+	own_cam()
+	hold("spear")
+	var at := shore(0.5, 7.0)
+	clear(at, 8.0)
+	stand(at, at + Vector3(0, 0.4, 4.0))
+	g.stats[1].hp = 100.0
+	var c := g._make_beast(9100, "crocodile", g.terrain.at(at.x, at.z + 4.2))
+	c.rotation.y = PI
+	await frames(30)
+
 func v_schlange() -> void:
 	await v_tiere()
 	var b: Crab = g.crabs[9030]

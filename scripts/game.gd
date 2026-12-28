@@ -467,6 +467,15 @@ func cl_bite(cid: int) -> void:
 		b.bite()
 		fx.sound("hiss" if b.kind == "snake" else "snap", b.position)
 
+func shark_bites(f: Fish, id: int) -> void:
+	_all("cl_shark_bite", [f.id])
+	hurt_player(id, Fish.BITE, f.position, "wurde von einem Hai gefressen")
+
+@rpc("authority", "reliable")
+func cl_shark_bite(fid: int) -> void:
+	if fishes.has(fid):
+		fishes[fid].bite()
+
 func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
 	var f := Fish.new()
 	f.id = id

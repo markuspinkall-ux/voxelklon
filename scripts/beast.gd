@@ -40,8 +40,8 @@ func _animate(moved: float, dt: float) -> void:
 	elif bite_t > 0.0:
 		return
 	else:
-		var want := "run" if moved > 0.4 else ("sleep" if angry <= 0.0 and id % 2 == 0 else "idle")
-		anim.speed_scale = clampf(moved / 2.6, 0.45, 1.8) if want == "run" else 1.0
+		var want := ("swim" if position.y < Terrain.WATER - 0.45 else "run") if moved > 0.4 else ("sleep" if angry <= 0.0 and id % 2 == 0 else "idle")
+		anim.speed_scale = clampf(moved / 1.9, 0.45, 2.3) if want in ["run", "swim"] else 1.0
 		if anim.current_animation != want:
 			anim.play(want, 0.3)
 
@@ -65,8 +65,11 @@ func die() -> void:
 	var t := create_tween()
 	if kind == "crocodile":
 		anim.play("die", 0.1)
-		anim.speed_scale = 1.6
-		t.tween_interval(5.0)
+		anim.speed_scale = 1.4   # die Todesrolle, danach bleibt es auf dem Rücken liegen
+		t.tween_interval(1.3)
+		t.tween_property(model, "rotation:z", PI, 0.5)
+		t.parallel().tween_property(model, "position:y", 0.62, 0.5)
+		t.tween_interval(4.0)
 	else:
 		anim.speed_scale = 0.0
 		t.tween_property(model, "rotation:z", PI * 0.9, 0.35)
