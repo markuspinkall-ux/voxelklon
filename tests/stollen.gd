@@ -13,6 +13,7 @@ func _ready() -> void:
 		b.queue_free()
 	g.crabs.clear()
 	await _inside()
+	await _tight()
 	_isles()
 	_old_save()
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
@@ -64,6 +65,44 @@ func _inside() -> void:
 	p.position = up
 	await wait(0.5)
 	check(absf(p.position.y - t.height(up.x, up.z)) < 0.4, "Oben auf dem Hügel steht man fest")
+
+## Der Gang ist dicht: Kein Blick aus dem Inneren kommt anders hinaus als durch den Eingang, und am Ende ist Schluss
+func _tight() -> void:
+	var space := g.get_world_3d().direct_space_state
+	var holes := []
+	var n := 0
+	for q in [Vector3(0, 1.5, -1), Vector3(0, 1.4, -5), Vector3(0, 1.4, -9), Vector3(-0.2, 1.3, -13), Vector3(1.3, 1.1, -16.5), Vector3(2.9, 1.1, -18.2), Vector3(4.6, 1.1, -19.6), Vector3(7, 1.1, -20.4), Vector3(9, 1.1, -20.4), Vector3(10.6, 1.1, -20.4), Vector3(11.6, 1.1, -20.3)]:
+		for i in 3000:
+			var y := 1.0 - 2.0 * (i + 0.5) / 3000.0
+			var a := i * 2.399963
+			var d := Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+			var ray := PhysicsRayQueryParameters3D.create(t.mine_spot(q), t.mine_spot(q + d * 40.0), Catalog.L_PROP)
+			n += 1
+			var h := space.intersect_ray(ray)
+			if not h.is_empty() and h.collider is Thing and h.collider.type in ["mine", "powder"]:
+				continue
+			var out: Vector3 = q + d * ((0.1 - q.z) / d.z) if d.z > 0.0 else Vector3.INF   # wo der Blick durch die Ebene des Eingangs geht
+			if absf(out.x) > 1.5 or out.y < -0.4 or out.y > 2.7:
+				holes.append([q, d])
+	check(holes.is_empty(), "%d Blicke aus dem Gang, %d davon durch Lücken %s" % [n, holes.size(), holes.slice(0, 4)])
+	# Von draußen auf den Eingang geschaut: überall Fels, Gang oder Hang, nirgends ein Blick unter die Insel.
+	# Ein Strahl genau auf einer Dreieckskante kann durchrutschen, darum zählt eine Lücke erst ab einem Zentimeter.
+	holes.clear()
+	for q in [Vector3(0, 1.5, 4), Vector3(-2.4, 1.6, 3), Vector3(2.4, 1.6, 3), Vector3(-0.8, 0.8, 1.6), Vector3(0.8, 2.0, 1.6), Vector3(0, 1.5, 0.6)]:
+		for ix in 45:
+			for iy in 36:
+				var aim := Vector3(-2.2 + ix * 0.1, -0.05 + iy * 0.1, 0.0)
+				if _through(q, aim) and [Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN].any(func(o): return _through(q, aim + o * 0.01)):
+					holes.append([q, aim])
+	check(holes.is_empty(), "Auch von draußen ist der Eingang dicht %s" % [holes.slice(0, 6)])
+	p.position = t.mine_spot(Vector3(10.2, 0.2, -20.4))
+	p.velocity = Vector3.ZERO
+	await wait(0.2)
+	p.bot_wish = (t.mine_spot(Vector3(20, 0, -20.3)) - p.position).normalized()
+	await wait(3.0)
+	p.bot_wish = Vector3.ZERO
+	var end := t.in_mine_at(p.position.x, p.position.z)
+	check(end.x < 13.4 and p.position.y > t.mine.at.y - 1.5, "Hinten geht es nicht weiter, Schluss bei %.1f m" % end.x)
 
 ## Jede Insel, die einen Stollen haben soll, bekommt einen
 func _isles() -> void:
@@ -117,3 +156,10 @@ func _old_save() -> void:
 	var off := list.filter(func(e): return e[0] > 2 and absf(e[2].y - o.height(e[2].x, e[2].z)) > 0.1)
 	check(off.is_empty() and list.filter(func(e): return e[1] == "chest").size() == 3, "Alles liegt auf dem neuen Boden, %d von %d Dingen noch da" % [list.size(), n])
 	o.free()
+
+func _through(from: Vector3, aim: Vector3) -> bool:
+	var t := g.terrain
+	var dir := (aim - from).normalized()
+	var ray := PhysicsRayQueryParameters3D.create(t.mine_spot(from), t.mine_spot(from + dir * 60.0), Catalog.L_PROP | Catalog.L_TERRAIN)
+	var back := t.mine_spot(from + dir * 12.0)
+	return g.get_world_3d().direct_space_state.intersect_ray(ray).is_empty() and back.y < t.height(back.x, back.z)

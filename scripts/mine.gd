@@ -27,6 +27,9 @@ static func gap(x: float, z: float) -> float:
 	return out
 
 ## Fels zwischen Hang und Eingang: schliesst die Lücke, die im Gelände für den Eingang bleibt
+const SILL := Vector3(5.4, 0.1, 2.6)       # Steinplatte unter der Schwelle
+const SILL_AT := Vector3(0, -0.24, -0.9)
+
 static func _collar() -> PackedVector3Array:
 	var y := -LIFT
 	var out := [Vector3(-2, y, 0), Vector3(-2, y + ROOF, -2), Vector3(0, y + ROOF, -2), Vector3(2, y + ROOF, -2), Vector3(2, y, 0)]
@@ -39,6 +42,10 @@ static func _collar() -> PackedVector3Array:
 static func collision() -> ConcavePolygonShape3D:
 	if shape == null:
 		var faces := _collar()
+		var sill := BoxMesh.new()   # die Steinplatte unter der Schwelle, siehe SILL
+		sill.size = SILL
+		for v in sill.get_faces():
+			faces.append(v + SILL_AT)
 		var m := Catalog.scene("mine")
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
 			var at := Transform3D.IDENTITY
@@ -48,7 +55,7 @@ static func collision() -> ConcavePolygonShape3D:
 				n = n.get_parent()
 			at = m.transform * at
 			for i in mi.mesh.get_surface_count():
-				if mi.mesh.surface_get_material(i).resource_name != "Material.001":
+				if not mi.mesh.surface_get_material(i).resource_name in ["Material.001", "Ende", "Kragen"]:
 					continue   # nur der Fels, an Balken und Lampen soll niemand hängenbleiben
 				var a: Array = mi.mesh.surface_get_arrays(i)
 				for k in a[Mesh.ARRAY_INDEX]:
@@ -96,7 +103,15 @@ static func model() -> Node3D:
 	var root := Node3D.new()
 	var cave := Catalog.scene("mine")
 	root.add_child(cave)
+	var wall: Texture2D
 	for mi in cave.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_material(i).resource_name == "Material.001":
+				wall = mi.mesh.surface_get_material(i).albedo_texture
+	for mi in cave.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh.surface_get_material(0).resource_name == "Kragen":   # liegt draußen im Tageslicht
+			mi.set_surface_override_material(0, stone)
+			continue
 		mi.layers = 2   # die Sonne scheint nicht durch den Berg
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in mi.mesh.get_surface_count():
@@ -105,6 +120,12 @@ static func model() -> Node3D:
 			m.metallic_specular = 0.1
 			if m.resource_name == "Material.001":
 				m.albedo_color = Color(0.62, 0.66, 0.74)   # weniger gelb
+			if m.resource_name == "Ende":   # derselbe Fels, nach hinten immer dunkler
+				m.albedo_color = Color(0.62, 0.66, 0.74)
+				m.albedo_texture = wall
+				m.vertex_color_use_as_albedo = true
+				m.uv1_triplanar = true
+				m.uv1_scale = Vector3.ONE * 0.5
 			if m.resource_name == "Material.003":
 				m.emission_enabled = true
 				m.emission_texture = m.albedo_texture
@@ -119,7 +140,7 @@ static func model() -> Node3D:
 	var front := MeshInstance3D.new()
 	front.mesh = st.commit()
 	root.add_child(front)
-	_box(root, Vector3(4.2, 0.1, 2.6), Vector3(0, -0.24, -0.9), 0.0, stone)   # unter der Schwelle
+	_box(root, SILL, SILL_AT, 0.0, stone)
 	# Türstock aus Balken
 	for x in [-1.5, 1.5]:
 		_box(root, Vector3(0.3, 2.75, 0.34), Vector3(x, 1.2, 0.28), -signf(x) * 0.05)

@@ -262,6 +262,8 @@ func v_stollen() -> void: _mine(Vector3(5.5, 2.6, 10), Vector3(0, 1.3, 0))
 func v_stollen_weit() -> void: _mine(Vector3(-14, 9, 22), Vector3(2, 1.5, -8))
 func v_stollen_vorn() -> void: _mine(Vector3(0.2, 0.1, 3.6), Vector3(0.2, 1.4, -6), true)
 func v_stollen_gang() -> void: _mine(Vector3(-0.2, 0.1, -1.6), Vector3(0.6, 0.6, -6), true)
+func v_stollen_ende() -> void: _mine(Vector3(8.0, -0.2, -20.4), Vector3(12.0, 1.1, -20.3), true)
+func v_stollen_ende2() -> void: _mine(Vector3(11.0, -0.2, -20.4), Vector3(12.6, 1.0, -20.0), true)
 func v_stollen_hinten() -> void: _mine(Vector3(1.8, -0.2, -18.0), Vector3(6.5, 0.3, -21), true)
 func v_haus() -> void:
 	g.clock = Catalog.DAY * 0.2
