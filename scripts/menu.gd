@@ -164,7 +164,6 @@ func _settings() -> Control:
 	addr.focus_exited.connect(func():
 		if addr.text.strip_edges() != Cfg.server:
 			other.call())
-	_btn(box, "Selbst hosten", func(): _save(); _own(); main.play_host(Net.PORT))
 	if Startmenu.possible():
 		var entry := CheckButton.new()
 		entry.text = "Im Startmenü anzeigen"

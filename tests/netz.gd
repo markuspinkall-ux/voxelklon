@@ -96,6 +96,15 @@ func _ready() -> void:
 		check(await harvest("tuft", "grass", 3, 5), "Gras geerntet")
 		g.srv_inv.rpc_id(1, "craftall", 0)
 		check(await until(func(): return g.bag.count("rope") >= 1, 5), "Seil gemacht")
+		# Ablegen und mit der Taste E wieder aufheben
+		g.srv_inv.rpc_id(1, "drop", range(Inv.SIZE).filter(func(i): return g.bag.item_at(i) == "rope")[0])
+		check(await until(func(): return not things("p_rope").is_empty(), 5), "Abgelegtes liegt am Boden")
+		await wait(0.2)
+		for t in things("p_rope"):
+			p.cam.look_at(t.position + Vector3.UP * 0.1)
+			p._aim_at()
+			p.use()
+		check(await until(func(): return things("p_rope").is_empty() and g.bag.count("rope") >= 1, 5), "und kommt zurück in den Rucksack")
 		# Holz einsammeln und einen Boden bauen
 		for t in things("p_wood"):
 			if g.bag.count("wood") >= 4:

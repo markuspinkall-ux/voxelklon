@@ -181,6 +181,13 @@ const BALLS := 3
 
 const CRAB_HP := 40.0
 
+## Was in angeschwemmten Fässern und Kisten steckt: zwei verschiedene Sachen, ab und zu etwas Schwarzpulver dazu
+const FLOTSAM := [["wood", 1, 4], ["rope", 1, 2], ["leaf", 2, 5], ["bamboo", 1, 3], ["flint", 1, 2], ["stone", 2, 5], ["coconut", 1, 2], ["gold", 1, 4]]
+const FLOTSAM_POWDER := 0.2
+
+## Langes liegt am Boden, statt aufrecht zu stehen: Länge des Modells
+const LONG := {"spear": 2.02, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
+
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
 	if type.begins_with("p_"):

@@ -52,9 +52,14 @@ func setup(d: Array, visual: bool) -> void:
 	match def.kind:
 		"pickup":
 			collision_layer = Catalog.L_PICKUP
-			var s := SphereShape3D.new()
-			s.radius = 0.35
-			_shape(s, Vector3(0, 0.15, 0))
+			if Catalog.LONG.has(def.item):   # greifbar über die ganze Länge
+				var bar := BoxShape3D.new()
+				bar.size = Vector3(0.6, 0.6, Catalog.LONG[def.item] + 0.3)
+				_shape(bar, Vector3.ZERO).transform = _lie()
+			else:
+				var s := SphereShape3D.new()
+				s.radius = 0.35
+				_shape(s, Vector3(0, 0.15, 0))
 		"hammock":   # man stösst nicht dagegen
 			collision_layer = Catalog.L_PICKUP
 		"build":
@@ -86,6 +91,16 @@ func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
 	c.position = p
 	add_child(c)
 	return c
+
+func _slope() -> Vector3:
+	return Vector3(game.height(position.x - 0.5, position.z) - game.height(position.x + 0.5, position.z), 1.0, game.height(position.x, position.z - 0.5) - game.height(position.x, position.z + 0.5))
+
+## Lage eines langen Fundstücks: am Hang geneigt, im Haus flach
+func _lie() -> Transform3D:
+	var up := Vector3.UP
+	if game and absf(position.y - game.height(position.x, position.z)) < 0.3:
+		up = _slope() * Basis(Vector3.UP, rotation.y)
+	return Transform3D(Basis(Quaternion(Vector3.UP, up.normalized())), Vector3(0, 0.1, 0))
 
 static func make_model(t: String) -> Node3D:
 	var d := Catalog.thing(t)
@@ -120,6 +135,9 @@ static func _leaf() -> Node3D:
 func _visual() -> void:
 	model = make_model(type)
 	add_child(model)
+	if def.kind == "pickup" and Catalog.LONG.has(def.item):
+		var size: float = Catalog.LONG[def.item]
+		model.transform = _lie() * Transform3D(Basis(Vector3.RIGHT, PI / 2).scaled(model.scale), Vector3(0, 0, -size / 2))
 	if def.kind == "node":
 		var rng := RandomNumberGenerator.new()
 		rng.seed = id
@@ -138,8 +156,7 @@ func _visual() -> void:
 				mi.visibility_range_end = far
 	elif def.has("lean"):   # schmiegt sich an den Hang
 		if game:
-			var up := Vector3(game.height(position.x - 0.5, position.z) - game.height(position.x + 0.5, position.z), 1.0, game.height(position.x, position.z - 0.5) - game.height(position.x, position.z + 0.5))
-			model.quaternion = Quaternion(Vector3.UP, (up * Basis(Vector3.UP, rotation.y)).normalized())
+			model.quaternion = Quaternion(Vector3.UP, (_slope() * Basis(Vector3.UP, rotation.y)).normalized())
 	elif type == "h_floor":
 		if game and position.y - game.height(position.x, position.z) < 2.2:
 			model.add_child(Catalog.scene("house#h_stilts"))

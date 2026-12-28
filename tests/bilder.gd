@@ -971,3 +971,26 @@ func v_pfad() -> void:
 
 func v_hang() -> void:
 	free_cam(_inland(0.4, 8.0) + Vector3.UP * 4.0, _inland(0.9, 40.0) + Vector3.UP * 1.0)
+
+func v_speer_liegt() -> void:
+	own_cam()
+	var at := _inland(3.4, 30.0)
+	clear(at, 5.0)
+	give({"pick": 1})
+	hold("pick")
+	g._spawn("p_spear", at, 1.0)
+	stand(at + Vector3(0.3, 0, 1.9), at + Vector3.UP * 0.1)
+
+func v_fass() -> void:
+	own_cam()
+	give({"pick": 1})
+	hold("pick")
+	var keg: Thing = null
+	for t in g.things.values():
+		if t.type == "crate" and (keg == null or t.position.distance_to(g.landing) < keg.position.distance_to(g.landing)):
+			keg = t
+	var at := keg.position
+	g._all("cl_gone", [keg.id, false])
+	g._spill([["rope", 2], ["wood", 3], ["flint", 1]], at)
+	g._spawn("barrel", at + Vector3(-1.5, 0, -0.6), 0.4)
+	stand(at + Vector3(0.2, 0.2, 2.6), at + Vector3(-0.4, 0.2, 0))

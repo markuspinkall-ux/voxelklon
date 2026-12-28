@@ -37,11 +37,10 @@ func _ready() -> void:
 		Startmenu.update()
 	if Net.args.has("name"):
 		Cfg.player_name = Net.args["name"]
+	adopt()
 	_to_menu("")
 	if Net.args.has("solo"):
 		play_solo()
-	elif Net.args.has("host"):
-		play_host(Net.port)
 	elif Net.args.has("join"):
 		Net.enter()
 	if Net.args.has("bot") and ResourceLoader.exists(Net.args["bot"]):
@@ -53,12 +52,10 @@ func play_solo(fresh := false) -> void:
 		DirAccess.rename_absolute("user://insel_allein.dat", "user://insel_allein_%s.dat" % Time.get_datetime_string_from_system().replace(":", "-"))
 	_begin()
 
-func play_host(p: int) -> void:
-	var err := Net.host(p)
-	if err != OK:
-		_to_menu("Port %d ist belegt oder nicht erlaubt." % p)
-		return
-	_begin()
+## Bis 0.5.0 konnte man selbst hosten. Wer nur so gespielt hat, spielt seine Welt allein weiter, die alte Datei bleibt liegen.
+static func adopt() -> void:
+	if FileAccess.file_exists("user://insel_server.dat") and not FileAccess.file_exists("user://insel_allein.dat"):
+		DirAccess.copy_absolute("user://insel_server.dat", "user://insel_allein.dat")
 
 func _begin() -> void:
 	if menu:

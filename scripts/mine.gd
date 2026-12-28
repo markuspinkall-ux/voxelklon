@@ -27,6 +27,7 @@ static func gap(x: float, z: float) -> float:
 	return out
 
 ## Fels zwischen Hang und Eingang: schliesst die Lücke, die im Gelände für den Eingang bleibt
+const KEGS := [["barrel", Vector3(-2.35, 0, 1.9), 0.4], ["barrel", Vector3(-3.1, 0, 2.8), 1.9], ["crate", Vector3(2.5, 0, 2.1), 0.35]]   # Art, Ort, Drehung
 const SILL := Vector3(5.4, 0.1, 2.6)       # Steinplatte unter der Schwelle
 const SILL_AT := Vector3(0, -0.24, -0.9)
 
@@ -174,11 +175,6 @@ static func model() -> Node3D:
 		_box(root, Vector3(1.05, 0.08, 0.16), Vector3(0, -0.03, 3.9 - i * 0.85), 0.0)
 	for x in [-0.36, 0.36]:
 		_box(root, Vector3(0.05, 0.07, 12.6), Vector3(x, 0.04, -2.1), 0.0, iron)
-	for e in [["flotsam#barrel", Vector3(-2.35, -0.1, 1.9), 0.4], ["flotsam#barrel", Vector3(-3.1, -0.1, 2.8), 1.9], ["flotsam#crate", Vector3(2.5, -0.1, 2.1), 0.35]]:
-		var d := Catalog.scene(e[0])
-		d.position += e[1]
-		d.rotation.y = e[2]
-		root.add_child(d)
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = Color(1, 0.8, 0.45)
 	glow.emission_enabled = true
