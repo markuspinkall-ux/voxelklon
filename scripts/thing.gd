@@ -82,6 +82,8 @@ static func make_model(t: String) -> Node3D:
 	var d := Catalog.thing(t)
 	if d.kind == "pickup":
 		return Catalog.item_model(d.item)
+	if d.has("hole"):
+		return Stonework.model(d.hole)
 	var m := Catalog.scene(d.model)
 	if t == "h_doorway":
 		m.add_child(_leaf())
@@ -152,6 +154,7 @@ func _flames() -> void:
 	light.position.y = 0.9
 	light.shadow_enabled = Cfg.quality > 1
 	add_child(light)
+	add_child(Sfx.fire())
 	for e in [[Color(1, 0.55, 0.12), 0.16, 26, 0.75, 1.5], [Color(1, 0.85, 0.35), 0.09, 14, 0.5, 1.2], [Color(0.25, 0.25, 0.25, 0.35), 0.22, 10, 2.6, 1.3]]:
 		var p := CPUParticles3D.new()
 		var q := QuadMesh.new()

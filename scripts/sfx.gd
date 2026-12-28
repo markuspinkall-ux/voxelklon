@@ -1,12 +1,16 @@
 extends Node
-## Alle Klänge werden beim Start berechnet, es gibt keine Audiodateien.
+## Die meisten Klänge werden beim Start berechnet. Holz, Bambus, Gras, Feuer und Möwen kommen aus sounds/.
 
 const RATE := 22050
+const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "gull": 3}   # Aufnahmen je Klang
 var streams := {}
 
 func _ready() -> void:
 	seed(7)
 	streams["shot"] = make(0.9, func(t): return noise() * exp(-t * 7) * 1.1 + sin(t * 380 * exp(-t * 7)) * exp(-t * 8))
+	for n in FILES:
+		streams[n] = range(FILES[n]).map(func(i): return load("res://sounds/%s_%d.ogg" % [n, i + 1]))
+	streams["crumble"] = make(0.9, func(t): return noise() * exp(-fmod(t, 0.11 + 0.05 * int(t * 5)) * 60) * exp(-t * 4) * 0.8 + sin(t * 1500) * exp(-fmod(t, 0.17) * 70) * exp(-t * 5) * 0.2)
 	streams["swing"] = make(0.18, func(t): return noise() * sin(PI * t / 0.18) * 0.12)
 	streams["chop"] = make(0.16, func(t): return noise() * exp(-t * 60) * 0.7 + sin(t * 900) * exp(-t * 35) * 0.5)
 	streams["stone"] = make(0.2, func(t): return noise() * exp(-t * 70) * 0.6 + sin(t * 9500) * exp(-t * 40) * 0.25 + sin(t * 2300) * exp(-t * 50) * 0.4)
@@ -91,10 +95,25 @@ func make(length: float, f: Callable) -> AudioStreamWAV:
 	s.data = data
 	return s
 
+## Von manchen Klängen gibt es mehrere Aufnahmen
+func _one_of(n: String) -> AudioStream:
+	return streams[n].pick_random() if streams[n] is Array else streams[n]
+
+## Knistern am Lagerfeuer, nur in der Nähe zu hören
+func fire() -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.bus = "Ton"
+	p.stream = load("res://sounds/fire.ogg")
+	p.stream.loop = true
+	p.unit_size = 3.0
+	p.max_distance = 18.0
+	p.autoplay = true
+	return p
+
 func play(n: String, pitch := 0.0) -> void:
 	var p := AudioStreamPlayer.new()
 	p.bus = "Ton"
-	p.stream = streams[n]
+	p.stream = _one_of(n)
 	p.pitch_scale = 1.0 + randf_range(-pitch, pitch)
 	p.finished.connect(p.queue_free)
 	add_child(p)
@@ -103,7 +122,7 @@ func play(n: String, pitch := 0.0) -> void:
 func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
 	p.bus = "Ton"
-	p.stream = streams[n]
+	p.stream = _one_of(n)
 	p.unit_size = 14.0
 	p.max_distance = 130.0
 	p.volume_db = db

@@ -158,6 +158,51 @@ func house(at: Vector3) -> void:
 		add.call("h_roof", Vector3(i * 3, 2.8, 3), 0.0)
 		add.call("h_roof", Vector3(i * 3, 2.8, 0), PI)
 
+## Haus, vorn und rechts mit Stein verstärkt
+func stone_house(at: Vector3) -> void:
+	house(at)
+	for t in g.things.values():
+		if t.def.get("slot", "") == "wall" and (t.rotation.y == 0.0 or absf(t.rotation.y - PI / 2) < 0.01):
+			for k in Catalog.STONES:
+				if Catalog.THINGS[k].on == t.type:
+					g._spawn(k, t.position, t.rotation.y, t.id, 1.0, null, 1)
+
+func v_steinhaus() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.5, 26.0)
+	stone_house(at)
+	free_cam(at + Vector3(8, 3.0, 11), at + Vector3(2.0, 1.5, 2.5))
+
+func v_stein_nah() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.5, 26.0)
+	stone_house(at)
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_stone_door")[0].position
+	free_cam(o + Vector3(1.6, 1.7, 2.6), o + Vector3(-0.8, 1.2, 0))
+
+func v_steinbau() -> void:
+	own_cam()
+	var at := shore(0.5, 26.0)
+	house(at)
+	give({"stone": 24, "wood": 12})
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_window")[0].position
+	for i in 2:
+		g._spawn("h_floor", o + Vector3(0, -0.1, 1.5 + i * 3), 0.0, 0, 1.0, null, 1)
+	stand(o + Vector3(0.3, 0.1, 3.6), o + Vector3(0, 1.3, 0))
+	p.set_building(true)
+	p.piece = Catalog.BUILD_BAR.find("h_stone")
+
+func v_abriss() -> void:
+	own_cam()
+	var at := shore(0.5, 26.0)
+	stone_house(at)
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_stone_window")[0].position
+	for i in 2:
+		g._spawn("h_floor", o + Vector3(0, -0.1, 1.5 + i * 3), 0.0, 0, 1.0, null, 1)
+	stand(o + Vector3(0.6, 0.1, 3.4), o + Vector3(-1.1, 1.3, 0))
+	p.set_building(true)
+	p.piece = Catalog.BUILD_BAR.size()
+
 func v_haus() -> void:
 	g.clock = Catalog.DAY * 0.2
 	var at := shore(0.5, 26.0)

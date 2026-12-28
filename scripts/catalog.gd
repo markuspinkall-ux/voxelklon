@@ -70,6 +70,7 @@ const SHIP := [
 ]
 
 const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(0, 2.36, 0), Vector3(1.4, 0.48, 0.2)]]
+const STONE_HALF := [[Vector3(-1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(0, 2.43, 0.2), Vector3(1.44, 0.54, 0.22)]]
 const THINGS := {
 	# Zum Ernten
 	"palm": {"kind": "node", "name": "Palme", "model": "palm", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 2, 0), Vector3(0.55, 4, 0.55)]]},
@@ -94,9 +95,14 @@ const THINGS := {
 	"h_window": {"kind": "build", "slot": "wall", "name": "Wand mit Fenster", "model": "house#h_window", "mid": 1.3, "cost": {"wood": 5}, "col": [HALF[0], HALF[1], HALF[2], [Vector3(0, 0.48, 0), Vector3(1.4, 0.96, 0.2)], [Vector3(0, 1.5, 0), Vector3(1.4, 1.1, 0.1)]]},
 	"h_roof": {"kind": "build", "slot": "roof", "name": "Dach", "model": "house#h_roof", "mid": 1.0, "cost": {"wood": 5}, "hull": [Vector3(1.5, -0.15, 1.74), Vector3(1.5, 0.02, 1.74), Vector3(1.5, 2.1, -1.5), Vector3(1.5, 2.27, -1.5)]},
 	"h_gable": {"kind": "build", "slot": "gable", "name": "Giebel", "model": "house#h_gable", "mid": 0.7, "cost": {"wood": 3}, "hull_z": [Vector3(-1.5, 0, 0.1), Vector3(1.5, 0, 0.1), Vector3(-1.5, 2.1, 0.1)]},
+	# Verstärkung aussen oder innen an einer Holzwand. "on": passende Wand, "hole": Öffnung bleibt frei
+	"h_stone": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Steinwand", "hole": Rect2(), "mid": 1.3, "cost": {"stone": 8}, "col": [[Vector3(0, 1.35, 0.2), Vector3(3.1, 2.7, 0.22)]]},
+	"h_stone_door": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 2.16), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF},
+	"h_stone_window": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Steinwand mit Fenster", "hole": Rect2(-0.72, 0.92, 1.44, 1.24), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF + [[Vector3(0, 0.46, 0.2), Vector3(1.44, 0.92, 0.22)]]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
-const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs"]
+const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone"]
+const STONES := ["h_stone", "h_stone_door", "h_stone_window"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
 
 ## Inhalt der Schatztruhen: Gold, Holz und Seile sind immer dabei, manchmal noch anderes Baumaterial.
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
@@ -220,6 +226,10 @@ static func item_model(item: String) -> Node3D:
 				mi.set_surface_override_material(i, mat)
 	m.scale = Vector3.ONE * d.get("zoom", 1.0)
 	return m
+
+## Woraus ein Bauteil besteht, zum Beispiel „Holz“
+static func stuff(type: String) -> String:
+	return ITEMS[THINGS[type].cost.keys()[0]].name
 
 static func cost_text(cost: Dictionary, have := {}) -> String:
 	var p := []
