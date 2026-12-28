@@ -49,8 +49,8 @@ func _ready() -> void:
 
 func play_solo(fresh := false) -> void:
 	Net.solo()
-	if fresh and FileAccess.file_exists("user://insel_allein.dat"):
-		DirAccess.remove_absolute("user://insel_allein.dat")
+	if fresh and FileAccess.file_exists("user://insel_allein.dat"):   # der alte Stand wird nie gelöscht
+		DirAccess.rename_absolute("user://insel_allein.dat", "user://insel_allein_%s.dat" % Time.get_datetime_string_from_system().replace(":", "-"))
 	_begin()
 
 func play_host(p: int) -> void:

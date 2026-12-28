@@ -107,7 +107,7 @@ static func _ground(game: Game, p: Vector3, yaw: float) -> Array:
 	var hi := -1e9
 	for c in [Vector3(-1.5, 0, -1.5), Vector3(1.5, 0, -1.5), Vector3(1.5, 0, 1.5), Vector3(-1.5, 0, 1.5), Vector3.ZERO]:
 		var q: Vector3 = p + c.rotated(Vector3.UP, yaw)
-		var h := game.terrain.height(q.x, q.z)
+		var h := game.height(q.x, q.z)
 		lo = minf(lo, h)
 		hi = maxf(hi, h)
 	return [lo, hi]

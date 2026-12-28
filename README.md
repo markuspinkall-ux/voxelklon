@@ -2,7 +2,7 @@
 
 Piraten-Überlebensspiel in der Ich-Perspektive mit Godot 4.7, allein oder als Bündnis mit bis zu 6 Spielern.
 Ihr strandet auf einer einsamen Insel und habt nur eine Pistole mit einer Kugel und die Blaupause für einen Einmaster.
-Alles andere erntet, jagt und baut ihr selbst, bis das Schiff ablegen kann.
+Alles andere erntet, jagt und baut ihr selbst, bis das Schiff fertig ist. Dann segelt ihr selbst zu 30 unbewohnten Inseln.
 
 ## Spielen
 
@@ -32,7 +32,10 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | Strg | abtauchen. Unter Wasser schwimmt man dahin, wohin man schaut |
 | Linke Maus | schlagen, ernten, stechen, schießen, bauen |
 | Rechte Maus | essen und trinken, durchs Fernglas schauen |
-| E | aufheben, benutzen, braten, schlafen, am Schiff bauen |
+| E | aufheben, benutzen, braten, schlafen, am Schiff bauen, an und von Bord gehen |
+| W, S, A, D am Steuer | Segel setzen, einholen und rückwärts, lenken |
+| F an Bord | Steuer übernehmen oder loslassen |
+| M | Seekarte, sobald der Einmaster fertig ist |
 | Tab oder I | Rucksack und Handwerk |
 | 1 bis 9, Mausrad | Schnellleiste |
 | Q | Gegenstand fallen lassen |
@@ -59,7 +62,8 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
 - **Schatztruhen:** enthalten Gold, Holz und Seile, manchmal weiteres Baumaterial und ganz selten ein Fernglas. Später tauchen neue auf.
-- **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Sind alle an Bord, legt es ab und eine neue Insel beginnt.
+- **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Wer als Erster an Bord geht, steht am Steuer, alle anderen fahren mit und können sich an Deck bewegen.
+- **Seefahrt:** 30 unbewohnte Inseln liegen rund um die Heimat, jede mit eigenem Namen, Bewuchs, Truhen und Tieren. Ein Radar zeigt sie, sobald der Einmaster fertig ist. Die Heimatinsel und alle besuchten Inseln bleiben, wie ihr sie verlassen habt.
 
 ## Server auf Gibeon OS Server
 
@@ -99,6 +103,7 @@ godot --path .                                   # spielen
 godot --headless --path . -- --server            # Server
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd   # ganze Kette, ohne Spielstände anzufassen
 sh tests/netz.sh                                 # Server und Mitspieler
+sh tests/schiff.sh                               # zu zweit auf dem Einmaster zur nächsten Insel
 sh tests/update.sh                               # Update im Spiel, nach tools/paket.sh
 ./tools/paket.sh                                 # Pakete nach build/paket/
 ```
@@ -107,8 +112,11 @@ Alle Spielwerte und Rezepte stehen in `scripts/catalog.gd`. Eine neue Version en
 `project.godot` erhöht und nach `main` übernommen wird.
 
 Der Server entscheidet über Insel, Rucksäcke, Tiere und Schiff. Eine Insel ist ein `Game` mit eigenem Spielstand. Sie gehört
-einem Bündnis (`owner_crew`), Spieler und Bauteile tragen dessen Nummer (`crew`). Darauf bauen weitere Inseln,
-Seefahrt, Kapern und Meutern später auf, heute gibt es eine Insel und ein Bündnis.
+einem Bündnis (`owner_crew`), Spieler und Bauteile tragen dessen Nummer (`crew`). Darauf bauen weitere
+Bündnisse, Kapern und Meutern später auf, heute gibt es ein Bündnis. Die unbewohnten Inseln entstehen aus einer Zahl im
+Spielstand (`Isles`). Sie schlafen, solange kein Spieler in der Nähe ist, und werden im Hintergrund aufgebaut.
+
+Zum Ausprobieren stellt `-- --solo --schiff` einen fertigen Einmaster an den Strand.
 
 Modelle liegen in `models/`. Fremde Modelle bereitet `tools/prepare_models.mjs` auf, eigene erzeugt `tools/make_models.gd`,
 die Symbole zeichnet `tools/make_icons.gd`. Urheber und Lizenzen: [ui/lizenzen.txt](ui/lizenzen.txt).

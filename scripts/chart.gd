@@ -1,0 +1,126 @@
+class_name Chart
+extends Control
+## Seekarte: klein als Radar rund ums Schiff, in Fahrtrichtung gedreht, oder gross mit allen Inseln.
+
+const RANGE := 650.0
+const SEA := Color(0.05, 0.16, 0.2, 0.82)
+const LAND := Color(0.76, 0.64, 0.4)
+const GREEN := Color(0.42, 0.5, 0.24)
+const NEW := Color(1.0, 0.8, 0.35)
+
+var game: Game
+var whole := false     # grosse Karte
+var beat := 0.0
+
+func _process(dt: float) -> void:
+	if visible:
+		beat += dt
+		queue_redraw()
+
+func _draw() -> void:
+	var p: Player = game.players.get(game.me)
+	if p == null or game.isles.is_empty():
+		return
+	if whole:
+		_map(p)
+	else:
+		_radar(p)
+
+func _write(at: Vector2, text: String, size_: int, c: Color) -> void:
+	var f := get_theme_default_font()
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_).x
+	draw_string_outline(f, at - Vector2(w / 2, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, 5, Color(0, 0, 0, 0.85))
+	draw_string(f, at - Vector2(w / 2, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, c)
+
+func _arrow(at: Vector2, a: float, r: float, c: Color) -> void:   # a: Richtung, 0 zeigt nach rechts
+	var pts := PackedVector2Array()
+	for e in [[0.0, 1.0], [2.5, 0.8], [PI, 0.35], [-2.5, 0.8]]:
+		pts.append(at + Vector2.from_angle(a + e[0]) * r * e[1])
+	draw_colored_polygon(pts, c)
+
+func _isle(t: Terrain, at: Vector2, k: float) -> void:
+	var r := maxf(t.form.get("radius", 60.0) * k, 4.0)
+	draw_circle(at, r, LAND)
+	draw_circle(at, r * 0.68, GREEN)
+	if t == game.terrain:
+		draw_arc(at, r + 3.0, 0, TAU, 32, Color.WHITE, 2.0, true)
+	elif not t.seen:
+		draw_arc(at, r + 3.0, 0, TAU, 32, Color(NEW, 0.55 + 0.45 * sin(beat * 3.0)), 2.0, true)
+
+func _radar(p: Player) -> void:
+	var c := Vector2(size.x / 2, size.x / 2)
+	var r := size.x / 2 - 4.0
+	var k := r / RANGE
+	var on := game.aboard(p.peer)
+	# Oben liegt die Fahrtrichtung, an Land die Blickrichtung
+	var ahead := Vector2(sin(game.big.rotation.y), cos(game.big.rotation.y)) if on else Vector2(-sin(p.rotation.y), -cos(p.rotation.y))
+	var spin := -PI / 2 - ahead.angle()
+	var me := Vector2(p.position.x, p.position.z)
+	draw_circle(c, r, SEA)
+	for i in [1, 2]:
+		draw_arc(c, r * i / 3.0, 0, TAU, 48, Color(0.6, 0.85, 0.8, 0.16), 1.0, true)
+	var sweep := beat * 1.4
+	for i in 14:
+		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.5, 0.95, 0.75, 0.2 - i * 0.014), 2.0)
+	var next: Terrain = null
+	var best := 1e9
+	for t in game.isles:
+		var d := (t.mid - me).rotated(spin)
+		var far := d.length()
+		if far * k < r - 5.0:
+			_isle(t, c + d * k, k)
+		if not t.seen and t != game.terrain and far < best:
+			best = far
+			next = t
+	for v in _others(p):
+		var d: Vector2 = (v[0] - me).rotated(spin) * k
+		if d.length() < r - 4.0:
+			draw_circle(c + d, 3.0, v[1])
+	draw_arc(c, r, 0, TAU, 96, Color(0.45, 0.33, 0.2), 6.0, true)
+	draw_arc(c, r + 2.5, 0, TAU, 96, Color(0.72, 0.52, 0.26), 1.5, true)
+	var north := c + Vector2(0, -1).rotated(spin) * r
+	draw_circle(north, 9.0, Color(0.2, 0.14, 0.08))
+	_write(north + Vector2(0, 5), "N", 13, Color.WHITE)
+	var home := (game.terrain.mid - me).rotated(spin)
+	if home.length() * k > r - 5.0:
+		_arrow(c + home.normalized() * (r - 13.0), home.angle(), 8.0, Color.WHITE)
+	if next:
+		var d := (next.mid - me).rotated(spin)
+		if best * k > r - 5.0:
+			_arrow(c + d.normalized() * (r - 13.0), d.angle(), 8.0, NEW)
+		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.radius, 0.0) / 10.0) * 10), 14, NEW)
+	else:
+		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 14, NEW)
+	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
+	_arrow(c, -PI / 2, 9.0, Color.WHITE)
+
+## Schiff und Mitspieler
+func _others(p: Player) -> Array:
+	var out := []
+	if game.big and not game.aboard(p.peer):
+		out.append([Vector2(game.big.position.x, game.big.position.z), Color(1, 0.55, 0.3)])
+	for o in game.players.values():
+		if o != p and not (game.aboard(o.peer) and game.aboard(p.peer)):
+			out.append([Vector2(o.position.x, o.position.z), Color(0.5, 0.9, 1.0)])
+	return out
+
+func _map(p: Player) -> void:
+	var c := size / 2
+	var k := (minf(size.x, size.y) / 2 - 34.0) / Isles.EDGE
+	draw_style_box(Style.box(Color(0.07, 0.17, 0.2, 0.96), 8, 0), Rect2(Vector2.ZERO, size))
+	for i in range(-1500, 1501, 500):
+		draw_line(c + Vector2(i, -1500) * k, c + Vector2(i, 1500) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
+		draw_line(c + Vector2(-1500, i) * k, c + Vector2(1500, i) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
+	draw_arc(c, Isles.EDGE * k, 0, TAU, 128, Color(0.72, 0.52, 0.26, 0.7), 2.0, true)
+	var n := 0
+	for t in game.isles:
+		var at := c + t.mid * k
+		_isle(t, at, k * 1.25)
+		n += int(t.seen)
+		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 1.25 + 17), "Eure Insel" if t == game.terrain else (t.form.name if t.seen else "?"), 13, Color.WHITE if t.seen or t == game.terrain else NEW)
+	for v in _others(p):
+		draw_circle(c + v[0] * k, 4.0, v[1])
+	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
+	_arrow(c + Vector2(p.position.x, p.position.z) * k, Vector2(sin(yaw), cos(yaw)).angle(), 11.0, Color.WHITE)
+	_write(Vector2(c.x, 24), "Seekarte: %d von %d Inseln entdeckt" % [n, Isles.COUNT], 19, Style.GLOW)
+	_write(Vector2(c.x, size.y - 10), "Norden ist oben. M schließt die Karte.", 13, Style.MUTED)

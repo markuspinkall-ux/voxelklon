@@ -79,6 +79,9 @@ sketchfab.com/3d-models/tuna-fish-c5fad940863f47f784d792ca95e16b42
 
 Lizenztext: creativecommons.org/licenses/by/4.0
 
+Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown Planks“ (Dimitrios Savva, Rico Cilliers),
+„Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
+
 Speer, Blaupause, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay). Geräusche: im Spiel berechnet.

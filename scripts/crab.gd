@@ -4,6 +4,7 @@ extends StaticBody3D
 
 var id := 0
 var game: Game
+var isle: Terrain        # die Insel, auf der sie lebt
 var hp := Catalog.CRAB_HP
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -60,12 +61,7 @@ func _flee(from: Vector3) -> void:
 
 ## Nächster Punkt auf dem Strandstreifen
 func _beach(p: Vector3) -> Vector3:
-	var a := Vector2(p.x, p.z).angle()
-	var r := clampf(Vector2(p.x, p.z).length(), 0.0, 96.0)
-	var s := game.terrain.shore(a)
-	r = clampf(r, s - 11.0, s + 1.5)
-	var d := Vector2.from_angle(a) * r
-	return game.terrain.at(d.x, d.y)
+	return isle.coast_at(isle.angle_of(p), clampf(isle.from_mid(p) - isle.shore(isle.angle_of(p)), -11.0, 1.5))
 
 func think(dt: float) -> void:
 	angry -= dt
@@ -104,6 +100,6 @@ func think(dt: float) -> void:
 	if step.length() < 0.05:
 		return
 	var to := position + step.normalized() * minf(speed * dt, step.length())
-	position = game.terrain.at(to.x, to.z)
+	position = isle.at(to.x, to.z)
 	# Krabben laufen seitwärts, angreifende von vorn
 	rotation.y = lerp_angle(rotation.y, atan2(step.x, step.z) + (0.0 if angry > 0.0 else PI / 2), minf(1.0, dt * 8.0))

@@ -4,6 +4,7 @@ extends StaticBody3D
 
 const KINDS := ["fish", "tuna", "shark"]
 const COUNT := {"fish": 32, "tuna": 5, "shark": 2}
+const ABROAD := {"fish": 14, "tuna": 3, "shark": 1}   # an unbewohnten Inseln
 const SPEED := {"fish": 0.9, "tuna": 1.6, "shark": 2.0}
 const FLEE := {"fish": 3.4, "tuna": 4.6}
 const BITE := 26.0
@@ -11,6 +12,7 @@ const BITE := 26.0
 var id := 0
 var kind := "fish"
 var game: Game
+var isle: Terrain    # die Insel, um die er schwimmt
 var hp := 1.0
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -100,11 +102,10 @@ func out() -> float:
 
 ## Ort im Wasser vor der Küste. out: Abstand vom Ufer
 func _sea(a: float, out: float) -> Vector3:
-	var d := Vector2.from_angle(a) * (game.terrain.shore(a) + out)
-	return _depth(Vector3(d.x, 0, d.y))
+	return _depth(isle.coast_at(a, out))
 
 func _depth(p: Vector3) -> Vector3:
-	var ground := game.terrain.height(p.x, p.z)
+	var ground := isle.height(p.x, p.z)
 	var want := lerpf(Terrain.WATER - 0.55, ground + 0.5, level)
 	if kind == "shark":
 		# Auf der Jagd auf Höhe der Beute, bei Schwimmern oben schaut die Flosse heraus
@@ -114,7 +115,7 @@ func _depth(p: Vector3) -> Vector3:
 
 func roam() -> void:
 	level = game.rng.randf()
-	var a := Vector2(position.x, position.z).angle() + game.rng.randf_range(-0.5, 0.5)
+	var a := isle.angle_of(position) + game.rng.randf_range(-0.5, 0.5)
 	goal = _sea(a, out())
 
 func hurt(dmg: float, by: Vector3) -> void:
@@ -137,9 +138,8 @@ func _away(from: Vector3, d: float) -> void:
 	goal = _wet(p)
 
 func _wet(p: Vector3) -> Vector3:
-	var flat := Vector2(p.x, p.z)
-	var a := flat.angle()
-	return _sea(a, clampf(flat.length() - game.terrain.shore(a), 3.5 if kind != "shark" else 6.0, 45.0))
+	var a := isle.angle_of(p)
+	return _sea(a, clampf(isle.from_mid(p) - isle.shore(a), 3.5 if kind != "shark" else 6.0, 45.0))
 
 func _flee(by: Vector3) -> void:
 	if scare > 0.0 or tired > 0.0:
@@ -150,7 +150,7 @@ func _flee(by: Vector3) -> void:
 ## Haie greifen nur an, wer tief genug im Wasser ist
 func _in_reach(p: Player) -> bool:
 	return game.stats.has(p.peer) and game.stats[p.peer].alive and p.net_pos.y < Terrain.WATER - 0.75 \
-		and game.terrain.height(p.net_pos.x, p.net_pos.z) < Terrain.WATER - 0.75
+		and isle.height(p.net_pos.x, p.net_pos.z) < Terrain.WATER - 0.75
 
 func think(dt: float) -> void:
 	scare -= dt
