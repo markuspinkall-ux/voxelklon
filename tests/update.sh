@@ -15,7 +15,12 @@ release() { # Version, Datei
   echo "{\"tag_name\":\"$1\",\"assets\":[{\"name\":\"$N\",\"browser_download_url\":\"$U/$N\"},{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"$U/SHA256SUMS\"}]}" > "$T/web/neu.json"
 }
 # Das Windows-Programm schreibt nichts in die Konsole, deshalb über eine Protokolldatei
-lauf() { rm -f "$T/aus"; "$X" --headless --log-file "$T/aus" -- "--update-jetzt=$1" "--update-api=http://127.0.0.1:$PORT/neu.json" >/dev/null 2>&1; }
+lauf() {
+  rm -f "$T/aus"; A="http://127.0.0.1:$PORT/neu.json"
+  if [ $win ]; then
+    EXE="$(cygpath -w "$X")" LOG="$(cygpath -w "$T")\\aus" powershell -NoProfile -Command "\$p = Start-Process \$env:EXE -PassThru -ArgumentList '--headless','--log-file',\$env:LOG,'--','--update-jetzt=$1','--update-api=$A'; \$null = \$p.Handle; if (-not \$p.WaitForExit(60000)) { \$p.Kill(); 'haengt' }; 'Ende mit ' + \$p.ExitCode; exit \$p.ExitCode"
+  else "$X" --headless --log-file "$T/aus" -- "--update-jetzt=$1" "--update-api=$A" >/dev/null 2>&1; fi
+}
 (cd "$T/web" && exec $PY -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & S=$!
 sleep 2
 if [ "$CI" ]; then   # nur dort gibt es sicher Internet
