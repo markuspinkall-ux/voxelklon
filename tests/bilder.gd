@@ -1309,3 +1309,35 @@ func v_loecher_viele() -> void:
 		if g.terrain.ground(q.x, q.z) > Catalog.DIRT:
 			_stab(q, r.randi_range(1, 5))
 	free_cam(at + Vector3.UP * 7.0 + (at * Vector3(1, 0, 1)).normalized() * 9.0, at)
+
+## Zeit für einen Stich samt Bild und für ein Bild vor und nach vielen Löchern
+func v_loch_zeit() -> void:
+	var at := _meadow(1.0)
+	free_cam(at + Vector3.UP * 7.0 + (at * Vector3(1, 0, 1)).normalized() * 9.0, at)
+	await frames(30)
+	var before := await _frame_time()
+	var r := RandomNumberGenerator.new()
+	r.seed = 4
+	var took := []
+	for i in 600:
+		var q := at + Vector3(r.randf_range(-22, 22), 0, r.randf_range(-22, 22))
+		var s := Time.get_ticks_usec()
+		if g.terrain.ground(q.x, q.z) > Catalog.DIRT:
+			var c := g.terrain.pits.stab(g.terrain, Vector2(q.x, q.z), g.rooted(q))
+			if c.why == "":
+				g._carve(g.terrain, c)
+				took.append((Time.get_ticks_usec() - s) / 1000.0)
+	took.sort()
+	print("Stiche %d, Mitte %.1f ms, 95 %% unter %.1f ms, höchstens %.1f ms" % [took.size(), took[took.size() / 2], took[took.size() * 95 / 100], took[-1]])
+	await frames(10)
+	print("Bild vorher %.0f ms, nachher %.0f ms" % [before, await _frame_time()])
+
+func _frame_time() -> float:
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await get_tree().process_frame
+	var s := Time.get_ticks_usec()
+	for i in 12:
+		await get_tree().process_frame
+	RenderingServer.render_loop_enabled = false
+	return (Time.get_ticks_usec() - s) / 12000.0
