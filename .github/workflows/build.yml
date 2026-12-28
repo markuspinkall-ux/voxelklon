@@ -35,6 +35,7 @@ jobs:
       - name: Musik auspacken
         env:
           MUSIK_KEY: ${{ secrets.MUSIK_KEY }}
+          MUSIK_PFLICHT: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
         run: tools/musik.sh
 
       - name: Projekt importieren

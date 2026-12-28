@@ -5,7 +5,9 @@
 #   tools/musik.sh packen  verschlüsselt ui/spielmusik.ogg neu
 set -e
 cd "$(dirname "$0")/../ui"
+export MUSIK_KEY="$(printf %s "$MUSIK_KEY" | tr -d '[:space:]')"   # beim Kopieren rutscht leicht ein Zeilenumbruch mit
 if [ -z "$MUSIK_KEY" ]; then
+	if [ -n "$MUSIK_PFLICHT" ]; then echo "::error::MUSIK_KEY fehlt, ohne Musik wird nichts veröffentlicht."; exit 1; fi
 	echo "::warning::MUSIK_KEY fehlt, das Spiel entsteht ohne Musik im Spiel."
 elif [ "$1" = packen ]; then
 	openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:MUSIK_KEY -in spielmusik.ogg -out spielmusik.ogg.enc
