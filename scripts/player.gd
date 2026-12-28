@@ -102,7 +102,8 @@ func alive() -> bool:
 # --- Mitspieler anzeigen ----------------------------------------------------------
 
 func _setup_remote() -> void:
-	model = Figure.build(Figure.clean(figure))
+	figure = Figure.clean(figure)
+	model = Figure.build(figure)
 	add_child(model)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
@@ -140,6 +141,7 @@ func _show_remote(dt: float) -> void:
 	for m in walk_mats:
 		m.set_shader_parameter("amount", minf(speed * 0.25, 1.0))
 		m.set_shader_parameter("step_", stride)
+	Figure.move(model, figure, speed if alive() else 0.0)
 	var swim := position.y < game.water(position) - 1.0
 	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
 	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)

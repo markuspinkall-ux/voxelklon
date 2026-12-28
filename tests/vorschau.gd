@@ -133,6 +133,12 @@ func v_charakter() -> void:
 func v_kapitaen() -> void:
 	_page(LOOKS[3])
 
+func v_barbar() -> void:
+	_page({"model": "barbarian", "tone": 0, "hat": "", "vest": 0})
+
+func v_zwerg() -> void:
+	_page({"model": "dwarf", "tone": 0, "hat": "", "vest": 0})
+
 func _page(look: Dictionary) -> void:
 	for c in menu.get_children():
 		if c is CharPanel:
@@ -201,7 +207,10 @@ func _shore(turn: float, inland: float) -> Vector3:
 	var d := Vector2.from_angle(a) * (g.terrain.shore(a) - inland)
 	return g.terrain.at(d.x, d.y)
 
-func v_name() -> void:
+func v_neue() -> void:
+	v_name([{"model": "barbarian", "hat": ""}, {"model": "dwarf", "hat": ""}, {"model": "barbarian", "hat": "hat_captain", "tone": 6}])
+
+func v_name(looks := LOOKS.slice(1)) -> void:
 	_world()
 	var at := _shore(0.35, 7.0)
 	var sea := (_shore(0.35, 0.0) - at) * Vector3(1, 0, 1)
@@ -212,7 +221,7 @@ func v_name() -> void:
 			g.cl_gone(t.id, false)
 	var names := ["Rote Anna", "Einauge Ben", "Clara Klippe"]
 	for i in 3:
-		g.roster[i + 2] = {"name": names[i], "skin": 0, "look": Figure.clean(LOOKS[i + 1]), "crew": g.crew_of(1)}
+		g.roster[i + 2] = {"name": names[i], "skin": 0, "look": Figure.clean(looks[i]), "crew": g.crew_of(1)}
 	g.cl_roster(g.roster)
 	var eye := at - sea * 3.5
 	for i in 3:

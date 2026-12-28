@@ -5,6 +5,8 @@ class_name Figure
 ## skin: Flächen mit Haut und ihre mittlere Farbe. head: Mitte des Kopfs, Blickrichtung, Breite für Hüte.
 ## torso, mid, half, front: Bereich der Weste, fehlt er, gibt es keine.
 ## own: Kästen um den Hut, der schon zum Modell gehört. loose: Fläche, in der er liegt.
+## red, pale: Haut ist mindestens so viel röter als blau und hat so viel Blau. Hält Fell und rote Bärte heraus.
+## pace: nur bei Figuren mit Skelett, Tempo in m/s, zu dem walk und run gehören. Ihre Beine bewegt kein Shader, stride ist 0.
 ## dark: ab welcher Helligkeit eine Farbe als Haut zählt. stride: Schrittweite, kleiner unter langen Mänteln.
 const MODELS := {
 	"pirate": {"title": "Seebär", "skin": [1], "mean": Color(0.88, 0.56, 0.41),
@@ -14,6 +16,10 @@ const MODELS := {
 	"captain": {"title": "Kapitän", "skin": [1], "mean": Color(0.68, 0.52, 0.44), "dark": 0.2, "stride": 0.45,
 		"head": Vector3(0.018, 1.715, -0.075), "yaw": 180.0, "width": 0.5,
 		"own": [AABB(Vector3(-1, 1.5, -1), Vector3(2, 1, 2))], "loose": 2},
+	"barbarian": {"title": "Barbar", "skin": [0], "mean": Color(0.72, 0.48, 0.34), "red": 0.22, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.5, 4.0),
+		"head": Vector3(0, 1.765, -0.01), "yaw": 180.0, "width": 0.5, "own": []},
+	"dwarf": {"title": "Zwerg", "skin": [0], "mean": Color(0.8, 0.53, 0.43), "pale": 0.2, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.2, 3.2),
+		"head": Vector3(0, 1.46, -0.03), "yaw": 180.0, "width": 0.5, "own": []},
 }
 const HATS := {"": "Ohne Hut", "own": "Eigener Hut", "hat_tricorn": "Totenkopf-Dreispitz", "hat_captain": "Alter Dreispitz"}
 const TONES := [Color(0, 0, 0, 0), Color("e9c3a6"), Color("dbab85"), Color("c98f63"), Color("a86e45"), Color("7c4a2c"), Color("55311e"), Color("38211a")]
@@ -25,15 +31,17 @@ uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform vec4 tone : source_color = vec4(0.0);
 uniform vec4 mean : source_color;
 uniform float dark = 0.44;
+uniform float red = 0.06;
+uniform float pale = -1.0;
 //WALK
 void vertex() { VERTEX = walk(VERTEX); }
 void fragment() {
 	vec4 t = texture(tex, UV);
 	if (t.a < 0.5) discard;   // Haarsträhnen
 	vec3 c = t.rgb;
-	vec3 s = pow(c, vec3(1.0 / 2.2));
+	vec3 s = OUTPUT_IS_SRGB ? c : pow(c, vec3(1.0 / 2.2));   // im Ersatzmodus (OpenGL) ist die Farbe schon umgerechnet
 	// Haut ist hell und rötlich. Augen, Haare und Tätowierungen bleiben, wie sie sind
-	float m = smoothstep(0.06, 0.16, s.r - s.b) * smoothstep(dark, dark + 0.14, s.r) * tone.a;
+	float m = smoothstep(red, red + 0.1, s.r - s.b) * smoothstep(pale, pale + 0.1, s.b) * smoothstep(dark, dark + 0.14, s.r) * tone.a;
 	ALBEDO = mix(c, min(tone.rgb * c / mean.rgb, vec3(1.0)), m);
 	ROUGHNESS = 0.85;
 }
@@ -63,7 +71,7 @@ void fragment() {
 	ROUGHNESS = 0.9;
 }
 """
-## Die Figuren haben kein Skelett. Beim Gehen schwingen die Beine unterhalb der Hüfte.
+## Seebär und Kapitän haben kein Skelett. Beim Gehen schwingen die Beine unterhalb der Hüfte.
 const WALK := """
 uniform float amount = 0.0;
 uniform float step_ = 0.0;
@@ -116,7 +124,7 @@ static func build(look: Dictionary) -> Node3D:
 	for i in mi.mesh.get_surface_count():
 		var tex: Texture2D = (source.surface_get_material(i) as BaseMaterial3D).albedo_texture
 		var tone: Color = TONES[look.get("tone", 0)] if i in d.skin else Color(0, 0, 0, 0)
-		mi.set_surface_override_material(i, _material(SKIN, {"tex": tex, "tone": tone, "mean": d.mean, "dark": d.get("dark", 0.44), "stride": d.get("stride", 1.0)}))
+		mi.set_surface_override_material(i, _material(SKIN, {"tex": tex, "tone": tone, "mean": d.mean, "dark": d.get("dark", 0.44), "stride": d.get("stride", 1.0), "red": d.get("red", 0.06), "pale": d.get("pale", -1.0)}))
 	if look.get("vest", 0) > 0 and d.has("torso"):
 		var v := MeshInstance3D.new()
 		var one := ArrayMesh.new()
@@ -129,8 +137,29 @@ static func build(look: Dictionary) -> Node3D:
 		h.scale = Vector3.ONE * d.width
 		h.position = d.head
 		h.rotation = Vector3(deg_to_rad(-d.get("tilt", 0.0)), deg_to_rad(d.yaw), 0)   # tilt: in den Nacken geschoben
-		mi.add_child(h)
+		var bones := mi.get_parent() as Skeleton3D
+		if bones:   # der Hut geht mit dem Kopf mit
+			var on := BoneAttachment3D.new()
+			on.bone_name = "Head"
+			bones.add_child(on)
+			h.transform = bones.get_bone_global_rest(bones.find_bone("Head")).affine_inverse() * h.transform
+			on.add_child(h)
+		else:
+			mi.add_child(h)
+	move(root, look, 0.0)
 	return root
+
+## Bewegt eine Figur mit Skelett passend zu ihrem Tempo, bei den anderen macht das der Shader
+static func move(root: Node3D, look: Dictionary, speed: float) -> void:
+	var a: AnimationPlayer = root.find_child("AnimationPlayer", true, false)
+	if a == null:
+		return
+	var pace: Vector2 = MODELS[look.model].pace
+	var clip := "idle" if speed < 0.25 else ("walk" if speed < pace.x * 1.6 else "run")
+	a.speed_scale = 1.0 if clip == "idle" else clampf(speed / (pace.x if clip == "walk" else pace.y), 0.4, 1.8)
+	if a.current_animation != clip:
+		a.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+		a.play(clip, 0.2)
 
 ## Kopie des Modells ohne die Dreiecke der Fläche surface, die ganz in einem der Kästen liegen
 static func _without(mesh: Mesh, surface: int, boxes: Array) -> ArrayMesh:
