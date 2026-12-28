@@ -10,18 +10,21 @@ var pass_edit: LineEdit
 var pass_box: VBoxContainer
 var skull: Node3D
 var skull_light: OmniLight3D
-var play: Button
+var play: TextureButton
+var pop: PanelContainer      # Einstellungen oder Lizenzen, rechts neben den Schildern
+var pop_box: VBoxContainer
 var load_new: Button
 var up_box: PanelContainer
 var up_text: Label
 var up_bar: ProgressBar
 var up_btn: Button
 var foot: Label
+const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 
 func _ready() -> void:
 	var root := Control.new()
-	root.theme = Style.theme()
+	root.theme = Style.menu_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
 	var bg := TextureRect.new()
@@ -37,60 +40,123 @@ func _ready() -> void:
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	logo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	logo.offset_left = 440 + 90
+	logo.offset_left = SIDE + 110
 	logo.offset_right = -90
 	logo.offset_top = 285
 	logo.offset_bottom = -8
 	root.add_child(logo)
-	var side := PanelContainer.new()
-	side.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	side.custom_minimum_size.x = 440
-	side.add_theme_stylebox_override("panel", Style.box(Style.PANEL, 0, 32))
-	root.add_child(side)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	side.add_child(sc)
+	sc.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	sc.offset_left = 36
+	sc.offset_right = SIDE
+	sc.offset_top = 16
+	sc.offset_bottom = -12
+	root.add_child(sc)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 9)
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 6)
 	sc.add_child(v)
-	var sub := Style.label("Gestrandet. Baut ein Schiff und verschwindet.", 19, Style.ACCENT)
-	v.add_child(sub)
 	if notice != "":
-		var why := Style.label(notice, 16, Color(1, 0.6, 0.45))
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(why)
+		_line(v, notice, 16, Color(1, 0.7, 0.55))
 	_update_box(v)
 	name_edit = _field(v, "Dein Name", Cfg.player_name, 16)
 	pass_box = VBoxContainer.new()
 	v.add_child(pass_box)
 	pass_edit = _field(pass_box, "Passwort des Servers", Cfg.server_password, 60)
 	pass_edit.secret = true
-	status = Style.label("", 16)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.custom_minimum_size.y = 46
-	v.add_child(status)
-	play = _btn(v, "Mitspielen", _play, true)
+	play = _sign(v, "beitreten", _play)
 	load_new = _btn(v, "Neue Version laden", func(): OS.shell_open(DOWNLOAD + str(Net.info.get("version", ""))), true)
-	v.add_child(HSeparator.new())
+	status = _line(v, "", 15)
+	status.custom_minimum_size.y = 42
 	var old := Game.saved()
-	if old.is_empty():
-		_btn(v, "Allein spielen", func(): _save(); _own(); main.play_solo())
-	else:
-		_btn(v, "Allein weiterspielen (Tag %d)" % (int(old.clock / Catalog.DAY) + 1), func(): _save(); _own(); main.play_solo())
-		var again := _btn(v, "Neue Insel", Callable())
+	_sign(v, "solospiel", func(): _save(); _own(); main.play_solo())
+	if not old.is_empty():
+		_line(v, "Tag %d" % (int(old.clock / Catalog.DAY) + 1), 15)
+		var sure := [false]
+		var ask: Label
+		var again := _sign(v, "neue_insel", Callable())
+		ask = _line(v, "Alte Insel wirklich verwerfen? Dann klick noch einmal.", 15, Color(1, 0.75, 0.4))
+		ask.visible = false
 		again.pressed.connect(func():
-			if again.has_meta("sure"):
+			if sure[0]:
 				_save()
 				_own()
 				main.play_solo(true)
 			else:
-				again.set_meta("sure", true)
-				again.text = "Alte Insel wirklich verwerfen?")
-	var more := FoldableContainer.new()
-	more.title = "Einstellungen"
-	more.folded = true
+				sure[0] = true
+				ask.visible = true)
+	_sign(v, "beenden", func(): get_tree().quit())
+	_popup(root)
+	var links := HBoxContainer.new()
+	links.alignment = BoxContainer.ALIGNMENT_CENTER
+	links.add_theme_constant_override("separation", 10)
+	v.add_child(links)
+	var set_box := _settings()
+	var cred := Style.label(FileAccess.get_file_as_string("res://ui/lizenzen.txt"), 13, Style.MUTED)
+	cred.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for e in [["Einstellungen", set_box], ["Lizenzen", cred]]:
+		e[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		e[1].visible = false
+		pop_box.add_child(e[1])
+		var b := _btn(links, e[0], func():
+			var on: bool = not e[1].visible
+			for c in pop_box.get_children():
+				c.visible = on and c == e[1]
+			pop.visible = on)
+		b.custom_minimum_size.y = 34
+		b.add_theme_font_size_override("font_size", 15)
+	foot = _line(v, "", 13, Style.MUTED)
+
+## Zeile direkt auf dem Bild, mittig unter dem Schild
+func _line(v: Control, text: String, size: int, color := Style.INK) -> Label:
+	var l := Style.label(text, size, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+	return l
+
+## Holzschild als Knopf
+func _sign(v: Control, picture: String, f: Callable) -> TextureButton:
+	var b := TextureButton.new()
+	b.texture_normal = load("res://ui/schild_%s.png" % picture)
+	b.ignore_texture_size = true
+	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	b.custom_minimum_size = Vector2(SIDE - 36, 96)
+	b.pivot_offset = b.custom_minimum_size / 2.0
+	var show := func():
+		var on := b.is_hovered() or b.has_focus()
+		b.self_modulate = Color(1.22, 1.18, 1.1) if on else Color.WHITE
+		b.scale = Vector2.ONE * (0.97 if b.button_pressed else (1.03 if on else 1.0))
+	for s in [b.mouse_entered, b.mouse_exited, b.focus_entered, b.focus_exited, b.button_down, b.button_up]:
+		s.connect(show)
+	if f.is_valid():
+		b.pressed.connect(f)
+	v.add_child(b)
+	return b
+
+func _popup(root: Control) -> void:
+	pop = PanelContainer.new()
+	pop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pop.offset_left = SIDE + 40
+	pop.offset_right = -40
+	pop.offset_top = 40
+	pop.offset_bottom = -40
+	pop.add_theme_stylebox_override("panel", Style.box(Color(Style.SEA, 0.93), 10, 24))
+	pop.visible = false
+	root.add_child(pop)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pop.add_child(sc)
+	pop_box = VBoxContainer.new()
+	pop_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(pop_box)
+
+func _settings() -> Control:
 	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
 	box.add_child(Style.settings())
 	addr = _field(box, "Anderer Server (leer: der eingebaute)", Cfg.server, 100)
 	var other := func(): _save(); Net.seek()
@@ -105,18 +171,7 @@ func _ready() -> void:
 		entry.button_pressed = Cfg.menu_entry
 		entry.toggled.connect(func(on): Cfg.menu_entry = on; Cfg.save(); Startmenu.update())
 		box.add_child(entry)
-	more.add_child(box)
-	v.add_child(more)
-	var cred := FoldableContainer.new()
-	cred.title = "Modelle und Lizenzen"
-	cred.folded = true
-	var cl := Style.label(FileAccess.get_file_as_string("res://ui/lizenzen.txt"), 13, Style.MUTED)
-	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cred.add_child(cl)
-	v.add_child(cred)
-	_btn(v, "Beenden", func(): get_tree().quit())
-	foot = Style.label("", 13, Style.MUTED)
-	v.add_child(foot)
+	return box
 
 func _field(v: Control, title: String, value: String, n: int) -> LineEdit:
 	v.add_child(Style.label(title, 14, Style.MUTED))
@@ -177,7 +232,7 @@ func _skull() -> Control:
 	var box := SubViewportContainer.new()
 	box.stretch = true
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	box.offset_left = 440
+	box.offset_left = SIDE
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var view := SubViewport.new()
 	view.transparent_bg = true
@@ -239,9 +294,8 @@ func _process(_dt: float) -> void:
 		status.text = "Der Server ist gerade nicht erreichbar. "
 		status.text += "Neuer Versuch läuft …" if Net.link == Net.SEARCH else "Neuer Versuch in %d s." % ceili(Net.link_t)
 	if Net.wanted and not ready:
-		status.text += "\nDu kommst automatisch ins Spiel, sobald er antwortet."
+		status.text += "\nDu kommst automatisch ins Spiel, sobald er antwortet. Noch ein Klick bricht das ab."
 	status.add_theme_color_override("font_color", c)
-	play.text = "Nicht mehr warten" if Net.wanted and not ready else "Mitspielen"
 	_show_update()
 	play.visible = not old and not main.updater.state in [Updater.LOADING, Updater.READY]
 	load_new.visible = old and main.updater.state == Updater.NONE

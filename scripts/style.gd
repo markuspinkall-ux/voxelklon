@@ -6,6 +6,7 @@ const ACCENT := Color(0.36, 0.78, 0.8)
 const GLOW := Color(0.96, 0.75, 0.32)
 const INK := Color(0.96, 0.92, 0.82)
 const MUTED := Color(0.76, 0.69, 0.58)
+const SEA := Color(0.02, 0.07, 0.1, 0.72)   # Flächen im Startbildschirm
 const PANEL := Color(0.1, 0.066, 0.04, 0.9)
 
 static func box(c: Color, r := 6, pad := 10) -> StyleBoxFlat:
@@ -37,6 +38,22 @@ static func theme() -> Theme:
 	t.set_stylebox("focus", "LineEdit", f)
 	t.set_stylebox("normal", "LineEdit", box(Color(0.06, 0.04, 0.025)))
 	t.set_color("font_color", "Button", INK)
+	return t
+
+## Startbildschirm: kein Holzton hinter den Schildern, Schrift mit Rand direkt auf dem Bild
+static func menu_theme() -> Theme:
+	var t := theme()
+	t.set_stylebox("panel", "PanelContainer", box(SEA, 10, 16))
+	for e in [["normal", 0.72], ["hover", 0.9], ["pressed", 0.95]]:
+		var s := edged(Color(SEA, e[1]), ACCENT if e[0] == "hover" else Color(ACCENT, 0.45))
+		s.border_width_left = 1
+		t.set_stylebox(e[0], "Button", s)
+	var line := box(SEA, 8)
+	line.border_color = Color(ACCENT, 0.45)
+	line.set_border_width_all(1)
+	t.set_stylebox("normal", "LineEdit", line)
+	t.set_constant("outline_size", "Label", 6)
+	t.set_color("font_outline_color", "Label", Color(0.01, 0.04, 0.06, 0.85))
 	return t
 
 static func label(text: String, size := 17, color := INK) -> Label:
