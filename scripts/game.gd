@@ -112,6 +112,9 @@ func _ready() -> void:
 		var life := Sealife.new()
 		life.game = self
 		add_child(life)
+		var shoals := Shoals.new()
+		shoals.game = self
+		add_child(shoals)
 		if Parrots.present():
 			parrots = Parrots.new()
 			parrots.game = self

@@ -145,6 +145,7 @@ Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud�
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 
 Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
+Fischschwärme im flachen Wasser: für dieses Spiel erzeugt (tools/make_fish.py).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik im Menü dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay).
 Musik im Spiel: „Pirate Adventure (Acoustic)“ von ebunny, Pixabay Content License, gekürzt und zur Schleife geschnitten,
