@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1jpbc4oflply"
-path="res://.godot/imported/skull_0.jpg-2716f70b2cb952b466f5b8def995a858.ctex"
+uid="uid://3o1qflbkegod"
+path="res://.godot/imported/wildgrass_2.png-b0f5e7d53f76f1e288603d1c27e46cd6.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "20b558f4f1e36b0ce59491ae925bee8b"
+"md5": "b2d57f5500d1e074c0dee8e6cc886765"
 }
 
 [deps]
 
-source_file="res://models/skull_0.jpg"
-dest_files=["res://.godot/imported/skull_0.jpg-2716f70b2cb952b466f5b8def995a858.ctex"]
+source_file="res://models/wildgrass_2.png"
+dest_files=["res://.godot/imported/wildgrass_2.png-b0f5e7d53f76f1e288603d1c27e46cd6.ctex"]
 
 [params]
 

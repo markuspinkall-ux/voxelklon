@@ -81,9 +81,7 @@ const THINGS := {
 	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
 	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
-	"skull": {"kind": "deco", "name": "Totenkopf", "model": "skull", "col": []},
 	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
-	"hoard": {"kind": "deco", "name": "Goldhaufen", "model": "gold", "col": []},
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
 	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
@@ -100,9 +98,12 @@ const THINGS := {
 }
 const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs"]
 
-## Inhalt der Schatztruhen: Gold ist immer dabei, dazu ein Bündel Baumaterial und selten das Fernglas
-const LOOT := [["wood", 8, 16], ["rope", 3, 6], ["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
-const SPYGLASS_CHANCE := 0.25
+## Inhalt der Schatztruhen: Gold, Holz und Seile sind immer dabei, manchmal noch anderes Baumaterial.
+## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
+const LOOT := [["gold", 8, 25], ["wood", 8, 16], ["rope", 3, 6]]
+const LOOT_EXTRA := [["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const EXTRA_CHANCE := 0.4
+const SPYGLASS_CHANCE := 0.04
 const CHESTS := 3
 
 ## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen

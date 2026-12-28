@@ -100,7 +100,12 @@ func _ready() -> void:
 					done = true
 					await go(at + Vector3(2.4, 0, 0))
 					g.srv_place.rpc_id(1, "h_floor", at, 0.0, 0, 0)
-	check(await until(func(): return not things("h_floor").is_empty(), 30), "sieht den gebauten Boden")
+	# B geht beim Warten hin und her. A sieht ihn sonst nur laufen, wenn beide im selben Moment anfangen
+	var spot := p.position
+	check(await until(func():
+		if Cfg.player_name == "B":
+			p.position = spot + Vector3(sin(Time.get_ticks_msec() * 0.002) * 1.5, 0, 0)
+		return not things("h_floor").is_empty(), 30), "sieht den gebauten Boden")
 	if Cfg.player_name == "B":
 		# Eine Krabbe stechen: beide sehen dasselbe Ende
 		var c: Crab = g.crabs.values()[0]

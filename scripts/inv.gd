@@ -191,7 +191,11 @@ func craft(all: bool) -> int:
 		else:
 			var h = slots[HAND]
 			if h != null and (h[0] != r.out or h[1] + r.n > limit(r.out)):
-				break
+				# Am Mauszeiger hängt noch etwas, zum Beispiel die erste Spitzhacke: ab damit in den Rucksack
+				if not _fits(h[0], h[1]):
+					break
+				add(h[0], h[1])
+				h = null
 			slots[HAND] = [r.out, r.n + (0 if h == null else h[1])]
 		for k in range(GRID, GRID + 9):
 			if slots[k] != null:
@@ -242,6 +246,18 @@ func fill(i: int) -> bool:
 		take(c[1], each)
 		slots[c[0]] = [c[1], each + (0 if slots[c[0]] == null else slots[c[0]][1])]
 	return true
+
+## Was für ein Rezept noch fehlt, mit Anzahl
+func missing(i: int) -> Dictionary:
+	var r: Dictionary = Catalog.RECIPES[i]
+	var out := {}
+	for v in _flat(r.grid):
+		out[v] = out.get(v, 0) + r.get("each", 1)
+	for v in out.keys():
+		out[v] -= count(v)
+		if out[v] <= 0:
+			out.erase(v)
+	return out
 
 func clear_grid() -> void:
 	_put_back(range(GRID, GRID + 9))

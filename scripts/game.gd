@@ -164,7 +164,6 @@ func _populate() -> void:
 			_spawn(type, at, rng.randf() * TAU)
 			count -= 1
 	place.call("spring", 1, 2.4, 6.0, 6.0)
-	place.call("skull", 3, 0.6, 30.0, 8.0)
 	place.call("chest", Catalog.CHESTS, 1.4, 30.0, 14.0)
 	place.call("palm", 34, 0.9, 1.7, 4.5)
 	place.call("palm", 46, 1.7, 30.0, 4.5)
@@ -174,25 +173,21 @@ func _populate() -> void:
 	place.call("p_stone", 40, 0.5, 30.0, 2.4)
 	place.call("p_wood", 22, 0.3, 1.2, 2.6)
 	place.call("p_coconut", 16, 0.5, 5.0, 2.4)
-	place.call("p_gold", 9, 0.4, 30.0, 6.0)
-	for t in things.values():
-		if t.type == "chest":
-			var p: Vector3 = t.position + Vector3(1.1, 0, 0.4)
-			_spawn("hoard", terrain.at(p.x, p.z), 0.0)
 	for i in 11:
 		_spawn_crab()
 	_stock()
 
 ## Fische und Haie auffüllen
 func _stock() -> void:
-	var n := {"fish": 9, "tuna": 3, "shark": 2}
+	var n := Fish.COUNT.duplicate()
 	for f in fishes.values():
 		n[f.kind] -= 1
 	for k in n:
 		for i in n[k]:
 			var f := _make_fish(next_crab, k, Vector3.ZERO)
 			next_crab = next_crab % 60000 + 1
-			f.position = f._sea(rng.randf() * TAU, rng.randf_range(5.0, 14.0) if k != "shark" else 30.0)
+			f.shy = k == "fish" and i % 4 == 0   # drei von vier Fischen bleiben im flachen Wasser
+			f.position = f._sea(rng.randf() * TAU, f.out())
 			f.roam()
 
 func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
@@ -256,7 +251,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": _thing_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": _thing_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew, "tidy": true})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -276,6 +271,8 @@ func _load() -> bool:
 	_build_world(d.map)
 	quiet = true
 	for t in d.things:
+		if t[1] in ["skull", "hoard"] or (t[1] == "p_gold" and not d.has("tidy")):
+			continue   # lag bis 0.2.1 auf der Insel herum
 		if t[1] == "boat":
 			t[6] = []   # niemand sitzt mehr darin
 		cl_thing(t)
@@ -285,6 +282,7 @@ func _load() -> bool:
 	known = d.known
 	camp = d.camp
 	owner_crew = d.owner
+	_unearth()
 	for i in 11:
 		_spawn_crab()
 	_stock()
@@ -327,6 +325,8 @@ func cl_thing(d: Array) -> void:
 	things[d[0]] = t
 	if t.def.kind == "boat":
 		boats[t.id] = t
+	if visual and terrain and not t.def.kind in ["node", "pickup", "boat"]:
+		terrain.clear(t.position, {"build": 2.4, "ship": 6.0}.get(t.def.kind, 1.2))
 	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
 		fx.sound("build", t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
@@ -610,9 +610,16 @@ func _grow() -> void:
 				_all("cl_gone", [t.id, false])
 	if chests < Catalog.CHESTS and rng.randf() < 0.003:
 		_hide_chest()
+	# Lose Steine spült es nach. Ohne sie käme man nach dem Verlust der Spitzhacke nie mehr an eine neue
+	if things.values().filter(func(t): return t.type == "p_stone").size() < 15 and rng.randf() < 0.1:
+		var a := rng.randf() * TAU
+		var d := Vector2.from_angle(a) * (terrain.shore(a) - rng.randf_range(3.0, 9.0))
+		var at := terrain.at(d.x, d.y)
+		if things.values().all(func(t): return t.position.distance_to(at) > (3.0 if t.def.kind in ["build", "ship"] else 1.2)):
+			_spawn("p_stone", at, rng.randf() * TAU)
 	if crabs.size() < 11 and rng.randf() < 0.03:
 		_spawn_crab()
-	if rng.randf() < 0.01:
+	if rng.randf() < 0.03:
 		_stock()
 
 # --- Fischerboot ------------------------------------------------------------------
@@ -889,9 +896,42 @@ func cl_got(item: String, n: int) -> void:
 func _drop(id: int, item: String, n: int) -> void:
 	var p: Player = players[id]
 	var a := p.net_yaw + rng.randf_range(-0.5, 0.5)
-	var at := p.net_pos + Vector3(-sin(a), 0, -cos(a)) * 1.3
-	var y := terrain.height(at.x, at.z)
-	_spawn("p_" + item, Vector3(at.x, y if p.net_pos.y - y < 0.9 else p.net_pos.y, at.z), rng.randf() * TAU, 0, n)
+	var dir := Vector3(-sin(a), 0, -cos(a))
+	# Nicht durch eine Wand werfen, und im Haus auf den Boden statt darunter
+	var chest := p.net_pos + Vector3.UP
+	var q := PhysicsRayQueryParameters3D.create(chest, chest + dir * 1.5, Catalog.SOLID)
+	var b := boat_of(id)
+	if b:
+		q.exclude = [b.get_rid()]
+	var wall := get_world_3d().direct_space_state.intersect_ray(q)
+	var at := chest + dir * (1.3 if wall.is_empty() else maxf(chest.distance_to(wall.position) - 0.25, 0.0))
+	at.y = maxf(_surface(at), Terrain.WATER - 1.2)   # im tiefen Wasser treibt es in Reichweite
+	_spawn("p_" + item, at, rng.randf() * TAU, 0, n)
+
+## Höhe der nächsten Fläche unter einem Punkt: Hausboden, Treppe oder Insel
+func _surface(from: Vector3, without: Thing = null) -> float:
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 30.0, Catalog.L_STRUCT | Catalog.L_TERRAIN)
+	if without:
+		q.exclude = [without.get_rid()]
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	return h.position.y if not h.is_empty() else terrain.height(from.x, from.z)
+
+## Fundstücke im Grundriss eines Hausbodens, deren Höhe über dem Boden zwischen lo und hi liegt
+func _on_floor(f: Thing, lo: float, hi: float) -> Array:
+	return things.values().filter(func(t):
+		var d: Vector3 = (t.position - f.position).rotated(Vector3.UP, -f.rotation.y)
+		return t.def.kind == "pickup" and absf(d.x) < 1.5 and absf(d.z) < 1.5 and d.y > lo and d.y < hi)
+
+func _move_pickup(t: Thing, y: float) -> void:
+	_all("cl_gone", [t.id, false])
+	_spawn(t.type, Vector3(t.position.x, y, t.position.z), t.rotation.y, 0, t.hp)
+
+## Was unter einem Hausboden begraben liegt, kommt obenauf
+func _unearth() -> void:
+	for f in things.values():
+		if f.type == "h_floor":
+			for t in _on_floor(f, -1.2, 0.05):
+				_move_pickup(t, f.position.y + 0.1)
 
 @rpc("any_peer", "call_local", "reliable")
 func srv_inv(op: String, i: int) -> void:
@@ -909,7 +949,8 @@ func srv_inv(op: String, i: int) -> void:
 				_one(id, "cl_made", [Catalog.RECIPES[r].out])
 		"fill":
 			if not inv.fill(i):
-				_tell(id, "Dafür fehlt dir Material.")
+				var lack := inv.missing(i) if i >= 0 and i < Catalog.RECIPES.size() else {}
+				_tell(id, "Dir fehlt noch: %s." % Catalog.cost_text(lack) if not lack.is_empty() else "Das Handwerksfeld ist voll.")
 		"close": inv.close()
 		"drop", "dropall":
 			if i >= 0 and i < Inv.SIZE and inv.slots[i] != null:
@@ -1098,11 +1139,17 @@ func srv_use(tid: int, sel: int) -> void:
 			if t.data == null:
 				_set_data(tid, clock)
 				_all("cl_sound", ["build", t.position])
-				_give(id, "gold", rng.randi_range(8, 25))
-				var l: Array = Catalog.LOOT[rng.randi() % Catalog.LOOT.size()]
-				_give(id, l[0], rng.randi_range(l[1], l[2]))
-				if rng.randf() < Catalog.SPYGLASS_CHANCE:
-					_give(id, "spyglass", 1)
+				var loot := Catalog.LOOT.duplicate()
+				if rng.randf() < Catalog.EXTRA_CHANCE:
+					loot.append(Catalog.LOOT_EXTRA[rng.randi() % Catalog.LOOT_EXTRA.size()])
+				if rng.randf() < Catalog.SPYGLASS_CHANCE and s.inv.count("spyglass") == 0:
+					loot.append(["spyglass", 1, 1])
+				var found := []
+				for l in loot:
+					var n := rng.randi_range(l[1], l[2])
+					_give(id, l[0], n)
+					found.append("%d %s" % [n, Catalog.ITEMS[l[0]].name])
+				_tell(id, "In der Truhe: " + ", ".join(found), Color(1, 0.85, 0.45))
 		"boat":
 			if boat_of(id) == null and t.data.size() < Catalog.SEATS.size():
 				_set_data(tid, t.data + [id])
@@ -1261,6 +1308,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and flat < 6.0):
 			_all("cl_gone", [t.id, false])
 	_spawn(type, pos, yaw, parent, 1.0, data, stats[id].crew)
+	if type == "h_floor":
+		_unearth()
 	if type == "ship":
 		_say("%s hat den Bauplatz für den Einmaster abgesteckt." % roster[id].name, Color(0.7, 1, 0.8))
 
@@ -1300,6 +1349,8 @@ func _tear(tid: int) -> int:
 			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
 				for e in _pack_up(k):
 					_spawn("p_" + e, terrain.at(k.position.x, k.position.z), k.rotation.y)
+		for k in _on_floor(t, 0.05, 0.5):
+			_move_pickup(k, _surface(k.position, t))
 	for k in kids:
 		if not things.has(k.id):
 			continue

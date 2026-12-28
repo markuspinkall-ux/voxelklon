@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bk7e74f06j3vk"
-path="res://.godot/imported/gold_0.jpg-1fada6f90f2b28bcf71160dc3cda245f.ctex"
+uid="uid://c61bnta00e86t"
+path="res://.godot/imported/seahorse_0.jpg-8f85811c094d276d66b43f0c1ef8493a.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "3e4acf84e395b4949358792f7864be2f"
+"md5": "6bc7159917ccb5ce1ef4fbd7b7c7989f"
 }
 
 [deps]
 
-source_file="res://models/gold_0.jpg"
-dest_files=["res://.godot/imported/gold_0.jpg-1fada6f90f2b28bcf71160dc3cda245f.ctex"]
+source_file="res://models/seahorse_0.jpg"
+dest_files=["res://.godot/imported/seahorse_0.jpg-8f85811c094d276d66b43f0c1ef8493a.ctex"]
 
 [params]
 

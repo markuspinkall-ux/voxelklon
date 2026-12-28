@@ -380,3 +380,48 @@ func v_rudern() -> void:   # Blick aus dem Boot, Speer in der Hand
 	hold("spear")
 	p.rotation.y = b.rotation.y
 	p.pitch = -0.35
+
+## Blick auf die dichteste Gruppe eines Modells aus der Zierde
+func _near(model: String, back: float, up: float) -> void:
+	g.clock = Catalog.DAY * 0.15
+	var src := Catalog.scene(model)
+	var mesh: Mesh = src.find_children("*", "MeshInstance3D", true, false)[0].mesh
+	src.free()
+	var list := g.terrain.get_children().filter(func(o): return o is MeshInstance3D and o.mesh == mesh)
+	var best: Node3D = list[0]
+	var most := 0
+	for m in list:
+		var n := list.filter(func(o): return o.position.distance_to(m.position) < 4.0).size()
+		if n > most:
+			most = n
+			best = m
+	print("%s: %d Stück, %d beieinander" % [model, list.size(), most])
+	var land := (Vector3.ZERO - best.position) * Vector3(1, 0, 1)
+	var at := best.position + land.normalized() * back
+	free_cam(Vector3(at.x, maxf(g.terrain.height(at.x, at.z) + up, best.position.y + up * 0.5), at.z), best.position)
+
+func v_farn() -> void: _near("fern", 4.5, 1.6)
+func v_wildgras() -> void: _near("wildgrass", 4.0, 1.5)
+func v_seestern() -> void: _near("starfish", 1.6, 1.1)
+func v_seepferd() -> void: _near("seahorse", 1.3, 0.5)
+
+func v_nixe() -> void:
+	g.clock = Catalog.DAY * 0.15
+	var at := Sealife.mermaid_at(g.terrain, g.clock)
+	free_cam(at + (Vector3.ZERO - at).normalized() * 4.0 + Vector3.UP * 0.6, at + Vector3.UP * 1.0)
+
+func v_seicht() -> void:   # im flachen Wasser stehen und nach Fischen schauen
+	own_cam()
+	hold("spear")
+	g.clock = Catalog.DAY * 0.15
+	var fish := g.fishes.values().filter(func(o): return o.kind == "fish" and not o.shy)
+	var f: Fish = fish[0]
+	var most := 0
+	for o in fish:
+		var n := fish.filter(func(q): return q.position.distance_to(o.position) < 9.0).size()
+		if n > most:
+			most = n
+			f = o
+	var out := Vector2(f.position.x, f.position.z)
+	var d := out.normalized() * (out.length() - 4.0)
+	stand(g.terrain.at(d.x, d.y), f.position)

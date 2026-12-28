@@ -3,6 +3,7 @@ extends StaticBody3D
 ## Fische und Haie rund um die Insel. Der Server bewegt sie, die Clients zeigen sie nur an.
 
 const KINDS := ["fish", "tuna", "shark"]
+const COUNT := {"fish": 32, "tuna": 5, "shark": 2}
 const SPEED := {"fish": 0.9, "tuna": 1.6, "shark": 2.0}
 const FLEE := {"fish": 3.4, "tuna": 4.6}
 const BITE := 26.0
@@ -22,6 +23,7 @@ var prey := 0        # Hai: verfolgter Spieler
 var mats: Array = []
 var swim := 0.0
 var flash := 0.0
+var shy := false      # Fisch: hält sich weiter draussen auf
 var _last := Vector3.ZERO
 
 const SHADER := """
@@ -89,6 +91,13 @@ func _process(dt: float) -> void:
 		m.set_shader_parameter("swim", swim)
 		m.set_shader_parameter("flash", flash)
 
+## Abstand vom Ufer, in dem er sich aufhält. Flaches Wasser zum Waten reicht bis etwa 8 m hinaus.
+func out() -> float:
+	match kind:
+		"fish": return game.rng.randf_range(8.0, 15.0) if shy else game.rng.randf_range(3.5, 8.0)
+		"tuna": return game.rng.randf_range(9.0, 24.0)
+	return game.rng.randf_range(16.0, 32.0)
+
 ## Ort im Wasser vor der Küste. out: Abstand vom Ufer
 func _sea(a: float, out: float) -> Vector3:
 	var d := Vector2.from_angle(a) * (game.terrain.shore(a) + out)
@@ -106,7 +115,7 @@ func _depth(p: Vector3) -> Vector3:
 func roam() -> void:
 	level = game.rng.randf()
 	var a := Vector2(position.x, position.z).angle() + game.rng.randf_range(-0.5, 0.5)
-	goal = _sea(a, game.rng.randf_range(4.0, 14.0) if kind == "fish" else (game.rng.randf_range(9.0, 24.0) if kind == "tuna" else game.rng.randf_range(16.0, 32.0)))
+	goal = _sea(a, out())
 
 func hurt(dmg: float, by: Vector3) -> void:
 	hp -= dmg
@@ -151,7 +160,7 @@ func think(dt: float) -> void:
 		_hunt()
 	else:
 		for p in game.players.values():
-			if p.net_pos.distance_to(position) < 2.8 and p.net_pos.y < Terrain.WATER:
+			if p.net_pos.distance_to(position) < (1.9 if kind == "fish" else 2.8) and p.net_pos.y < Terrain.WATER:
 				_flee(p.net_pos)
 		if scare > 0.0:
 			speed = FLEE[kind]

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://te60upuek10i"
-path="res://.godot/imported/gold.glb-5fc672264e3ad89009ac505990631c51.scn"
+uid="uid://rq512njs6nhc"
+path="res://.godot/imported/starfish.glb-464b20e872a0b02a3b1ce6a5e4bae8e4.scn"
 
 [deps]
 
-source_file="res://models/gold.glb"
-dest_files=["res://.godot/imported/gold.glb-5fc672264e3ad89009ac505990631c51.scn"]
+source_file="res://models/starfish.glb"
+dest_files=["res://.godot/imported/starfish.glb-464b20e872a0b02a3b1ce6a5e4bae8e4.scn"]
 
 [params]
 
