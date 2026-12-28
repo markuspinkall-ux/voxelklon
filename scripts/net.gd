@@ -6,12 +6,14 @@ const PORT := 24680
 
 signal joined
 signal lost(reason: String)
+signal no_account    # der Server verlangt ein Konto
 
 var version: String = ProjectSettings.get_setting("application/config/version")
 var args := {}
 var server_name := "Hijacked Ship"
 var password := ""  # vom Server verlangt oder vom Client mitgeschickt
 var status_file := ""
+var forum := ""     # Server: anderes Forum als in ui/forum.txt, „aus“ für keines
 var max_players := 24  # über alle Bündnisse
 var dedicated := false
 var port := PORT
@@ -69,6 +71,7 @@ func _load_config(path: String) -> void:
 	if not f.has_section("match") and not "Ein Bündnis hat höchstens" in FileAccess.get_file_as_string(path):
 		max_players = clampi(int(f.get_value("server", "max_players", max_players)), 1, 48)
 	status_file = str(f.get_value("server", "status_file", status_file))
+	forum = str(f.get_value("server", "forum", forum))
 
 func solo() -> void:
 	seeking = false
@@ -200,7 +203,9 @@ func enter() -> void:
 	if link != ON or info.is_empty():
 		return
 	wanted = false
-	if fits():
+	if fits() and info.get("account", false) and not Account.on():
+		no_account.emit()
+	elif fits():
 		seeking = false
 		password = Cfg.server_password
 		joined.emit()

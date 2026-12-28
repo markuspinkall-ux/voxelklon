@@ -15,7 +15,7 @@ http.createServer((q, r) => {
 for (const f of ['server.js', 'index.html', 'start.sh', 'install.sh']) fs.copyFileSync(path.join(process.env.ALT || root, f), path.join(dir, f));
 fs.appendFileSync(path.join(dir, 'server.js'), '\n// alt\n');   // damit sich das Serverprogramm selbst erneuert
 let out = '', stop = false, child;
-const run = () => { child = spawn('node', ['server.js'], { cwd: dir, env: { ...process.env, PORT, DESTROY_ALL_API: `http://127.0.0.1:${GH}`, DESTROY_ALL_PRUEFEN: '2' } }); for (const s of [child.stdout, child.stderr]) s.on('data', d => out += d); child.on('close', () => { if (!stop) setTimeout(run, 300); }); };
+const run = () => { child = spawn('node', ['server.js'], { cwd: dir, env: { ...process.env, PORT, DESTROY_ALL_API: `http://127.0.0.1:${GH}`, DESTROY_ALL_PRUEFEN: '2', HIJACKED_SHIP_FORUM: 'aus' } }); for (const s of [child.stdout, child.stderr]) s.on('data', d => out += d); child.on('close', () => { if (!stop) setTimeout(run, 300); }); };
 run();
 const status = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/status`)).json(); } catch { return {}; } };
 const until = async (f, s) => { const e = Date.now() + s * 1000; while (Date.now() < e) { if (f(await status())) return true; await new Promise(r => setTimeout(r, 200)); } return false; };

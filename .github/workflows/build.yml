@@ -55,6 +55,8 @@ jobs:
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh
+      - name: Konto anlegen, einloggen, Spielstand übernehmen
+        run: sh tests/konto.sh
       - name: Zu zweit auf See
         run: sh tests/schiff.sh
       - name: Zu zweit im Gefecht
@@ -116,4 +118,4 @@ jobs:
         run: |
           v="v$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
           if gh release view "$v" >/dev/null 2>&1; then echo "$v gibt es schon."; exit 0; fi
-          gh release create "$v" paket/* --target "$GITHUB_SHA" --title "Hijacked Ship $v" --notes "Windows: hijacked-ship-windows.zip entpacken und HijackedShip.exe starten. Linux: hijacked-ship-linux.tar.gz entpacken und HijackedShip.x86_64 starten. Beim ersten Start trägt sich das Spiel ins Startmenü ein. destroy-all-linux.tar.gz ist nur für den Spielserver, er holt sich diese Version selbst."
+          gh release create "$v" paket/* --target "$GITHUB_SHA" --title "Hijacked Ship $v" --notes "Windows: hijacked-ship-windows.zip entpacken und HijackedShip.exe starten. Linux: hijacked-ship-linux.tar.gz entpacken und HijackedShip.x86_64 starten. Beim ersten Start trägt sich das Spiel ins Startmenü ein. destroy-all-linux.tar.gz ist nur für den Spielserver, er holt sich diese Version selbst. hijacked-ship-forum.tar.gz ist das Forum, eingerichtet wird es mit server_forum.py."

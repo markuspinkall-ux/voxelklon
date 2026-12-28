@@ -79,6 +79,7 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Muscheln:** wachsen im flachen Wasser, E sammelt sie, auf dem Feuer werden sie gar.
 - **Wetter:** Klar, bewölkt, Regen und Gewitter wechseln sich ab, für alle Mitspieler gleich.
 - **Tiere:** Auf jeder Insel leben Schlangen (zwei Schläge, ein Biss kostet ein Drittel des Lebens), auf 45 % der Inseln ein Nilkrokodil (sieben Speerhiebe). Im Haus ist man vor ihnen sicher. In den Palmen sitzen Aras, rufen und fliegen von Krone zu Krone.
+- **Konto:** Unter „Registrieren“ legt ihr mit E-Mail, Benutzername und Passwort ein Konto an, es gilt auch im Forum von Hijacked Ship. Der Name eures Charakters steht über der Figur, ihr könnt ihn unter „Charakter“ ändern. Jeden gibt es auf dem Server nur einmal. Ihr bleibt angemeldet, bis ihr euch abmeldet. Das Solospiel geht ohne Konto.
 - **Charakter:** Unter „Charakter“ im Startmenü wählt ihr Name, Figur, Hautton, Hut und Weste. Mitspieler sehen euch so, der Name steht über der Figur.
 - **Seefahrt:** 30 unbewohnte Inseln liegen rund um die Heimat, jede mit eigenem Namen, Bewuchs, Truhen und Tieren. Ein Radar zeigt sie, sobald der Einmaster fertig ist. Die Heimatinsel und alle besuchten Inseln bleiben, wie ihr sie verlassen habt.
 
@@ -120,7 +121,18 @@ Spiel und Server müssen dieselbe Version haben, sonst nennt das Spiel beide Num
 Passwort und Spielerzahl stehen in `/var/srv/sites/destroy-all/data/server.cfg`. Danach
 `systemctl restart gibeon-spiel-destroy-all`. Die Insel samt Häusern, Schiff und Rucksäcken wird jede Minute gespeichert
 (`data/home`) und übersteht Neustarts und Updates. Spieler erkennt der Server an einer zufälligen Kennung auf ihrem
-Rechner, nicht am Namen. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
+Rechner, nicht am Namen. Sobald das Forum aus [ui/forum.txt](ui/forum.txt) antwortet, braucht man zum Mitspielen ein Konto
+dieses Forums. Beim ersten Einloggen übernimmt das Konto den Stand, der ohne Konto auf diesem Rechner entstanden ist.
+
+**Forum einrichten:** Das Forum liegt im Ordner [forum](forum) (PHP und MariaDB) und hat eigene Konten, getrennt von anderen Foren.
+Auf einem Gibeon OS Server legen diese beiden Befehle es an und fragen nach dem Admin-Konto. Noch einmal ausgeführt aktualisieren sie es:
+
+```sh
+curl -fsSLo hs-forum.py https://raw.githubusercontent.com/markuspinkall-ux/voxelklon/main/server_forum.py
+sudo python3 hs-forum.py
+```
+
+In `server.cfg` nennt `forum="…"` ein anderes Forum, `forum="aus"` schaltet Konten ab. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
 
 ## Entwickeln
 
@@ -138,6 +150,7 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res:/
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/saebel.gd   # Säbel, Patronen, Rum
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/kiste.gd  # Holzkiste, kaputt schlagen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/krake.gd  # Krake und Tinte
+sh tests/konto.sh                                # Registrieren, Einloggen, Spielstand übernehmen, mit nachgestelltem Forum
 sh tests/schiff.sh                               # zu zweit auf dem Einmaster zur nächsten Insel
 sh tests/gefecht.sh                              # zu zweit im Gefecht
 sh tests/buendnis.sh                             # drei Mitspieler in zwei Bündnissen

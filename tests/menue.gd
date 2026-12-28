@@ -16,8 +16,8 @@ func _ready() -> void:
 ## Schilder mit echten Mausklicks: Neue Insel fragt nach, Solospiel startet
 func _click() -> void:
 	var main := get_node("/root/Main")
-	var signs: Array = main.menu.find_children("*", "TextureButton", true, false)
-	print("%s  sieben Schilder bei gespeicherter Insel" % ("ok    " if signs.size() == 7 else "FEHLER"))
+	var signs: Array = main.menu.find_children("*", "TextureButton", true, false).filter(func(b): return b.is_visible_in_tree())
+	print("%s  neun Schilder bei gespeicherter Insel" % ("ok    " if signs.size() == 9 else "FEHLER"))
 	for i in [2, 1]:
 		var at: Vector2 = get_window().get_screen_transform() * signs[i].get_global_rect().get_center()
 		for down in [true, false]:

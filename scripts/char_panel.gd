@@ -44,10 +44,11 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 7)
 	p.add_child(v)
-	v.add_child(Style.label("Name deines Charakters, steht im Spiel über dir", 14, Style.MUTED))
+	v.add_child(Style.label("Dein Name im Spiel, den sehen alle. Jeden Namen gibt es nur einmal.", 14, Style.MUTED))
 	name_edit = LineEdit.new()
 	name_edit.max_length = 16
-	name_edit.text = Cfg.player_name
+	name_edit.text = Cfg.player_name if Cfg.player_name != "Spieler" else ""
+	name_edit.placeholder_text = "Wie soll dein Charakter heißen?"
 	name_edit.text_changed.connect(func(t): tag.text = t)
 	tag.text = name_edit.text
 	v.add_child(name_edit)

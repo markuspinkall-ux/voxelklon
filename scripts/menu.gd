@@ -20,6 +20,9 @@ var up_text: Label
 var up_bar: ProgressBar
 var up_btn: Button
 var foot: Label
+var enter_box: Control        # Einloggen und Registrieren
+var join_box: Control
+var guest_signs: HBoxContainer
 const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 
@@ -91,30 +94,134 @@ func _ready() -> void:
 			else:
 				sure[0] = true
 				ask.visible = true)
-	var pair := HBoxContainer.new()
-	pair.alignment = BoxContainer.ALIGNMENT_CENTER
-	pair.add_theme_constant_override("separation", 8)
-	v.add_child(pair)
+	guest_signs = _pair(v)
+	var pair := _pair(v)
 	_sign(pair, "charakter", _character, Vector2(178, 50))
 	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(178, 50))
 	_popup(root)
-	var links := HBoxContainer.new()
-	links.alignment = BoxContainer.ALIGNMENT_CENTER
-	links.add_theme_constant_override("separation", 8)
-	v.add_child(links)
+	var links := _pair(v)
 	var set_box := _settings()
 	var cred := Style.label(FileAccess.get_file_as_string("res://ui/lizenzen.txt"), 13, Style.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for e in [["einstellungen", set_box], ["lizenzen", cred]]:
+	enter_box = _login()
+	join_box = _register()
+	for e in [["einloggen", enter_box, guest_signs], ["registrieren", join_box, guest_signs], ["einstellungen", set_box, links], ["lizenzen", cred, links]]:
 		e[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		e[1].visible = false
 		pop_box.add_child(e[1])
-		_sign(links, e[0], func():
-			var on: bool = not e[1].visible
-			for c in pop_box.get_children():
-				c.visible = on and c == e[1]
-			pop.visible = on, Vector2(178, 50))
+		_sign(e[2], e[0], func(): _open(null if e[1].visible else e[1]), Vector2(178, 50))
 	foot = _line(v, "", 13, Style.MUTED)
+	_account_changed()
+	Account.changed.connect(_account_changed)
+	Net.no_account.connect(_ask_account)
+	Account.refresh()
+
+func _pair(v: Control) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	return h
+
+## Zeigt eine Seite rechts neben den Schildern, null schließt sie
+func _open(page: Control) -> void:
+	for c in pop_box.get_children():
+		c.visible = c == page
+	pop.visible = page != null
+
+# --- Konto -------------------------------------------------------------------------
+
+func _account_changed() -> void:
+	guest_signs.visible = not Account.on() and Account.address() != ""
+	if Account.on() and (enter_box.visible or join_box.visible):
+		_open(null)
+	_show_who()
+
+func _ask_account() -> void:
+	enter_box.get_node("info").text = "Zum Mitspielen auf diesem Server brauchst du ein Konto. Das Solospiel geht ohne."
+	_open(enter_box)
+
+func _form(picture: String, info: String) -> VBoxContainer:
+	var b := VBoxContainer.new()
+	b.add_theme_constant_override("separation", 9)
+	_sign(b, picture, Callable(), Vector2(300, 84)).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.get_child(0).focus_mode = Control.FOCUS_NONE
+	b.get_child(0).name = "titel"
+	var l := _line(b, info, 15)
+	l.name = "info"
+	return b
+
+## Fehler unter dem Formular und der Knopf dazu, der während der Anfrage gesperrt ist. work gibt den Fehlertext zurück
+func _submit(b: Control, title: String, fields: Array, work: Callable) -> void:
+	var err := _line(b, "", 16, Color(1, 0.7, 0.55))
+	err.name = "fehler"
+	err.visible = false
+	var btn := Style.button(title, Callable(), true)
+	btn.name = "los"
+	var go := func(_t = ""):
+		if btn.disabled:
+			return
+		btn.disabled = true
+		btn.text = "Einen Moment …"
+		var why: String = await work.call()
+		if not is_instance_valid(btn):
+			return   # inzwischen im Spiel
+		btn.disabled = false
+		btn.text = title
+		err.text = why
+		err.visible = why != ""
+	btn.pressed.connect(go)
+	for f in fields:
+		f.text_submitted.connect(go)
+	b.add_child(btn)
+
+func _login() -> Control:
+	var b := _form("einloggen", "Das Konto gilt im Spiel und im Forum von Hijacked Ship. Du bleibst angemeldet, bis du dich abmeldest.")
+	var n := _field(b, "Benutzername oder E-Mail", "", 190)
+	var p := _field(b, "Passwort", "", 200)
+	n.name = "name"
+	p.name = "passwort"
+	p.secret = true
+	_submit(b, "Einloggen", [n, p], func():
+		var why: String = await Account.login(n.text.strip_edges(), p.text)
+		if why == "" and is_instance_valid(p):
+			p.text = ""
+		return why)
+	b.add_child(Style.button("Noch kein Konto? Registrieren", func(): _open(join_box)))
+	return b
+
+func _register() -> Control:
+	var b := _form("registrieren", "Das Konto gilt im Spiel und im Forum von Hijacked Ship. Danach gestaltest du deinen Charakter.")
+	var m := _field(b, "E-Mail, sieht niemand außer dir und der Verwaltung", "", 190)
+	var n := _field(b, "Benutzername, sichtbar für alle", "", 32)
+	var p := _field(b, "Passwort, mindestens 8 Zeichen", "", 200)
+	var again := _field(b, "Passwort wiederholen", "", 200)
+	m.name = "email"
+	n.name = "name"
+	p.name = "passwort"
+	again.name = "noch_einmal"
+	p.secret = true
+	again.secret = true
+	var terms := CheckButton.new()
+	terms.name = "zustimmung"
+	terms.text = "Ich bin mit der Datenschutzerklärung einverstanden."
+	b.add_child(terms)
+	var read := LinkButton.new()
+	read.text = "Datenschutzerklärung lesen"
+	read.pressed.connect(func(): OS.shell_open(Account.address().get_base_dir() + "/datenschutz.html"))
+	b.add_child(read)
+	_submit(b, "Konto anlegen", [m, n, p, again], func():
+		if p.text != again.text:
+			return "Die beiden Passwörter stimmen nicht überein."
+		if not terms.button_pressed:
+			return "Ohne Zustimmung zur Datenschutzerklärung geht es nicht."
+		var why: String = await Account.register(n.text.strip_edges(), m.text.strip_edges(), p.text)
+		if why == "" and is_instance_valid(self):
+			p.text = ""
+			again.text = ""
+			_character()   # gleich Name und Aussehen im Spiel festlegen
+		return why)
+	return b
 
 func _show_who() -> void:
 	for c in who.get_children():
@@ -127,9 +234,17 @@ func _show_who() -> void:
 	var t := VBoxContainer.new()
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
 	t.add_child(Style.label(Cfg.player_name, 21, Style.GLOW))
-	if Cfg.look.is_empty():
+	if Account.on():
+		var l := Style.label(Account.title(), 14, Style.MUTED)
+		for c in [l, t.get_child(0)]:   # lange Namen schieben die Karte nicht breiter
+			c.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		t.add_child(l)
+	elif Cfg.look.is_empty():
 		t.add_child(Style.label("Name und Aussehen unter „Charakter“", 14, Style.MUTED))
 	h.add_child(t)
+	if Account.on():
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_sign(h, "abmelden", Account.logout, Vector2(96, 30))
 
 func _character() -> void:
 	var c := CharPanel.new()

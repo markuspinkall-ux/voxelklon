@@ -14,9 +14,10 @@ var menu_entry := true  # Eintrag im Startmenü
 var menu_exe := ""      # Windows: worauf der Eintrag zeigt
 var pid := ""           # zufällige Kennung, daran erkennt der Server seine Spieler wieder
 var look := {}          # Aussehen der eigenen Figur, siehe Figure. Leer: der Server vergibt eines
+var account := 0         # Nummer des Kontos, zu dem Name und Aussehen gehören
 const PATH := "user://settings.cfg"
 const OLD := "../Destroy All/settings.cfg"   # Einstellungen des Vorgängers übernehmen
-const KEYS := ["player_name", "sensitivity", "volume", "music", "fullscreen", "fov", "server", "server_password", "quality", "menu_entry", "menu_exe", "pid", "look"]
+const KEYS := ["player_name", "sensitivity", "volume", "music", "fullscreen", "fov", "server", "server_password", "quality", "menu_entry", "menu_exe", "pid", "look", "account"]
 
 func _ready() -> void:
 	var f := ConfigFile.new()
