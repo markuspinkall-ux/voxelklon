@@ -22,6 +22,8 @@ func _ready() -> void:
 	# Ofen
 	var piles := all(func(t): return t.type == "ore_pile")
 	check(piles.size() == Catalog.ORES, "%d Erzhaufen auf der Insel" % piles.size())
+	var bones := func(o) -> bool: return o.type in ["bones", "bones_tree"]
+	check(all(bones).size() == 1, "Ein Skelett auf der Anfangsinsel")   # vor dem Bauen, denn ein Haus räumt weg, was unter ihm liegt
 	have({"stone": 15, "powder": 2, "flint": 2, "bamboo": 1})
 	craft("furnace")
 	check(inv().count("furnace") == 1 and inv().count("stone") == 3 and inv().count("powder") == 0, "Schmelzofen hergestellt")
@@ -153,8 +155,6 @@ func _ready() -> void:
 	await wait(8.5)
 	check(inv().count("finger") == 1, "Nach dem Tod ist er noch da")
 	# Skelette: auf jeder Insel genau eins, im Sand oder an einer Palme
-	var bones := func(o) -> bool: return o.type in ["bones", "bones_tree"]
-	check(all(bones).size() == 1, "Ein Skelett auf der Anfangsinsel")
 	var kinds := {"bones": 0, "bones_tree": 0}
 	for t in g.isles.slice(1):
 		t.generate(t.form.seed)
