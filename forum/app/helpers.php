@@ -146,14 +146,14 @@ function view(string $name, array $data = [], string $layout = 'layout'): void
 function not_found(string $msg = 'Diese Seite gibt es nicht.'): never
 {
     http_response_code(404);
-    view('message', ['title' => 'Nicht gefunden', 'message' => $msg]);
+    view('hinweis', ['title' => 'Nicht gefunden', 'message' => $msg]);
     exit;
 }
 
 function forbidden(string $msg = 'Dafür fehlen dir die Rechte.'): never
 {
     http_response_code(403);
-    view('message', ['title' => 'Kein Zugriff', 'message' => $msg]);
+    view('hinweis', ['title' => 'Kein Zugriff', 'message' => $msg]);
     exit;
 }
 
