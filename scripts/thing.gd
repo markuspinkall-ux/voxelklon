@@ -115,7 +115,7 @@ static func make_model(t: String) -> Node3D:
 	if t == "spring":
 		return Spring.model()
 	if t == "powder":
-		return Mine.rock(Color(0.2, 0.19, 0.2))
+		return Mine.rock(Color(0.42, 0.41, 0.44))
 	var m := Catalog.scene(d.model)
 	if t == "ship":
 		for mi in m.find_children("*", "MeshInstance3D", true, false):

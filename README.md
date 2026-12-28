@@ -71,7 +71,8 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **An Bord:** Auf dem Achterdeck übernimmt E das Steuer, nochmal E lässt es los. Das Schiff hält dann Kurs, und alle laufen frei umher: unter Deck, in die Koje des Kapitäns und die Wanten hinauf in den Ausguck. Vorn am Bug wirft E den Anker und holt ihn ein, im Ausguck holt F die Segel ein. An der Reling geht es von Bord.
 - **Gefecht:** Unter Deck stehen sechs Kanonenplätze (je 4 Schwarzpulver, 2 Feuerstein, 10 Stein), eine Werkbank (1 Pulver, 1 Feuerstein, 2 Stein, 1 Seil ergeben 3 Kugeln) und eine Vorratskiste. E feuert die Kanone vor dir, allein am Steuer feuert G die ganze Seite. Auf offener See greifen Piraten mit schwarzen Segeln Schiffe an, die mindestens eine Kanone haben. Ein Treffer schlägt ein Leck, 2 Holz dichten es ab. Läuft der Laderaum voll, sinkt das Schiff mit Kanonen und Ladung, wer an Bord ist, wacht an der Hängematte auf. Die Blaupause bleibt.
 - **Schmelzofen:** 12 Stein, 2 Schwarzpulver, 2 Feuerstein. Nur daneben entstehen der Spaten (3 Stein, 1 Bambus) und der Eimer (5 Erz aus den hellen Steinhaufen). Der Spaten sticht Erde aus dem Grasboden, der Eimer holt Wasser an der Quelle: zum Trinken, zum Aufbewahren oder mit 4 Erde für 4 Lehm. Lehm verputzt Holzwände oder schließt offene Stellen am Haus.
-- **Fundstücke:** Auf jeder Insel liegt ein Skelett im Sand oder sitzt an einer Palme. In den Truhen steckt Arnis Wurstfinger.
+- **Fundstücke:** Auf jeder Insel liegt ein Skelett im Sand oder sitzt an einer Palme. Mit E durchsucht man es einmal, manchmal hält es einen Säbel fest, sonst liegen Münzen dabei. In den Truhen steckt Arnis Wurstfinger. Rum gibt es in Truhen und Kisten, danach ist sechs Sekunden lang alles verschwommen.
+- **Säbel und Patronen:** Der Säbel (6 Erz, 2 Holz, 1 Seil, am Schmelzofen) trifft härter als der Speer. Eine Patrone braucht eine Bleikugel (3 Erz, am Schmelzofen), 2 Schwarzpulver und Papier (4 Palmblätter und ein Eimer Wasser ergeben 2). R lädt die leere Pistole in vier Sekunden nach.
 - **Fässer und Kisten:** Was am Strand und vor dem Stollen steht, lässt sich mit ein paar Schlägen öffnen. Darin stecken zwei verschiedene Rohstoffe, manchmal auch Schwarzpulver.
 - **Ablegen:** Mit Q Abgelegtes bleibt liegen, bis es jemand mit E aufhebt. An Bord kommt es in die Vorratskiste.
 - **Stollen:** Auf jeder Heimatinsel und manchen anderen führt ein Gang in den Hügel. Mit fünf Schlägen der Spitzhacke löst man dort Schwarzpulver aus der Wand, es liegt auch in jeder zweiten Truhe.
@@ -137,6 +138,7 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res:/
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/gefecht.gd   # Kanonen, Lecks, feindliches Schiff
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd   # Stollen und alte Spielstände
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd      # Schmelzofen, Lehm, Skelette, Wurstfinger
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/saebel.gd   # Säbel, Patronen, Rum
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/kiste.gd  # Holzkiste, kaputt schlagen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/krake.gd  # Krake und Tinte
 sh tests/konto.sh                                # Registrieren, Einloggen, Spielstand übernehmen, mit nachgestelltem Forum

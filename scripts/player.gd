@@ -12,6 +12,8 @@ var hp := 100.0          # negativ: tot, Betrag = Sekunden bis zur Rückkehr
 var hunger := 100.0
 var thirst := 100.0
 var air := 100.0
+var loading := 0.0   # Rest beim Nachladen
+var drunk := 0.0     # so lange ist noch alles verschwommen
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var net_pitch := 0.0
@@ -222,6 +224,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R:
 				if building and not tearing() and Catalog.BUILD_BAR[piece] in Catalog.STONES:
 					low = not low   # Steinwand ganz oder nur halb hoch
+				elif alive() and not building and reload():
+					pass
 				else:
 					turn += PI / 2
 			KEY_E: use()
@@ -310,6 +314,8 @@ func _physics_process(dt: float) -> void:
 			game.srv_boat.rpc_id(1, boat.position, boat.rotation.y)
 	_aim_at()
 	fire_t -= dt
+	_reloading(dt)
+	drunk = maxf(0.0, drunk - dt) if alive() else 0.0
 	if active and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		if item() != "pistol" or not trigger_held:
 			attack()
@@ -739,11 +745,32 @@ func attack() -> void:
 		elif look.def.kind == "pickup":
 			use()
 
+## Nachladen, wenn eine Patrone da ist. Wer die Pistole wegsteckt, bricht ab
+func reload() -> bool:
+	if item() != "pistol" or game.loaded or game.bag.count("cartridge") < 1:
+		return false
+	if loading <= 0.0:
+		loading = Catalog.RELOAD
+		Sfx.play("empty")
+	return true
+
+func _reloading(dt: float) -> void:
+	if loading <= 0.0:
+		return
+	if item() != "pistol" or not alive():
+		loading = 0.0
+		return
+	loading -= dt
+	if loading <= 0.0:
+		Sfx.play("empty")
+		game.srv_load.rpc_id(1, sel)
+
 func _shoot() -> void:
 	fire_t = 0.6
 	if not game.loaded:
-		Sfx.play("empty")
-		game.message.emit("Leer. Es gab nur diese eine Kugel.", Color(1, 0.8, 0.5))
+		if not reload():
+			Sfx.play("empty")
+			game.message.emit("Leer. Eine Patrone braucht eine Bleikugel aus dem Schmelzofen, Papier und Schwarzpulver.", Color(1, 0.8, 0.5))
 		return
 	game.loaded = false
 	kick = 1.6
@@ -890,6 +917,9 @@ func _show_held(dt: float) -> void:
 	var pos := Vector3(o.x * w, -o.y * h, -o.z)
 	if held == "spear":
 		pos += Vector3(-0.05, 0.03, -0.55) * s
+	elif held == "saber":   # Hieb von rechts oben nach links unten
+		r += Vector3(-34.0, -14.0, 0.0) * s
+		pos += Vector3(-0.1, 0.03, -0.1) * s
 	elif held == "pick":
 		r.x -= s * 62.0
 		pos += Vector3(-0.04, 0.05, -0.08) * s
@@ -899,6 +929,10 @@ func _show_held(dt: float) -> void:
 		var k := sin(clampf(eating / 0.9, 0.0, 1.0) * PI)
 		pos = pos.lerp(Vector3(0.02, -0.42 * h, -o.z), k)
 		pos.y += sin(eating * 28.0) * 0.012 * k
+	if loading > 0.0:   # Lauf nach oben, die Kugel wird hineingestoßen
+		var l := smoothstep(0.0, 0.5, loading) * smoothstep(0.0, 0.5, Catalog.RELOAD - loading)
+		r += Vector3(48.0, 14.0, 0) * l
+		pos += Vector3(-0.05, 0.03 + absf(sin(loading * 5.0)) * 0.015, 0) * l
 	if scope > 0.0:   # ans Auge heben
 		pos = pos.lerp(Vector3(0.0, -0.02, -0.3), smoothstep(0.0, 0.6, scope))
 		r = r.lerp(Vector3.ZERO, smoothstep(0.0, 0.6, scope))

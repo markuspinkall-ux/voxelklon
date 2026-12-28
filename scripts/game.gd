@@ -2261,6 +2261,8 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 			found.append([e[0], rng.randi_range(e[1], e[2])])
 		if rng.randf() < Catalog.FLOTSAM_POWDER:
 			found.append(["powder", 1])
+		if t.type == "crate" and rng.randf() < Catalog.RUM_CHANCE:
+			found.append(["rum", 1])
 		_all("cl_gone", [t.id, true])
 		_spill(found, t.position)
 		_tell(id, "Darin war: %s." % ", ".join(found.map(func(e): return "%d %s" % [e[1], Catalog.ITEMS[e[0]].name])), Color(1, 0.85, 0.45))
@@ -2510,6 +2512,7 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 	if id == 0 or _held(id, sel) != "pistol" or not stats[id].loaded or not from.is_finite() or not to.is_finite():
 		return
 	stats[id].loaded = false
+	stats[id].shot_at = clock
 	_send_inv(id)
 	_all("cl_shot", [id, from, to])
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
@@ -2518,6 +2521,20 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 			_hurt_fish(id, c, 200.0)
 		else:
 			_hurt_crab(c, 200.0, from)
+
+## Eine Patrone in die leere Pistole laden. Die Wartezeit läuft beim Spieler, hier wird sie nur nachgeprüft
+@rpc("any_peer", "call_local", "reliable")
+func srv_load(sel: int) -> void:
+	var id := _acting()
+	if id == 0 or _held(id, sel) != "pistol" or stats[id].loaded or clock - stats[id].get("shot_at", -99.0) < Catalog.RELOAD - 0.5 or stats[id].inv.count("cartridge") < 1:
+		return
+	stats[id].inv.take("cartridge", 1)
+	stats[id].loaded = true
+	_send_inv(id)
+
+@rpc("authority", "reliable")
+func cl_drunk() -> void:
+	players[me].drunk = Catalog.DRUNK
 
 @rpc("authority", "reliable")
 func cl_shot(id: int, from: Vector3, to: Vector3) -> void:
@@ -2539,7 +2556,7 @@ func srv_eat(sel: int) -> void:
 		return
 	var s: Dictionary = stats[id]
 	var d: Dictionary = Catalog.ITEMS[item]
-	if (d.food[0] == 0.0 or s.hunger > 99.0) and s.thirst > 99.0:
+	if (d.food[0] == 0.0 or s.hunger > 99.0) and s.thirst > 99.0 and not d.has("drunk"):
 		_tell(id, "Du bist satt.")
 		return
 	s.hunger = minf(100.0, s.hunger + d.food[0])
@@ -2548,6 +2565,8 @@ func srv_eat(sel: int) -> void:
 	if d.has("leaves"):
 		s.inv.slots[sel] = [d.leaves, 1]
 	_send_inv(id)
+	if d.has("drunk"):
+		_one(id, "cl_drunk", [])
 	_all("cl_sound", ["eat" if d.food[0] > 10.0 else "drink", players[id].net_pos + Vector3.UP * 1.5])
 
 ## Taste E
@@ -2587,6 +2606,10 @@ func srv_use(tid: int, sel: int) -> void:
 					loot.append(Catalog.POWDER)
 				if rng.randf() < Catalog.SPYGLASS_CHANCE and s.inv.count("spyglass") == 0:
 					loot.append(["spyglass", 1, 1])
+				if rng.randf() < Catalog.SABER_CHANCE and s.inv.count("saber") == 0:
+					loot.append(["saber", 1, 1])
+				if rng.randf() < Catalog.RUM_CHANCE:
+					loot.append(["rum", 1, 1])
 				var found := []
 				for l in loot:
 					var n := rng.randi_range(l[1], l[2])
@@ -2597,6 +2620,17 @@ func srv_use(tid: int, sel: int) -> void:
 					_one(id, "cl_got", ["finger", 1])
 					found.append(Catalog.ITEMS.finger.name)
 				_tell(id, "In der Truhe: " + ", ".join(found), Color(1, 0.85, 0.45))
+		"deco":   # jedes Skelett lässt sich einmal durchsuchen
+			if t.def.has("lean") and t.data == null:
+				_set_data(tid, true)
+				_all("cl_sound", ["rustle", t.position])
+				if rng.randf() < Catalog.BONES_SABER:
+					_give(id, "saber", 1)
+					_tell(id, "Das Skelett hält noch einen Säbel fest. Jetzt gehört er dir.", Color(1, 0.85, 0.45))
+				else:
+					var coins := rng.randi_range(3, 10)
+					_give(id, "gold", coins)
+					_tell(id, "Beim Skelett liegen nur %d Goldmünzen." % coins, Color(1, 0.85, 0.45))
 		"boat":
 			if boat_of(id) == null and t.data.size() < Catalog.SEATS.size():
 				_set_data(tid, t.data + [id])

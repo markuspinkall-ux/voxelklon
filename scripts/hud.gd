@@ -2,6 +2,24 @@ class_name Hud
 extends CanvasLayer
 ## Anzeige im Spiel: Werte, Schnellleiste, Inventar mit Rezeptliste, Bauleiste, Hinweise.
 
+## Nach dem Rum: alles schwankt, verschwimmt und ist leicht doppelt zu sehen
+const BLUR := "shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
+uniform float amount = 1.0;
+void fragment() {
+	vec2 uv = SCREEN_UV + vec2(sin(TIME * 1.9 + SCREEN_UV.y * 5.0), cos(TIME * 1.5 + SCREEN_UV.x * 4.0)) * 0.012 * amount;
+	vec2 twin = vec2(0.012 + 0.008 * sin(TIME * 1.3), 0.004) * amount;
+	vec2 wide = vec2(SCREEN_PIXEL_SIZE.x / SCREEN_PIXEL_SIZE.y, 1.0) * 0.016 * amount;
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 40; i++) {
+		float a = float(i) * 2.39996;
+		vec2 o = vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 40.0) * wide;
+		sum += texture(screen, uv + o + (i % 2 == 0 ? twin : -twin)).rgb;
+	}
+	COLOR = vec4(sum / 40.0, 1.0);
+}"
+var blur: ColorRect
+
 var game: Game
 var main: Node
 var root: Control
@@ -121,6 +139,16 @@ func _ready() -> void:
 	over.set_anchors_preset(Control.PRESET_FULL_RECT)
 	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(over)
+	blur = ColorRect.new()   # liegt unter allen Anzeigen, nur die Welt verschwimmt
+	blur.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	blur.visible = false
+	var sh := Shader.new()
+	sh.code = BLUR
+	blur.material = ShaderMaterial.new()
+	blur.material.shader = sh
+	root.add_child(blur)
+	root.move_child(blur, 0)
 	top = _text(20, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 14))
 	goal = _text(16, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 44))
 	team = _text(15, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
@@ -732,6 +760,9 @@ func _process(_dt: float) -> void:
 		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: %s, X: abreißen, B: fertig" % (("volle Höhe" if p.low else "halbe Höhe") if type in Catalog.STONES else "drehen")]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
+	blur.visible = p.drunk > 0.0
+	if blur.visible:
+		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, Catalog.DRUNK - p.drunk) / 0.4, 1.0))
 	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""
 	prompt.visible = true
 	if store_box.visible:
@@ -890,6 +921,7 @@ func _hint(p: Player) -> String:
 			return "Einmaster von „%s“" % game.crews[t.crew].name
 		match t.def.kind:
 			"pickup": return _lift(t)
+			"deco" when t.def.has("lean"): return "E  Skelett durchsuchen" if t.data == null else ""
 			"deco": return "Links klicken: %s aufschlagen" % t.def.name if t.type in Game.FLOTSAM else ""
 			"node":
 				if t.type == "palm":
@@ -903,7 +935,7 @@ func _hint(p: Player) -> String:
 				return "Links klicken: %s ernten" % ("Gras" if t.type == "tuft" else "Bambus")
 			"spring": return "E  %s füllen" % ("Krug" if it == "pitcher" else "Eimer") if it in ["pitcher", "bucket"] else "E  trinken"
 			"box": return "E  Holzkiste öffnen, X  einpacken"
-			"furnace": return "E  Spaten oder Eimer herstellen"
+			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Bleikugeln"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
@@ -924,6 +956,10 @@ func _hint(p: Player) -> String:
 		return "Links klicken: Erde stechen" if p.position.y > Catalog.DIRT else "Erde gibt es weiter oben, wo Gras wächst"
 	if it == "spyglass" and p.scope == 0.0:
 		return "Rechte Maustaste halten: durchs Fernglas schauen"
+	if it == "pistol" and not game.loaded:
+		return "Wird geladen, noch %d s" % ceili(p.loading) if p.loading > 0.0 else ("R  nachladen, Patronen: %d" % game.bag.count("cartridge") if game.bag.count("cartridge") > 0 else "")
+	if it == "rum":
+		return "Rechts klicken: trinken"
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
 		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""
