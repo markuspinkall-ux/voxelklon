@@ -11,6 +11,9 @@ func _ready() -> void:
 	p.frozen = true
 	g.save_path = ""
 	await wait(0.3)
+	for c in g.crabs.values():   # eine Krabbe im Weg verdeckt das Skelett
+		c.queue_free()
+	g.crabs.clear()
 	await _make()
 	await _reload()
 	_bones()
