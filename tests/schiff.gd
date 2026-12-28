@@ -18,9 +18,15 @@ func _ready() -> void:
 	await wait(0.5)
 	p.position = g.isle_of(s.position).coast_at(PI / 2 - s.rotation.y, -2.0) + Vector3.UP * 0.2
 	await wait(0.6)
+	g.srv_use.rpc_id(1, s.id, 0)
+	await until(func(): return g.aboard(g.me), 10)
+	p.deck = ShipDeck.HELM
 	if not lead:
 		await until(func(): return g.helmsman() != 0, 10)
-	g.srv_use.rpc_id(1, s.id, 0)
+	else:
+		await wait(0.5)
+		g.srv_helm.rpc_id(1, true)
+		await until(func(): return g.helmsman() == g.me, 5)
 	ok = await until(func(): return s.data.aboard.size() == 2 and g.aboard(g.me), 10)
 	check(ok and (g.helmsman() == g.me) == lead, "an Bord, %s steuert" % ("A" if lead else "nicht B"))
 	var front := s.to_global(Vector3(0, 0, 150))
@@ -30,7 +36,7 @@ func _ready() -> void:
 			t = o
 	var start := s.position
 	if lead:
-		await _steer(t, 170.0)
+		await _steer(t, 220.0)
 		check(s.position.distance_to(start) > 40.0, "%d m gefahren" % s.position.distance_to(start))
 		p.bot_wish = Vector3(0, 0, 1)
 		await until(func(): return p.sail <= 0.0, 4)
@@ -46,7 +52,8 @@ func _ready() -> void:
 		g.srv_helm.rpc_id(1, true)
 		await wait(0.4)
 		check(g.helmsman() != g.me, "Steuer ist besetzt")
-		p.bot_wish = Vector3(0, 0, 0.1)   # an Deck umhergehen
+		p.rotation.y = s.rotation.y
+		p.bot_wish = Vector3(0, 0, -0.5)   # an Deck umhergehen
 		var from := p.deck
 		await wait(1.5)
 		p.bot_wish = Vector3.ZERO
@@ -58,8 +65,10 @@ func _ready() -> void:
 			jerk = maxf(jerk, s.position.distance_to(was))
 			was = s.position
 		check(jerk < 2.0, "das Schiff fährt gleichmäßig, höchstens %.2f m je Bild" % jerk)
-		ok = await until(func(): return g.helmsman() == 0, 60)
+		ok = await until(func(): return g.helmsman() == 0, 95)
 		check(ok and s.position.distance_to(start) > 40.0, "mitgefahren, %d m" % s.position.distance_to(start))
+		p.deck = ShipDeck.HELM
+		await wait(0.5)
 		g.srv_helm.rpc_id(1, true)
 		ok = await until(func(): return g.helmsman() == g.me, 5)
 		check(ok, "am Steuer")
@@ -85,7 +94,7 @@ func _steer(t: Terrain, stop: float) -> void:
 	var s := g.big
 	p.bot_wish = Vector3(0, 0, -1)
 	await wait(3.0)
-	var end := Time.get_ticks_msec() + 45000
+	var end := Time.get_ticks_msec() + 75000
 	while Time.get_ticks_msec() < end and t.from_mid(s.position) > stop:
 		var off := angle_difference(s.rotation.y, atan2(t.mid.x - s.position.x, t.mid.y - s.position.z))
 		p.bot_wish = Vector3(-clampf(off * 3.0, -1.0, 1.0), 0, -1.0)

@@ -24,6 +24,10 @@ var spray := []
 var reef := 0.0               # aufgeholte Segel, unten und oben
 var furl := 0.0
 var cloth: ShaderMaterial
+var inside: Node3D            # Einrichtung des Einmasters
+var hook: Node3D              # sein Anker und das Seil daran
+var line: MeshInstance3D
+var sunk := 0.0               # wie weit der Anker unten ist
 var roll := 0.0
 var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
@@ -86,6 +90,9 @@ static func make_model(t: String) -> Node3D:
 	if d.has("hole"):
 		return Stonework.model(d.hole)
 	var m := Catalog.scene(d.model)
+	if t == "ship":
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			mi.scale *= ShipDeck.SIZE
 	if t == "h_doorway":
 		m.add_child(_leaf())
 	return m
@@ -138,6 +145,20 @@ func _visual() -> void:
 		_flames()
 	elif def.kind == "ship":
 		cloth = ShipLook.apply(model)
+		inside = ShipDeck.furnish(model, ShipLook.plain())
+		hook = Catalog.scene(Catalog.THINGS.anchor.model)
+		hook.position = Vector3(3.0, 3.1, 7.4)
+		model.add_child(hook)
+		line = MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 0.035
+		c.bottom_radius = 0.035
+		c.height = 1.0
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.42, 0.32, 0.2)
+		c.material = m
+		line.mesh = c
+		model.add_child(line)
 	door = model.find_child("Door", true, false)
 	if type == "chest":   # der Deckel klappt um die hintere Kante
 		var top: Node3D = model.find_child("lid", true, false)
@@ -214,7 +235,7 @@ func set_data(v) -> void:
 			if model and v is Dictionary:
 				model.scale.x = v.len / 3.0
 		"ship":
-			if v.get("helm", 0) == 0:
+			if v.get("aboard", []).is_empty():
 				net_speed = 0.0
 				net_turn = 0.0
 			if model:
@@ -239,6 +260,9 @@ func _show_ship() -> void:
 		ghost_mat.albedo_color = Color(0.6, 0.9, 1.0, 0.42)
 		ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var stage: int = data.stage if data is Dictionary else 0
+	inside.visible = stage >= 3
+	hook.visible = stage >= Catalog.SHIP.size()
+	line.visible = hook.visible
 	for i in Catalog.SHIP.size():
 		var n: MeshInstance3D = model.find_child(Catalog.SHIP[i].part, true, false)
 		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
@@ -285,7 +309,7 @@ func _process(dt: float) -> void:
 func _sail(dt: float) -> void:
 	if data.get("helm", 0) != game.me or game.me == 0:
 		heard += dt
-		if heard < 1.0 and net_speed != 0.0:
+		if heard < 1.0 and net_speed != 0.0 and not (game.is_server and data.get("helm", 0) == 0):   # ohne Steuermann rechnet Game._drift
 			net_yaw = wrapf(net_yaw + net_turn * lerpf(0.22, 0.42, clampf(absf(net_speed) / 5.0, 0.0, 1.0)) * dt, -PI, PI)
 			net_pos += Vector3(sin(net_yaw), 0, cos(net_yaw)) * net_speed * dt
 		if game.visual:
@@ -297,21 +321,31 @@ func _sail(dt: float) -> void:
 	if model == null:
 		return
 	var manned: bool = not data.get("aboard", []).is_empty()
-	reef = move_toward(reef, 1.0 if manned else 0.0, dt * 0.6)
-	furl = move_toward(furl, 1.0 - clampf(absf(net_speed) / 5.0, 0.0, 1.0) if manned else 0.0, dt * 0.5)
+	reef = move_toward(reef, 1.0 if manned or not data.get("sails", true) else 0.0, dt * 0.6)
+	var rolled := 1.0 - clampf(absf(net_speed) / 5.0, 0.0, 1.0) if manned else 0.0
+	if not data.get("sails", true):
+		rolled = 1.0
+	var own: Player = game.players.get(game.me)
+	if own and own.deck.y > 12.0 and game.ship_of(game.me) == self:   # freie Sicht aus dem Ausguck
+		rolled = maxf(rolled, 0.8)
+	furl = move_toward(furl, rolled, dt * 0.5)
+	sunk = move_toward(sunk, 1.0 if data.get("anchor", false) else 0.0, dt * 0.5)
+	hook.position.y = 3.1 - sunk * 8.0
+	line.position = Vector3(3.0, (4.4 + hook.position.y + 0.6) / 2.0, 7.4)
+	line.scale.y = 4.4 - hook.position.y - 0.6
 	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
-	var afloat := clampf((-0.75 - position.y) / 0.5, 0.0, 1.0)
+	var afloat := clampf((Catalog.SHIP_LAND - position.y) / 0.5, 0.0, 1.0)
 	roll += dt
 	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 - net_speed * 0.0016) * afloat, minf(1, dt * 3))
 	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
 	model.position.y = sin(roll * 1.1) * 0.03 * afloat
 	if spray.is_empty():
-		for e in [[Vector3(0.45, 0.0, 3.9), 40, 1.1, 0.9], [Vector3(-0.45, 0.0, 3.9), 40, 1.1, 0.9], [Vector3(0, 0.0, -4.4), 90, 4.5, 0.25]]:
+		for e in [[Vector3(1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(-1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(0, 0.0, -8.6), 110, 5.0, 0.25]]:
 			spray.append(_foam(e))
 	for p in spray:
 		p.position.y = -position.y + 0.08
 		p.emitting = absf(net_speed) > 1.5
-		p.scale_amount_max = 0.4 + absf(net_speed) * 0.13
+		p.scale_amount_max = 0.6 + absf(net_speed) * 0.2
 
 func _foam(e: Array) -> CPUParticles3D:
 	var p := CPUParticles3D.new()

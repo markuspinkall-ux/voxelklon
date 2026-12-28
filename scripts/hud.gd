@@ -445,7 +445,7 @@ Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas s
 E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
-Q   Gegenstand fallen lassen,   M   Seekarte, sobald der Einmaster fertig ist
+Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
 B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Platz 9 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
@@ -455,9 +455,9 @@ F1   Hilfe,   Esc   Pause
 4. Drei Holz und ein Feuerstein ergeben ein Lagerfeuer. Krabben brauchen darauf 10 Sekunden.
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
-7. An Bord setzt W das Segel, S holt es ein, A und D lenken. E geht von Bord, F übergibt das Steuer. Das Radar zeigt Inseln ringsum.
+7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
 Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
-Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf.
+Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr mit der Spitzhacke auf, Steinwände halten dreimal so lange.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
@@ -560,7 +560,7 @@ func _input(e: InputEvent) -> void:
 				return
 			open_bag(false)
 		KEY_M:
-			if has_chart() and not pause.visible:
+			if (has_chart() or game.base != Vector3.INF) and not pause.visible:
 				map.visible = not map.visible
 		KEY_J, KEY_N:
 			if game.asks.is_empty() or pause.visible:
@@ -618,10 +618,10 @@ func _process(_dt: float) -> void:
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
 	radar.visible = has_chart() and p.alive()
-	map.visible = map.visible and radar.visible
+	map.visible = map.visible and p.alive()
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
 	sail_text.visible = game.aboard(p.peer)
-	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), "\nSegel %d %%" % roundi(p.sail * 100) if steering else ""] if sail_text.visible else ""
+	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt")] if sail_text.visible else ""
 	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
 	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
 	bars.hp.value = maxf(p.hp, 0)
@@ -710,7 +710,7 @@ func _sea_goal() -> String:
 
 func _ship_info(p: Player) -> void:
 	var s := game.ship()
-	var near: bool = s != null and not has_chart() and p.position.distance_to(s.position) < 14.0
+	var near: bool = s != null and not has_chart() and p.position.distance_to(s.position) < 20.0
 	if is_instance_valid(p.look) and p.look is Thing and p.look.type == "desk" and p.look.data == true:
 		near = true
 	ship_box.visible = p.alive() and not bag.visible and (near or (p.item() == "blueprint" and not has_chart()))
@@ -735,11 +735,20 @@ func _prompt(p: Player) -> String:
 	if not p.alive():
 		return ""
 	if game.aboard(p.peer):
-		if absf(game.big.net_speed) > 3.0:
-			return ""
+		var ship := game.big
 		if game.helmsman() == p.peer:
-			return "W  Segel setzen, S  einholen und rückwärts, A und D  lenken\nE  von Bord gehen, F  Steuer loslassen"
-		return "E  von Bord gehen" + (", F  ans Steuer" if game.helmsman() == 0 else "")
+			if ship.data.get("anchor", false):
+				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
+			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ""
+		if p.climb >= 0.0:
+			return "W  hinauf, S  hinunter"
+		match ShipDeck.spot(p.deck):
+			"helm": return "E  ans Steuer" if game.helmsman() == 0 else "%s steuert" % game.roster[game.helmsman()].name
+			"anchor": return "E  Anker einholen" if ship.data.get("anchor", false) else "E  Anker werfen"
+			"nest": return ("F  Segel einholen" if ship.data.get("sails", true) else "F  Segel setzen") + ", E  hinunterklettern"
+			"climb": return "E  in den Ausguck klettern"
+			"rail": return "E  von Bord gehen" if absf(ship.net_speed) <= 3.0 else ""
+		return ""
 	if game.boat_of(p.peer) and not (is_instance_valid(p.look) and p.look is Thing):
 		return "E  aussteigen" + (", W und S rudern, A und D lenken" if absf(p.row) < 0.5 and game.boat_of(p.peer).data[0] == p.peer else "") if absf(p.row) < 3.0 else ""
 	if p.ghost_type == "boat":

@@ -2,11 +2,12 @@ class_name Chart
 extends Control
 ## Seekarte: klein als Radar rund ums Schiff, in Fahrtrichtung gedreht, oder gross mit allen Inseln.
 
-const RANGE := 650.0
+const RANGE := 1200.0
 const SEA := Color(0.05, 0.16, 0.2, 0.82)
 const LAND := Color(0.76, 0.64, 0.4)
 const GREEN := Color(0.42, 0.5, 0.24)
 const FOE := Color(1.0, 0.36, 0.26)
+const HOME := Color(0.55, 1.0, 0.6)
 const NEW := Color(1.0, 0.8, 0.35)
 
 var game: Game
@@ -79,6 +80,9 @@ func _radar(p: Player) -> void:
 		var d: Vector2 = (v[0] - me).rotated(spin) * k
 		if d.length() < r - 4.0:
 			draw_circle(c + d, 3.0, v[1])
+	if game.base != Vector3.INF:
+		var b := (Vector2(game.base.x, game.base.z) - me).rotated(spin) * k
+		_base(c + b.limit_length(r - 12.0))
 	draw_arc(c, r, 0, TAU, 96, Color(0.45, 0.33, 0.2), 6.0, true)
 	draw_arc(c, r + 2.5, 0, TAU, 96, Color(0.72, 0.52, 0.26), 1.5, true)
 	var north := c + Vector2(0, -1).rotated(spin) * r
@@ -96,6 +100,12 @@ func _radar(p: Player) -> void:
 		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 14, NEW)
 	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
 	_arrow(c, -PI / 2, 9.0, Color.WHITE)
+
+## Haus an der eigenen Basis, wo man zuletzt geschlafen hat
+func _base(at: Vector2) -> void:
+	draw_circle(at, 9.0, Color(0.12, 0.08, 0.05, 0.9))
+	draw_colored_polygon(PackedVector2Array([at + Vector2(0, -7), at + Vector2(7, -1), at + Vector2(-7, -1)]), HOME)
+	draw_rect(Rect2(at + Vector2(-4.5, -1), Vector2(9, 6)), HOME)
 
 ## Eigenes Schiff und Mitspieler, von anderen Bündnissen nur Schiffe in Sichtweite
 func _others(p: Player) -> Array:
@@ -115,16 +125,20 @@ func _map(p: Player) -> void:
 	var c := size / 2
 	var k := (minf(size.x, size.y) / 2 - 34.0) / Isles.EDGE
 	draw_style_box(Style.box(Color(0.07, 0.17, 0.2, 0.96), 8, 0), Rect2(Vector2.ZERO, size))
-	for i in range(-1500, 1501, 500):
-		draw_line(c + Vector2(i, -1500) * k, c + Vector2(i, 1500) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
-		draw_line(c + Vector2(-1500, i) * k, c + Vector2(1500, i) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
+	for i in range(-3000, 3001, 1000):
+		draw_line(c + Vector2(i, -3000) * k, c + Vector2(i, 3000) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
+		draw_line(c + Vector2(-3000, i) * k, c + Vector2(3000, i) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
 	draw_arc(c, Isles.EDGE * k, 0, TAU, 128, Color(0.72, 0.52, 0.26, 0.7), 2.0, true)
 	var n := 0
 	for t in game.isles:
 		var at := c + t.mid * k
-		_isle(t, at, k * 1.25)
+		_isle(t, at, k * 2.2)
 		n += int(t.seen and t.form.get("kind", -1) >= 0)
-		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 1.25 + 17), "Eure Insel" if t == game.home else (game.isle_name(t) if t.seen else "?"), 13, FOE if t.seen and t != game.home and game.owner_of(game.isles.find(t)) != 0 else (Color.WHITE if t.seen or t == game.home else NEW))
+		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 2.2 + 17), "Eure Insel" if t == game.home else (game.isle_name(t) if t.seen else "?"), 13, FOE if t.seen and t != game.home and game.owner_of(game.isles.find(t)) != 0 else (Color.WHITE if t.seen or t == game.home else NEW))
+	if game.base != Vector3.INF:
+		var b := c + Vector2(game.base.x, game.base.z) * k
+		_base(b)
+		_write(b + Vector2(0, -13), "Basis", 13, HOME)
 	for v in _others(p):
 		draw_circle(c + v[0] * k, 4.0, v[1])
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI

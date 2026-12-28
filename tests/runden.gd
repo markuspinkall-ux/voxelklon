@@ -494,7 +494,7 @@ func _ready() -> void:
 		old.things.append([90000 + old.things.size(), e, Vector3.ZERO, 0.0, 1.0, 0, null, 0])
 	# Bis 0.2.7 gab es nur eine Insel, und niemand konnte an Bord sein
 	var lone: Dictionary = old.duplicate(true)
-	for k in ["world", "isles", "crews", "next_crew"]:
+	for k in ["world", "isles", "crews", "next_crew", "wide"]:
 		lone.erase(k)
 	for e in lone.things:
 		if e[1] == "ship":
@@ -525,7 +525,7 @@ func _ready() -> void:
 
 ## Steuern wie ein Spieler: Bug auf das Ziel, dicht davor Segel einholen
 func _sail_to(goal: Vector2, stop: float) -> bool:
-	for i in 900:
+	for i in 1600:
 		var b := g.big
 		var d := goal - Vector2(b.position.x, b.position.z)
 		if d.length() < stop or (i > 20 and p.way == 0.0 and d.length() < stop + 60.0):
@@ -542,6 +542,12 @@ func _sail_to(goal: Vector2, stop: float) -> bool:
 	await wait(5.0)
 	return Vector2(g.big.position.x, g.big.position.z).distance_to(goal) < stop + 65.0
 
+func _helm() -> void:
+	p.deck = ShipDeck.HELM
+	await wait(0.3)
+	g.srv_helm(true)
+	await wait(0.2)
+
 ## Mit dem Einmaster zu einer unbewohnten Insel und zurück. Die Heimat bleibt dabei, wie sie war.
 func _voyage(here: Vector3) -> void:
 	p.set_physics_process(true)
@@ -556,7 +562,9 @@ func _voyage(here: Vector3) -> void:
 	put(here)
 	g.srv_use(g.ship().id, 8)
 	await wait(0.2)
-	check(g.aboard(1) and g.helmsman() == 1 and absf(p.position.y - g.big.position.y - Catalog.HELM.y) < 0.1, "An Bord und am Steuer")
+	check(g.aboard(1) and g.helmsman() == 0 and absf(p.position.y - g.big.position.y - ShipDeck.MAIN) < 0.2, "An Bord, noch steuert niemand")
+	await _helm()
+	check(g.helmsman() == 1, "Am Steuer")
 	var t: Terrain = g.isles[1]
 	var front := g.big.to_global(Vector3(0, 0, 150))   # die Insel, die vor dem Bug liegt
 	for o in g.isles.slice(2):
@@ -564,7 +572,7 @@ func _voyage(here: Vector3) -> void:
 			t = o
 	var nr := g.isles.find(t)
 	var start := g.big.position
-	check(t.mid.length() < 480.0, "Nächste Insel „%s“ liegt %d m entfernt" % [t.form.name, t.mid.length()])
+	check(t.mid.length() < 960.0, "Nächste Insel „%s“ liegt %d m entfernt" % [t.form.name, t.mid.length()])
 	p.bot_wish = Vector3(0, 0, -1)   # erst vom Strand weg
 	await wait(4.0)
 	check(await _sail_to(t.mid, 30.0), "Hingesegelt, %d m weit" % start.distance_to(g.big.position))
@@ -610,6 +618,7 @@ func _voyage(here: Vector3) -> void:
 	put(g.big.position + Vector3(3, 1, 0))
 	g.srv_use(g.big.id, 8)
 	await wait(0.2)
+	await _helm()
 	p.bot_wish = Vector3(0, 0, 1)   # rückwärts vom Strand weg
 	await wait(9.0)
 	check(g.big.position.distance_to(berth) > 5.0, "Rückwärts vom Strand gelöst")
@@ -621,9 +630,9 @@ func _voyage(here: Vector3) -> void:
 	check(t.state == Terrain.ASLEEP and t.stored.size() == left and all(there).is_empty(), "Die fremde Insel schläft und behält ihre Dinge")
 	check(all(func(o): return o.def.kind in ["build", "desk", "fire"]).size() == home, "Zu Hause steht alles noch")
 	# Der Rand der Karte
-	put(Vector3(900, 0, 900))
+	put(Vector3(1900, 0, 1900))
 	await wait(0.3)
-	check(p.position.length() < 1400.0, "Ein Schwimmer weit draußen lebt")
+	check(p.position.length() < 2900.0, "Ein Schwimmer weit draußen lebt")
 	DirAccess.remove_absolute("user://test_stand.dat")
 
 ## Zweites Bündnis mit eigener Insel: Haus verschlossen, aber aufzuschlagen, alles andere lässt sich klauen

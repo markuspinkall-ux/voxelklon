@@ -235,14 +235,14 @@ func ship_at(stage: int) -> Thing:
 	if g.ship():
 		g.cl_gone(g.ship().id, false)
 	var s := g.ship_spot(shore(0.9, 2.0))
-	clear(s.pos, 9.0)
+	clear(s.pos, 14.0)
 	g._spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": stage, "have": {}, "aboard": [], "helm": 0}, 1)
 	return g.ship()
 
 func _stage(n: int) -> void:
 	g.clock = Catalog.DAY * 0.2
 	var s := ship_at(n)
-	free_cam(s.to_global(Vector3(11, 5.0, -9)), s.to_global(Vector3(0, 3.5, 0)))
+	free_cam(s.to_global(Vector3(20, 9.0, -17)), s.to_global(Vector3(0, 6, 0)))
 func v_schiff0() -> void: _stage(0)
 func v_schiff2() -> void: _stage(2)
 func v_schiff4() -> void: _stage(4)
@@ -261,9 +261,11 @@ func _sea(time: float, m: float, at_helm := true) -> Thing:
 	s.net_pos = s.position
 	own_cam()
 	g._board(1, g.big)
-	if not at_helm:
-		g.srv_helm(false)
-		p.deck = Vector3(0.4, 1.94, 1.8)
+	if at_helm:
+		p.deck = ShipDeck.HELM
+		g.srv_helm(true)
+	else:
+		p.deck = Vector3(-1.5, ShipDeck.MAIN, 5.0)
 	p.sail = 0.8
 	p.way = 8.0
 	await frames(100)
@@ -286,33 +288,44 @@ func v_karte() -> void:
 	await _sea(0.2, 45.0)
 	for i in [2, 5, 7]:
 		g.isles[i].seen = true
+	g.base = g.camp
 	get_node("/root/Main").hud.map.visible = true
 
 func v_schiff_see() -> void:
 	var s: Thing = await _sea(0.3, 50.0)
-	free_cam(s.to_global(Vector3(9, 4.2, 11)), s.to_global(Vector3(0, 3.6, 0)))
+	free_cam(s.to_global(Vector3(17, 7, 19)), s.to_global(Vector3(0, 7.5, 0)))
 
-func v_schiff_nah() -> void:
-	var s := ship_at(5)
-	g.clock = Catalog.DAY * 0.25
-	free_cam(s.to_global(Vector3(6.5, 3.4, 5.5)), s.to_global(Vector3(0, 2.0, 0.5)))
+## Auf See, von einem Punkt im Schiff zu einem anderen
+func _deck(from: Vector3, to: Vector3, time := 0.25) -> Thing:
+	var s: Thing = await _sea(time, 50.0, false)
+	free_cam(s.to_global(from), s.to_global(to))
+	return s
 
-func v_schiff_deck() -> void:
-	var s := ship_at(5)
-	g.clock = Catalog.DAY * 0.25
-	free_cam(s.to_global(Vector3(0.2, 4.5, -3.6)), s.to_global(Vector3(0, 3.0, 2.0)))
-
-func v_schiff_segel() -> void:
-	var s := ship_at(5)
-	g.clock = Catalog.DAY * 0.25
-	free_cam(s.to_global(Vector3(3.5, 5.0, 6.5)), s.to_global(Vector3(0, 6.5, 0)))
+func v_schiff_nah() -> void: await _deck(Vector3(14, 7, 12), Vector3(0, 4.5, 0))
+func v_schiff_heck() -> void: await _deck(Vector3(5, 7.5, -17), Vector3(0, 5.8, -8))
+func v_schiff_seite() -> void: await _deck(Vector3(6.5, 7.0, -9.5), Vector3(2.5, 6.2, -9.0))
+func v_schiff_deck() -> void: await _deck(Vector3(0.5, 8.2, -7.0), Vector3(0, 4.6, 3.0))
+func v_schiff_luke() -> void: await _deck(Vector3(1.4, 6.2, 6.2), Vector3(0, 4.0, 1.5))
+func v_schiff_tuer() -> void: await _deck(Vector3(1.3, 6.0, 0.4), Vector3(0, 5.0, -4.5))
+func v_schiff_koje() -> void: await _deck(Vector3(0.1, 5.8, -4.6), Vector3(0, 5.5, -9.0))
+func v_schiff_koje2() -> void: await _deck(Vector3(0.9, 6.0, -8.9), Vector3(-0.6, 5.3, -5.0))
+func v_schiff_unten() -> void: await _deck(Vector3(1.2, 3.2, -3.2), Vector3(-0.3, 2.4, 5.0))
+func v_schiff_unten2() -> void: await _deck(Vector3(-1.4, 3.2, 6.4), Vector3(0.3, 2.4, -2.0))
+func v_schiff_bug() -> void: await _deck(Vector3(-0.6, 7.0, 5.6), Vector3(1.5, 5.0, 8.4))
+func v_schiff_segel() -> void: await _deck(Vector3(6, 14, 7), Vector3(0, 12.0, -1))
+func v_ausguck() -> void:
+	var s: Thing = await _sea(0.25, 50.0, false)
+	p.deck = ShipDeck.NEST
+	p.position = s.to_global(p.deck)
+	p.pitch = -0.12
+	await frames(200)
 
 ## Eine unbewohnte Insel vom Schiff aus und am Strand
 func _abroad(n: int) -> void:
 	g.clock = Catalog.DAY * 0.25
 	var t := g.isles[n]
 	var s := ship_at(5)
-	s.position = t.coast_at(0.8, 14.0)
+	s.position = t.coast_at(0.8, 22.0)
 	s.position.y = Catalog.SHIP_Y
 	s.net_pos = s.position
 	s.rotation.y = PI / 2 - 0.8 + PI
@@ -590,3 +603,27 @@ func v_fremdes_haus() -> void:
 	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_doorway")[0].position
 	g._spawn("h_floor", o + Vector3(0, -0.1, 1.5), 0.0, 0, 1.0, null, 1)
 	stand(o + Vector3(0.3, 0.1, 2.4), o + Vector3(0, 1.3, 0))
+
+## Neue Tiere am Strand, bei Tag
+func v_tiere() -> void:
+	g.clock = Catalog.DAY * 0.25
+	var at := shore(0.5, 9.0)
+	clear(at, 8.0)
+	put_away(at)
+	var side := Vector3(at.z, 0, -at.x).normalized()
+	for e in [["crocodile", 0.0], ["snake", 3.0], ["crab", -2.4]]:
+		var q: Vector3 = g.terrain.at(at.x + side.x * e[1], at.z + side.z * e[1])
+		var c: Crab = g._make_crab(9000 + int(e[1] * 10), q) if e[0] == "crab" else g._make_beast(9000 + int(e[1] * 10), e[0], q)
+		c.rotation.y = 0.0
+		c.wait = 99.0
+	free_cam(at + Vector3(1.8, 1.7, 4.4), at + Vector3(0, 0.3, 0))
+	await frames(20)
+
+func v_schlange() -> void:
+	await v_tiere()
+	var b: Crab = g.crabs[9030]
+	free_cam(b.position + Vector3(0.9, 1.1, 1.4), b.position + Vector3(0, 0.1, 0.2))
+
+func put_away(at: Vector3) -> void:
+	p.position = at + Vector3(0, 0.5, 18)
+	p.net_pos = p.position

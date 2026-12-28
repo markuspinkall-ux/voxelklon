@@ -3,8 +3,9 @@ class_name Isles
 ## Alles folgt aus einer Zahl, die im Spielstand steht. So kennt jeder Rechner dieselbe Karte.
 
 const COUNT := 30
-const GAP := 270.0      # Abstand der Mittelpunkte, mindestens
-const EDGE := 1500.0    # weiter hinaus fährt kein Schiff
+const WIDE := 2.0       # so viel weiter als bis 0.3.1 liegt alles auseinander, siehe Game._widen
+const GAP := 270.0 * WIDE     # Abstand der Mittelpunkte, mindestens
+const EDGE := 1500.0 * WIDE   # weiter hinaus fährt kein Schiff
 const WAKE := 200.0     # so nah an der Mitte erwacht eine Insel
 const DOZE := 260.0     # und so weit weg schläft sie wieder ein
 
@@ -31,28 +32,31 @@ static func plan(world: int) -> Array:
 	var out := []
 	var names := NAMES.duplicate()
 	var spots: Array[Vector2] = [Vector2.ZERO]
-	var reach := GAP + 20.0
+	# Gerechnet wird mit den alten Maßen, damit jede Welt ihre Anordnung behält
+	var gap := GAP / WIDE
+	var edge := EDGE / WIDE
+	var reach := gap + 20.0
 	while out.size() < COUNT:
-		reach = minf(reach + 1.2, EDGE - 160.0)   # erst die Nachbarn, dann immer weiter draussen
+		reach = minf(reach + 1.2, edge - 160.0)   # erst die Nachbarn, dann immer weiter draussen
 		var p := Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach))
-		if p.length() > reach or spots.any(func(q): return q.distance_to(p) < GAP):
+		if p.length() > reach or spots.any(func(q): return q.distance_to(p) < gap):
 			continue
 		spots.append(p)
 		var nr := out.size()
 		var k: Dictionary = KINDS[(nr + int(rng.randi() % 2)) % KINDS.size()]
-		out.append({"nr": nr + 1, "mid": p.round(), "seed": int(rng.randi() % 1000000), "name": names.pop_at(rng.randi() % names.size()),
+		out.append({"nr": nr + 1, "mid": p.round() * WIDE, "seed": int(rng.randi() % 1000000), "name": names.pop_at(rng.randi() % names.size()),
 			"radius": rng.randf_range(k.r[0], k.r[1]), "tall": k.tall, "look": k.look, "kind": KINDS.find(k)})
 	# Die Heimatinseln kommen zuletzt, damit in älteren Spielständen alle anderen an ihrem Platz bleiben
 	var homes: Array[Vector2] = [Vector2.ZERO]
 	var apart := 640.0
 	while homes.size() <= HOMES:
-		apart = maxf(apart - 0.1, GAP)
-		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * (EDGE - 160.0)
-		if spots.any(func(q): return q.distance_to(p) < GAP) or homes.any(func(q): return q.distance_to(p) < apart):
+		apart = maxf(apart - 0.1, gap)
+		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * (edge - 160.0)
+		if spots.any(func(q): return q.distance_to(p) < gap) or homes.any(func(q): return q.distance_to(p) < apart):
 			continue
 		spots.append(p)
 		homes.append(p)
-		out.append({"nr": out.size() + 1, "mid": p.round(), "seed": int(rng.randi() % 1000000), "name": HOME_NAMES[homes.size() - 2],
+		out.append({"nr": out.size() + 1, "mid": p.round() * WIDE, "seed": int(rng.randi() % 1000000), "name": HOME_NAMES[homes.size() - 2],
 			"radius": rng.randf_range(58.0, 63.0), "tall": rng.randf_range(9.0, 13.0), "look": int(rng.randi() % 2), "kind": -1})
 	return out
 

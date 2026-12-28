@@ -64,6 +64,8 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
 - **Schatztruhen:** enthalten Gold, Holz und Seile, manchmal weiteres Baumaterial und ganz selten ein Fernglas. Später tauchen neue auf.
 - **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Wer als Erster an Bord geht, steht am Steuer, alle anderen fahren mit und können sich an Deck bewegen.
+- **An Bord:** Auf dem Achterdeck übernimmt E das Steuer, nochmal E lässt es los. Das Schiff hält dann Kurs, und alle laufen frei umher: unter Deck, in die Koje des Kapitäns und die Wanten hinauf in den Ausguck. Vorn am Bug wirft E den Anker und holt ihn ein, im Ausguck holt F die Segel ein. An der Reling geht es von Bord.
+- **Tiere:** Auf jeder Insel leben Schlangen (zwei Schläge, ein Biss kostet ein Drittel des Lebens), auf 45 % der Inseln ein Krokodil (sieben Speerhiebe). Im Haus ist man vor ihnen sicher.
 - **Seefahrt:** 30 unbewohnte Inseln liegen rund um die Heimat, jede mit eigenem Namen, Bewuchs, Truhen und Tieren. Ein Radar zeigt sie, sobald der Einmaster fertig ist. Die Heimatinsel und alle besuchten Inseln bleiben, wie ihr sie verlassen habt.
 
 ## Bündnisse
@@ -113,6 +115,8 @@ godot --path .                                   # spielen
 godot --headless --path . -- --server            # Server
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd   # ganze Kette, ohne Spielstände anzufassen
 sh tests/netz.sh                                 # Server und Mitspieler
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/an_bord.gd   # zu Fuß durch den Einmaster
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/tiere.gd   # Schlangen und Krokodile
 sh tests/schiff.sh                               # zu zweit auf dem Einmaster zur nächsten Insel
 sh tests/buendnis.sh                             # drei Mitspieler in zwei Bündnissen
 sh tests/update.sh                               # Update im Spiel, nach tools/paket.sh

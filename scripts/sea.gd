@@ -11,6 +11,7 @@ uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D ripple : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform float light = 1.0;
 uniform vec4 boats[8];   // Ort (x, z), Drehung, 1 wenn belegt: Im Boot steht kein Wasser
+uniform vec4 ships[4];   // dasselbe für die Einmaster: Unter Deck bleibt es trocken
 varying vec3 w;
 void vertex() {
 	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -25,6 +26,15 @@ void fragment() {
 			vec2 q = vec2(d.x * c - d.y * s, d.x * s + d.y * c);   // im Boot gemessen, Bug bei -y
 			float k = q.y < 0.0 ? q.y / 1.95 : q.y / 3.2;
 			if (q.y < 1.9 && abs(q.x) < 0.74 * (1.0 - k * k)) discard;
+		}
+	}
+	for (int i = 0; i < 4; i++) {
+		vec2 d = w.xz - ships[i].xy;
+		if (ships[i].w > 0.5 && dot(d, d) < 110.0) {
+			float s = sin(ships[i].z), c = cos(ships[i].z);
+			vec2 q = vec2(d.x * c - d.y * s, d.x * s + d.y * c) / 1.1;
+			float k = max((q.y > 2.0 ? (q.y - 2.0) * 1.12 : 2.0 - q.y) - 3.5, 0.0);
+			if (abs(q.x) < 2.32 - k * k * 0.07) discard;
 		}
 	}
 	if (!FRONT_FACING) {   // von unten: heller, bewegter Wasserspiegel

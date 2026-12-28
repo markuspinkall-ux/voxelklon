@@ -14,17 +14,39 @@ uniform sampler2D deck_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D pole : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D pole_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool spar = false;
+uniform bool plain = false;   // nachgebaute Teile: schon in Metern, ohne Zierleisten und Ausschnitte
 varying vec3 at;
 varying vec3 up;
+varying flat float below;   // 1: Kamera im Laderaum, 2: in der Koje
 void vertex() {
-	at = (vec4(VERTEX, 1.0)).xyz;
+	vec3 e = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz * 2.2;
+	below = plain ? 0.0 : (abs(e.x) < 3.2 && e.y < 4.1 && e.y > 1.0 && abs(e.z) < 7.2 ? 1.0 : (abs(e.x) < 3.0 && e.y > 4.0 && e.y < 7.0 && e.z < -4.1 && e.z > -9.8 ? 2.0 : 0.0));
+	at = VERTEX * (plain ? 1.0 : 2.2);   // ShipDeck.SIZE
 	up = NORMAL;
 }
+bool arch(float x, float y, float half_, float low, float high) {
+	float k = clamp((y - high + half_ * 0.55) / (half_ * 0.55), 0.0, 1.0);
+	return y > low && y < high && abs(x) < half_ * sqrt(1.0 - k * k * 0.98);
+}
+// Luke, Tür der Koje und Fenster
+bool open(vec3 p) {
+	if (abs(p.x) < 0.62 && p.z > 1.6 && p.z < 4.9 && p.y > 3.8 && p.y < 4.4) return true;
+	if (p.z > -4.45 && p.z < -3.95 && arch(p.x, p.y, 0.52, 4.0, 5.9)) return true;
+	if (p.z < -9.7 && (arch(abs(p.x) - 1.89, p.y, 0.53, 6.2, 7.36) || arch(abs(p.x) - 0.67, p.y, 0.53, 6.2, 7.36))) return true;
+	if (abs(p.x) > 2.2 && p.z < -7.6) {
+		float lean = (6.4 - p.y) * 0.16;
+		if (arch(p.z + 9.82 - lean, p.y, 0.33, 5.95, 7.12) || arch(p.z + 9.04 - lean, p.y, 0.33, 5.82, 6.93) || arch(p.z + 8.24 - lean, p.y, 0.33, 5.62, 6.76)) return true;
+	}
+	return false;
+}
 void fragment() {
+	if (!plain && !spar && open(at)) discard;
 	vec3 n = normalize(up);
 	vec3 a = abs(n);
-	vec3 o = texture(old, UV).rgb;
+	vec3 o = plain ? vec3(0.3) : texture(old, UV).rgb;
 	float gold = smoothstep(0.44, 0.54, o.g / max(o.r, 0.01)) * smoothstep(0.02, 0.08, o.r - o.b * 2.4) * smoothstep(0.05, 0.2, o.g);
+	bool room = (below == 1.0 && at.y < 4.35) || (below == 2.0 && at.z < -4.0 && at.y < 7.1);
+	if (room) gold = 0.0;   // die Zierfarbe von außen soll innen nicht durchscheinen
 	vec3 t = vec3(0.0, 0.0, 1.0);   // Richtung der Planken
 	vec3 b = vec3(0.0, 1.0, 0.0);
 	vec3 c;
@@ -49,13 +71,15 @@ void fragment() {
 	}
 	float grain = dot(c, vec3(0.34));
 	c = mix(c, vec3(0.78, 0.47, 0.12) * (0.35 + grain * 1.5), gold * 0.9);
-	c *= mix(0.62, 1.0, smoothstep(0.0, 1.6, at.y));   // nasses Holz am Kiel
+	c *= mix(0.62, 1.0, smoothstep(0.0, 3.2, at.y));   // nasses Holz am Kiel
 	ALBEDO = c;
 	ROUGHNESS = mix(0.82, 0.42, gold);
 	METALLIC = gold * 0.45;
-	SPECULAR = 0.35;
+	SPECULAR = room ? 0.08 : 0.35;
+	if (room) ROUGHNESS = 1.0;
 	m = m * 2.0 - 1.0;
 	mat3 view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
+	view /= length(view[0]);
 	NORMAL = normalize(NORMAL + (FRONT_FACING ? 1.0 : -1.0) * (view * (t * m.x + b * m.y)) * 0.9);
 }
 """
@@ -70,8 +94,8 @@ uniform float furl = 0.0;   // obere Segel aufgeholt, ohne Fahrt
 varying vec3 at;
 void vertex() {
 	at = VERTEX;
-	float yard = VERTEX.y < 6.6 ? 6.35 : (VERTEX.y < 10.35 ? 10.2 : 12.3);
-	float k = VERTEX.y < 6.6 ? reef : furl * 0.75;
+	float yard = VERTEX.y < 6.0 ? 6.35 : (VERTEX.y < 10.1 ? 10.2 : 12.3);
+	float k = VERTEX.y < 6.0 ? reef : furl * 0.75;
 	VERTEX.y = yard - (yard - VERTEX.y) * mix(1.0, 0.12, k);
 	VERTEX.z += (1.0 - smoothstep(0.0, 0.5, yard - VERTEX.y)) * k * 0.1 * sin(at.y * 9.0);
 }
@@ -87,7 +111,7 @@ float noise(vec2 p) {
 	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 void fragment() {
-	vec2 uv = at.xy * 1.6;
+	vec2 uv = at.xy * 3.4;
 	float weave = texture(cloth, uv).r;
 	float k = abs(fract(at.x / 0.62 + 0.5) - 0.5) * 0.62;   // Bahnen, in der Mitte vernäht
 	float seam = 1.0 - smoothstep(0.012, 0.022, k);
@@ -105,11 +129,23 @@ void fragment() {
 	}
 	vec3 m = texture(cloth_n, uv).xyz * 2.0 - 1.0;
 	mat3 view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
+	view /= length(view[0]);
 	NORMAL = normalize(NORMAL + view * vec3(m.x + sign(fract(at.x / 0.62 + 0.5) - 0.5) * seam * 0.35, m.y, 0.0) * 0.7);
 }
 """
 
+## Fenster des Modells: Mitten der vier Bögen am Heck, Ort (z, y) der Seitenfenster
+const STERN := [-1.89, -0.67, 0.67, 1.89]
+const FLANK := [[-9.8, 6.53], [-9.02, 6.37], [-8.2, 6.19]]
+
 static var mats := {}
+static var plain_mat: ShaderMaterial
+
+## Holz für nachgebaute Teile
+static func plain() -> ShaderMaterial:
+	if plain_mat == null:
+		plain_mat = _mat(WOOD, {"plain": true, "hull": "hull", "hull_n": "hull_n", "deck": "deck", "deck_n": "deck_n", "pole": "mast", "pole_n": "mast_n"})
+	return plain_mat
 
 ## Wie weit die Segel aufgeholt sind, 0 bis 1
 static func trim(cloth: ShaderMaterial, reef: float, furl: float) -> void:

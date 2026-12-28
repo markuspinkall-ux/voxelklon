@@ -171,7 +171,7 @@ func _setup_local() -> void:
 	cam.position.y = EYE
 	cam.fov = Cfg.fov
 	cam.near = 0.04
-	cam.far = 1600
+	cam.far = 3200
 	add_child(cam)
 	cam.make_current()
 	hand = Node3D.new()
@@ -242,7 +242,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_E: use()
 			KEY_F:
 				if game.aboard(peer) and alive():
-					game.srv_helm.rpc_id(1, game.helmsman() != peer)
+					if deck.y > 12.0:
+						game.srv_sails.rpc_id(1)
+					elif climb < 0.0:
+						game.srv_helm.rpc_id(1, game.helmsman() != peer)
 			KEY_X:
 				if is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
 					game.srv_demolish.rpc_id(1, look.id)
@@ -254,10 +257,8 @@ func use() -> void:
 	if game.aboard(peer) and alive():
 		if is_instance_valid(look) and look is Thing and look.def.kind == "pickup":
 			game.srv_use.rpc_id(1, look.id, sel)
-		elif absf(game.big.net_speed) > 3.0:
-			game.message.emit("Erst langsamer werden: mit S das Segel einholen.", Color(1, 0.85, 0.6))
-		else:
-			game.srv_ashore.rpc_id(1)
+		elif climb < 0.0:
+			_use_deck()
 		return
 	if game.boat_of(peer) and alive() and not (is_instance_valid(look) and look is Thing and look.def.kind == "pickup"):
 		game.srv_leave.rpc_id(1)
@@ -334,13 +335,16 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 	var s := game.big
 	velocity = Vector3.ZERO
 	if game.helmsman() != peer:
-		sail = 0.0
-		way = 0.0
-		var go := s.global_basis.inverse() * wish * 3.6 * dt
-		deck = Catalog.deck(deck + Vector3(go.x, 0, go.z))
+		steers = false
+		_walk_deck(dt, s.global_basis.inverse() * wish, active)
 		_stand()
 		return
-	deck = Catalog.HELM
+	if not steers:   # mit der Fahrt weiter, die das Schiff schon hat
+		steers = true
+		way = s.net_speed
+		sail = clampf(way / Catalog.SHIP_SPEED, -0.2, 1.0)
+		rudder = 0.0
+	deck = ShipDeck.HELM
 	var up := (_key(KEY_W) - _key(KEY_S)) if active else 0.0
 	var steer := (_key(KEY_A) - _key(KEY_D)) if active else 0.0
 	if bot_wish != Vector3.ZERO:   # nur für automatische Tests
@@ -349,10 +353,12 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 	sail = clampf(sail + up * dt * 0.7, -0.2, 1.0)
 	if up == 0.0 and absf(sail) < 0.1:
 		sail = 0.0
-	way = move_toward(way, sail * Catalog.SHIP_SPEED, dt * (1.6 if absf(sail * Catalog.SHIP_SPEED) > absf(way) else 2.4))
+	var top := game.ship_limit(s)
+	var want := clampf(sail * Catalog.SHIP_SPEED, -top, top)
+	way = move_toward(way, want, dt * (4.0 if top == 0.0 else (1.6 if absf(want) > absf(way) else 2.4)))
 	rudder = move_toward(rudder, steer, dt * 1.8)
 	# Auch ohne Fahrt dreht das Schiff ein wenig, sonst käme man vom Strand nicht weg
-	var yaw := wrapf(s.rotation.y + rudder * lerpf(0.22, 0.42, clampf(absf(way) / 5.0, 0.0, 1.0)) * dt, -PI, PI)
+	var yaw := wrapf(s.rotation.y + (0.0 if top == 0.0 else rudder) * lerpf(0.22, 0.42, clampf(absf(way) / 5.0, 0.0, 1.0)) * dt, -PI, PI)
 	var to := s.position + Vector3(sin(yaw), 0, cos(yaw)) * way * dt
 	bump_t -= dt
 	var now := game.ship_room(s.position, s.rotation.y)
@@ -362,18 +368,94 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 	var room := game.ship_room(to, yaw)
 	if room < 0.0 and room < now:
 		if absf(way) > 0.6:
-			_bump("Zu flach für den Einmaster. Mit E gehst du von Bord, mit S fährt er zurück.")
+			_bump("Zu flach für den Einmaster. Mit S fährt er zurück. Von Bord geht es an der Reling.")
 		to = s.position
 		way = 0.0
 		sail = minf(sail, 0.0)
 		if game.ship_room(to, yaw) < now:
 			yaw = s.rotation.y
-	to.y = lerpf(s.position.y, lerpf(Catalog.SHIP_Y, -0.75, clampf(-game.ship_room(to, yaw) / 0.9, 0.0, 1.0)), minf(1.0, dt * 1.5))
+	to.y = lerpf(s.position.y, lerpf(Catalog.SHIP_Y, Catalog.SHIP_LAND, clampf(-game.ship_room(to, yaw) / 0.9, 0.0, 1.0)), minf(1.0, dt * 1.5))
 	s.position = to
 	s.rotation.y = yaw
+	s.net_pos = to
+	s.net_yaw = yaw
 	s.net_speed = way
 	s.net_turn = rudder
 	_stand()
+
+var steers := false
+var climb := -1.0         # in den Wanten: 0 unten, 1 im Ausguck, sonst -1
+var climb_side := 1.0
+var walker: CharacterBody3D
+var duck := 0.0           # so viel tiefer sind die Augen unter niedrigen Decken
+
+## Läuft in der stillstehenden Kopie des Schiffs, siehe ShipDeck
+func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
+	if walker == null:
+		game.add_child(ShipDeck.replica())
+		walker = CharacterBody3D.new()
+		walker.collision_layer = 0
+		walker.collision_mask = ShipDeck.LAYER
+		walker.floor_max_angle = deg_to_rad(54)
+		walker.floor_snap_length = 0.35
+		var c := CollisionShape3D.new()
+		var s := CapsuleShape3D.new()
+		s.radius = 0.28
+		s.height = 1.4   # unter der Tür der Koje duckt man sich, siehe duck
+		c.shape = s
+		c.position.y = 0.7
+		walker.add_child(c)
+		game.add_child(walker)
+		walker.position = ShipDeck.AWAY + deck
+		return   # die Wände gelten erst ab dem nächsten Schritt
+	if climb >= 0.0:
+		var up := (_key(KEY_W) - _key(KEY_S)) if active else 0.0
+		if bot_wish != Vector3.ZERO:
+			up = -bot_wish.z
+		climb = clampf(climb + up * dt * 0.22, 0.0, 1.0)
+		var foot := ShipDeck.FOOT * Vector3(climb_side, 1, 1)
+		var top := ShipDeck.NEST * Vector3(climb_side, 1, 1)
+		deck = foot.lerp(top, climb) + Vector3(climb_side * sin(climb * PI) * 0.35, 0, 0)
+		if (climb == 0.0 and up < 0.0) or climb == 1.0:
+			climb = -1.0
+		walker.position = ShipDeck.AWAY + deck
+		walker.velocity = Vector3.ZERO
+		return
+	if walker.position.distance_to(ShipDeck.AWAY + deck) > 0.6:   # gerade an Bord gekommen oder vom Steuer weg
+		walker.position = ShipDeck.AWAY + deck
+		walker.velocity = Vector3.ZERO
+	var sp := 5.6 if active and Input.is_physical_key_pressed(KEY_SHIFT) else 3.8
+	walker.velocity.x = move_toward(walker.velocity.x, wish.x * sp, 40.0 * dt)
+	walker.velocity.z = move_toward(walker.velocity.z, wish.z * sp, 40.0 * dt)
+	if not walker.is_on_floor():
+		walker.velocity.y -= 15.0 * dt
+	elif active and Input.is_physical_key_pressed(KEY_SPACE):
+		walker.velocity.y = 4.6
+	walker.move_and_slide()
+	deck = walker.position - ShipDeck.AWAY
+	var ray := PhysicsRayQueryParameters3D.create(walker.position + Vector3.UP, walker.position + Vector3.UP * (EYE + 0.2), ShipDeck.LAYER)
+	var hit := walker.get_world_3d().direct_space_state.intersect_ray(ray)
+	duck = lerpf(duck, 0.0 if hit.is_empty() else walker.position.y + EYE + 0.2 - hit.position.y, minf(1.0, dt * 10.0))
+	if deck.y < 0.0:
+		deck = ShipDeck.BOARD
+		walker.position = ShipDeck.AWAY + deck
+
+## E an Bord: je nachdem, wo man steht
+func _use_deck() -> void:
+	if game.helmsman() == peer:
+		game.srv_helm.rpc_id(1, false)
+		return
+	match ShipDeck.spot(deck):
+		"helm": game.srv_helm.rpc_id(1, true)
+		"anchor": game.srv_anchor.rpc_id(1)
+		"climb", "nest":
+			climb_side = -1.0 if deck.x < 0.0 else 1.0
+			climb = 0.001 if deck.y < 12.0 else 0.97
+		"rail":
+			if absf(game.big.net_speed) > 3.0:
+				game.message.emit("Erst langsamer werden: Segel einholen oder Anker werfen.", Color(1, 0.85, 0.6))
+			else:
+				game.srv_ashore.rpc_id(1)
 
 func _bump(text: String) -> void:
 	way = 0.0
@@ -751,7 +833,7 @@ func _process(dt: float) -> void:
 	hand.visible = scope < 0.6
 	cam.fov = lerpf(Cfg.fov, 11.0, smoothstep(0.4, 1.0, scope))
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
-	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3, minf(1, dt * 6)) + lift
+	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift
 	_lift_was = lift
 	hand.position = Vector3(cos(bob) * 0.006, -absf(sin(bob)) * 0.01, kick * 0.05)
 	hand.rotation.x = kick * 0.12

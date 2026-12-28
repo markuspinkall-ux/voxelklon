@@ -2,8 +2,6 @@ Modelle von Sketchfab, alle CC BY 4.0, für das Spiel bearbeitet (vereinfacht, z
 
 „Bambu kuning“ von 49ly
 sketchfab.com/3d-models/bambu-kuning-ddbef665e1a54f68a32d60da7a00f2df
-„Blue crab“ von C.J..Goldman
-sketchfab.com/3d-models/blue-crab-6cf206cdd27c4b42a0fc439ffb2e7505
 „Blue Whale - Textured“ von Bohdan Lvov
 sketchfab.com/3d-models/blue-whale-textured-d24d19021c724c3a9134eebcb76b0e0f
 „Brain Coral“ von The Watt Institution
@@ -24,6 +22,8 @@ sketchfab.com/3d-models/coral-verzuring-gezond-584a31a7fbdd4e7a953e168d77de749b
 sketchfab.com/3d-models/corals-6c3435542cc84a8bb3af366e3ba25b69
 „coral“ von JonathanFreire
 sketchfab.com/3d-models/coral-3f051742aa3b466fa3b8df9bb990d170
+„Crab_Walking“ von majidakbarimoganjogi
+sketchfab.com/3d-models/crab-walking-3f28a26d4565451a8c7f7e19ea403efa
 „Fishing boat“ von Pabooklas
 sketchfab.com/3d-models/fishing-boat-f4b38ccf5ffb46018aa7931c0e106654
 „Fish“ von Yimit
@@ -68,6 +68,8 @@ sketchfab.com/3d-models/plant-bush-42cb7fad10ba44ecbc9ae9cf5fdd63b6
 sketchfab.com/3d-models/rustic-shelter-house-3d-model-free-ff1d401f0418456cbbbfd3a2dcf5ea36
 „Seahorse Sf“ von kenchoo
 sketchfab.com/3d-models/seahorse-sf-a803bd39df534becb587453c27a0a9a9
+„Snake Animate“ von yaman.serhan
+sketchfab.com/3d-models/snake-animate-b386cde691a5419b847b2730ac652371
 „Spined Sea Coral“ von RubaQewar
 sketchfab.com/3d-models/spined-sea-coral-2019f2f957174d27b8f7bc0ec7b47f13
 „Starfish“ von kodai100
@@ -83,8 +85,16 @@ Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown 
 „Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
 Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
 
+Modelle von Sketchfab, CC BY-NC 4.0, nur für nicht kommerzielle Nutzung (creativecommons.org/licenses/by-nc/4.0):
+„Crocodile - Stylized 3D Model“ von AnimalMesh 3D, verkleinerte Texturen
+sketchfab.com/3d-models/crocodile-stylized-3d-model-6e7084d2c1594f1c8a92711874fd2db1
+„Rock Stone 09 .::RAWscan::.“ von Andrea Spognetta (Spogna), vereinfacht
+sketchfab.com/3d-models/rock-stone-09-rawscan-571f06d551da489aba6302e3906a5529
+
 Möwen (CC BY-SA 3.0, creativecommons.org/licenses/by-sa/3.0): Aufnahme von Jonathon Jongsma, xeno-canto.org/75111,
 bearbeitet als „Gull Sounds“, opengameart.org/content/gull-sounds, hier gekürzt und in der Lautstärke angepasst.
+Ächzen (CC BY-SA 4.0, creativecommons.org/licenses/by-sa/4.0): „Effort Sounds Male Audio Pack“ von VoiceBosch (SoundBiter),
+opengameart.org/content/effort-sounds-male-audio-pack, hier sechs Aufnahmen, gekürzt, gefiltert und leiser.
 Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 

@@ -32,8 +32,8 @@ const ITEMS := {
 	"flint": {"name": "Feuerstein", "max": 64, "model": "flint"},
 	"wood": {"name": "Holz", "max": 64, "model": "log", "hold": [Vector3(0.6, 1.0, 0.6), Vector3(15, 60, 0), 0.7]},
 	"leaf": {"name": "Palmblatt", "max": 64, "model": "leaf", "zoom": 0.7},
-	"crab_raw": {"name": "Rohe Krabbe", "max": 16, "model": "crab", "cooks": "crab_cooked"},
-	"crab_cooked": {"name": "Gebratene Krabbe", "max": 16, "model": "crab", "red": true, "food": [45.0, 30.0]},
+	"crab_raw": {"name": "Rohe Krabbe", "max": 16, "model": "crab", "zoom": 0.75, "cooks": "crab_cooked"},
+	"crab_cooked": {"name": "Gebratene Krabbe", "max": 16, "model": "crab", "zoom": 0.75, "red": true, "food": [45.0, 30.0]},
 	"fish_raw": {"name": "Roher Fisch", "max": 16, "model": "fish", "cooks": "fish_cooked"},
 	"fish_cooked": {"name": "Gebratener Fisch", "max": 16, "model": "fish", "tint": Color(0.75, 0.5, 0.3), "food": [40.0, 20.0]},
 	"tuna_raw": {"name": "Roher Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "cooks": "tuna_cooked"},
@@ -87,7 +87,7 @@ const THINGS := {
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
 	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
 	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
-	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 1.5, 0), Vector3(2.6, 3.0, 9.6)]]},
+	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 2.4, 0.4), Vector3(5.4, 4.4, 16.0)], [Vector3(0, 5.4, -7.2), Vector3(5.4, 3.4, 6.0)]]},
 	# Hausbau. "slot": was sich einen Platz teilt, "mid": Höhe der Mitte zum Anvisieren
 	"h_floor": {"kind": "build", "slot": "floor", "name": "Boden", "model": "house#h_floor", "mid": 0.0, "cost": {"wood": 4}, "col": [[Vector3(0, 0, 0), Vector3(3, 0.2, 3)]]},
 	"h_wall": {"kind": "build", "slot": "wall", "name": "Wand", "model": "house#h_wall", "mid": 1.3, "cost": {"wood": 4}, "col": [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.2)]]},
@@ -125,24 +125,8 @@ const BOAT_LIMIT := 90.0
 
 ## Einmaster: Bug bei +z, Orte im Schiff gemessen
 const SHIP_SPEED := 10.0
-const SHIP_Y := -1.25    # schwimmend, auf der Helling liegt er höher
-const HELM := Vector3(0, 2.94, -3.05)   # hinter dem Steuerrad
-## Höhe des Decks der Länge nach: [z, Höhe]
-const DECK := [[-4.4, 3.2], [-4.0, 3.18], [-3.0, 2.92], [-2.0, 2.72], [-1.2, 1.94], [2.6, 1.94], [3.2, 2.35], [4.4, 2.45]]
-
-static func deck(p: Vector3) -> Vector3:
-	var z := clampf(p.z, -4.0, 4.0)
-	var half := lerpf(1.1, 0.35, clampf((z - 2.0) / 2.0, 0.0, 1.0))
-	var x := clampf(p.x, -half, half)
-	var off := Vector2(x, z + 0.15)
-	if off.length() < 0.5:   # der Mast steht im Weg
-		off = (off if off.length() > 0.01 else Vector2.RIGHT).normalized() * 0.5
-		x = off.x
-		z = off.y - 0.15
-	for i in range(1, DECK.size()):
-		if z <= DECK[i][0]:
-			return Vector3(x, remap(z, DECK[i - 1][0], DECK[i][0], DECK[i - 1][1], DECK[i][1]), z)
-	return Vector3(x, 2.45, z)
+const SHIP_Y := -ShipDeck.DRAUGHT
+const SHIP_LAND := -0.9     # auf der Helling am Strand
 
 const CRAB_HP := 40.0
 
@@ -152,6 +136,9 @@ static func thing(type: String) -> Dictionary:
 		var item := type.substr(2)
 		return {"kind": "pickup", "item": item, "name": ITEMS[item].name, "model": ITEMS[item].model}
 	return THINGS[type]
+
+## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
+const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [1.45, -PI / 2]}
 
 static func scene(model: String) -> Node3D:
 	var parts := model.split("#")
@@ -165,6 +152,19 @@ static func scene(model: String) -> Node3D:
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
+	if FIT.has(model):
+		var turn := Node3D.new()
+		root.scale = Vector3.ONE * FIT[model][0]
+		root.rotation.y = FIT[model][1]
+		if FIT[model].size() > 2:
+			root.position = FIT[model][2]
+		turn.add_child(root)
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			var skin := mi.mesh.surface_get_material(0) as BaseMaterial3D
+			skin.metallic = 0.0   # die Vorlage des Krokodils glänzt sonst wie Blech
+			skin.roughness = maxf(skin.roughness, 0.7)
+			skin.roughness_texture = null
+		return turn
 	if parts.size() == 1:
 		return root
 	var part: Node3D = root.find_child(parts[1], true, false)
@@ -210,12 +210,11 @@ static func item_model(item: String) -> Node3D:
 	var m := scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
-			red_mat = StandardMaterial3D.new()
-			red_mat.vertex_color_use_as_albedo = true
-			red_mat.albedo_color = Color(2.6, 0.75, 0.4)
+			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()
+			red_mat.albedo_color = Color(1.9, 0.55, 0.3)
 			red_mat.roughness = 0.5
 			red_mat.emission_enabled = true
-			red_mat.emission = Color(0.35, 0.06, 0.01)
+			red_mat.emission = Color(0.16, 0.03, 0.0)
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
 			mi.material_override = red_mat
 	if d.has("tint"):

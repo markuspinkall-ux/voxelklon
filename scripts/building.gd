@@ -214,7 +214,11 @@ static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: in
 			for t in game.things.values():
 				if t.def.kind in ["node", "spring", "fire", "ship", "chest"] and not t.def.has("soft"):
 					var d: Vector3 = (t.position - pos).rotated(Vector3.UP, -yaw)
-					var r := 6.0 if t.def.kind == "ship" else (1.2 if t.def.kind == "spring" else 0.35)
+					if t.def.kind == "ship":
+						if ShipDeck.gap(t.position, t.rotation.y, pos) < 2.2:
+							return "%s steht im Weg." % t.def.name
+						continue
+					var r := (1.2 if t.def.kind == "spring" else 0.35)
 					if absf(d.x) < 1.5 + r and absf(d.z) < 1.5 + r and absf(d.y) < 4.0:
 						return "%s steht im Weg." % t.def.name
 	return ""
