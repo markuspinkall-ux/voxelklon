@@ -147,6 +147,7 @@ func _flag() -> void:
 	check(g.flags.is_empty() and g.flag_of(1) == null, "Allein und ohne Entwurf weht keine Flagge")
 	pack({"ink": 1})
 	await hold("ink")
+	p.pitch = 0.9   # in den Himmel, am Strand liegt der Krug
 	await frames(6)
 	check(hud.prompt.text == "Rechts klicken: Flagge gestalten", "Mit Tinte in der Hand steht: %s" % hud.prompt.text)
 	await mouse(MOUSE_BUTTON_RIGHT)
