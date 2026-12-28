@@ -50,6 +50,11 @@ func aim(at: Vector3) -> void:
 	p.pitch = atan2(d.y, Vector2(d.x, d.z).length())
 	await frames(3)
 
+## Tiere laufen zufällig umher. Wer gebissen wird und stirbt, wacht 8 s später anderswo auf, und nichts hier passt mehr
+func _physics_process(_dt: float) -> void:
+	if g and g.stats.has(1) and g.stats[1].alive:
+		g.stats[1].hp = 100.0
+
 func go(at: Vector3, off: Vector3) -> void:
 	var q := at + off
 	p.position = g.terrain.at(q.x, q.z) + Vector3.UP * 0.15
