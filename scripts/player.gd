@@ -289,6 +289,11 @@ func _eat() -> void:
 		unrolled.emit()
 	elif item() == "ink":
 		dyeing.emit()
+	elif item() == "earth":
+		var h := _ray(REACH, Catalog.SOLID)
+		if not h.is_empty() and not h.collider is Thing and game.isle_of(h.position).pits.at(h.position.x - game.isle_of(h.position).mid.x, h.position.z - game.isle_of(h.position).mid.y) > 0.0:
+			swing = 1.0
+			game.srv_fill.rpc_id(1, h.position, sel)
 	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
 		eating = 0.9
 		game.srv_eat.rpc_id(1, sel)
@@ -656,6 +661,8 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 			if edge_t <= 0.0:
 				edge_t = 12.0
 				game.message.emit("Die Strömung treibt dich zur Insel zurück.", Color(1, 0.85, 0.6))
+	if not isle.pits.is_empty() and isle.pits.at(position.x - isle.mid.x, position.z - isle.mid.y) > 0.0 and position.y < isle.height(position.x, position.z) - 0.4:
+		position.y = isle.height(position.x, position.z) + 0.02   # nie unter den Grund eines Lochs rutschen
 	if position.y < -30.0:
 		position = game.spawn_point(peer)
 
