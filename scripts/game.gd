@@ -899,6 +899,11 @@ func cl_sound(n: String, p: Vector3) -> void:
 # --- Ein- und Aussteigen --------------------------------------------------------
 
 func _peer_connected(id: int) -> void:
+	# Stürzt ein Spiel ab, soll es der Server bald merken. ENet verdoppelt die Wartezeit nach jedem Versuch, mit den
+	# üblichen Werten stand jemand bis zu einer Minute lang herum und hielt Updates auf
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet and enet.get_peer(id):
+		enet.get_peer(id).set_timeout(4, 10000, 20000)
 	# Wer weder mitspielt noch aus dem Menü nachfragt, fliegt raus
 	while true:
 		await get_tree().create_timer(10.0).timeout
