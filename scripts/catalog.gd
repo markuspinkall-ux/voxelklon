@@ -133,6 +133,8 @@ static func scene(model: String) -> Node3D:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			if mat and mat.resource_name == "glass":
+				mi.set_surface_override_material(i, glass())
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
@@ -149,6 +151,30 @@ static func scene(model: String) -> Node3D:
 	var holder := Node3D.new()
 	holder.add_child(part)
 	return holder
+
+static var glass_mat: ShaderMaterial
+
+## Fensterglas: fast klar, mit zwei schrägen Lichtstreifen, und von der Seite gesehen spiegelt es
+static func glass() -> ShaderMaterial:
+	if glass_mat == null:
+		glass_mat = ShaderMaterial.new()
+		glass_mat.shader = Shader.new()
+		glass_mat.shader.code = """
+shader_type spatial;
+render_mode cull_disabled, shadows_disabled, depth_draw_never;
+varying vec2 at;
+void vertex() { at = VERTEX.xy; }
+void fragment() {
+	float side = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.0);
+	float d = at.x + at.y * 0.8;
+	float streak = smoothstep(0.95, 1.0, d) * (1.0 - smoothstep(1.17, 1.22, d)) + smoothstep(1.29, 1.32, d) * (1.0 - smoothstep(1.38, 1.41, d));
+	ALBEDO = vec3(0.78, 0.9, 0.95);
+	ROUGHNESS = 0.06;
+	SPECULAR = 0.6;
+	ALPHA = clamp(0.1 + side * 0.5 + streak * 0.1, 0.0, 0.7);
+}
+"""
+	return glass_mat
 
 static var red_mat: StandardMaterial3D
 

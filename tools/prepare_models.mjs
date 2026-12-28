@@ -290,7 +290,7 @@ if (want('flotsam')) { // Einzelteile aus der Sammlung „Pirate Ship Assets“,
   await save(d, 'flotsam');
 }
 if (want('house')) { // Bauteile aus der „Rustic Shelter House“: Das Original ist ein einziges Netz ohne Teile.
-  // Deshalb werden gute Flächen (Wand, Boden, Dach, Tür, Fenster, Pfosten) herausgeschnitten, auf ein Raster von 3 m gebracht und zu Bauteilen gefügt.
+  // Deshalb werden gute Flächen (Wand, Boden, Dach, Tür, Pfosten) herausgeschnitten, auf ein Raster von 3 m gebracht und zu Bauteilen gefügt.
   const d = await io.read(`${src}/shelter.glb`), root = d.getRoot(), node = meshNodes(d)[0], prim = prims(node)[0].prim, M = node.getWorldMatrix(), mat = prim.getMaterial();
   const P = prim.getAttribute('POSITION'), N = prim.getAttribute('NORMAL'), T = prim.getAttribute('TEXCOORD_0'), I = prim.getIndices().getArray();
   const V = Array.from({ length: P.getCount() }, (_, i) => ({ p: apply(M, P.getElement(i, [])), n: rotN(M, N.getElement(i, [])), t: T.getElement(i, []) }));
@@ -328,7 +328,7 @@ if (want('house')) { // Bauteile aus der „Rustic Shelter House“: Das Origina
   const beam = (x, y, z, len, thick = 1) => [post, mul(at(x + len / 2, y, z), mul(lie, scl(thick, len / 2.6, thick)))];
   const pole = (x, y, z, len, thick = 1) => [post, mul(at(x, y, z), scl(thick, len / 2.6, thick))];
   const full = wall(-0.3, 0, 3, 2.6, 700), small = wall(-0.3, -0.215, 0.85, 2.6, 260), strip2 = wall(-0.3, -0.17, 1.3, 0.5, 160), low = wall(-0.3, -0.17, 1.3, 0.95, 260);
-  const door = patch(front, [0.142, 0.42, 0.1], [0.232, 0.605, 0.335], 1.24, 2.06, { goal: 500 }), window = patch(front, [0.008, 0.507, 0.1], [0.084, 0.605, 0.34], 1.3, 1.15, { goal: 600 });
+  const door = patch(front, [0.142, 0.42, 0.1], [0.232, 0.605, 0.335], 1.24, 2.06, { goal: 500 });
   const floor = patch(up, [-0.1, -0.1, -0.005], [0.26, 0.26, 0.06], 3, 3, { goal: 600, depth: 0.6 }), roof = patch(slope, [-0.24, 0.16, 0.64], [0.1, 0.5, 0.8], 3.1, 4.0, { goal: 1200 });
   const board = patch(up, [-0.1, -0.1, -0.005], [0.26, 0.0, 0.06], 1.35, 0.36, { goal: 40, depth: 0.6 });
   const frame = [pole(-1.5, 0, 0, 2.6), pole(1.5, 0, 0, 2.6), beam(0, 2.55, 0, 3, 0.8)];
@@ -341,7 +341,9 @@ if (want('house')) { // Bauteile aus der „Rustic Shelter House“: Das Origina
     h_wall: [...both(full, 0, 0), ...frame],
     h_doorway: [...sides, ...both(strip2, 0, 2.1)],
     Door: [[door, at(0.62, 0, 0.035)], [door, at(0.62, 0, -0.035, rotY(Math.PI))]],
-    h_window: [...sides, ...both(low, 0, 0), ...both(window, 0, 0.95, 0.05), ...both(strip2, 0, 2.1), beam(0, 0.95, 0, 1.4, 0.6), beam(0, 2.1, 0, 1.4, 0.6)],
+    h_window: [...sides, ...both(low, 0, 0), ...both(strip2, 0, 2.1), beam(0, 0.95, 0, 1.4, 0.6), beam(0, 2.1, 0, 1.4, 0.6),
+      // Fensterkreuz aus Leisten. Das Fenster im Original ist nur aufgemalt, hier schaut man hindurch. Ungleich dick, damit an den Kreuzungen nichts flackert
+      pole(0, 0.95, 0, 1.15, 0.36), beam(0, 1.34, 0, 1.3, 0.28), beam(0, 1.72, 0, 1.3, 0.28)],
     // Unterkante vorn (+Z), steigt nach hinten auf 2,1 m
     h_roof: (() => { const R = mul(at(0, -0.17, 1.74), rotX(-(Math.PI / 2 - tilt))); return [[roof, mul(R, at(0, 0, 0.09))], [roof, mul(R, mul(at(0, 0, 0), rotY(Math.PI)))], ...[-1.4, 1.4].map(x => [post, mul(R, mul(at(x, 0, 0.02), scl(0.6, 3.95 / 2.6, 0.6)))])]; })(),
     h_stairs: [...steps, ...[-0.68, 0.68].map(x => [post, mul(at(x, 0, 1.5), mul(rotX(-(Math.PI / 2 - Math.atan2(2.6, 2.95))), scl(0.6, 3.9 / 2.6, 0.6)))])],
@@ -369,6 +371,11 @@ if (want('house')) { // Bauteile aus der „Rustic Shelter House“: Das Origina
   plain(d, 0.95);
   mat.setDoubleSided(true);
   if (mat.getBaseColorTexture()) await recolor(mat.getBaseColorTexture(), 2048, c => c.map(v => Math.pow(v, 0.95)));
+  // Scheibe als eigene Fläche, das Aussehen macht Catalog.scene
+  const glass = d.createMaterial('glass').setBaseColorFactor([0.8, 0.92, 0.95, 0.15]).setAlphaMode('BLEND').setDoubleSided(true).setRoughnessFactor(0.05).setMetallicFactor(0);
+  const G = (y, a) => d.createAccessor().setType(y).setArray(a).setBuffer(buf);
+  scene.listChildren().find(n => n.getName() === 'h_window').getMesh().addPrimitive(d.createPrimitive().setMaterial(glass).setIndices(G('SCALAR', new Uint32Array([0, 1, 2, 0, 2, 3])))
+    .setAttribute('POSITION', G('VEC3', new Float32Array([-0.64, 0.97, 0, 0.64, 0.97, 0, 0.64, 2.08, 0, -0.64, 2.08, 0]))).setAttribute('NORMAL', G('VEC3', new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]))));
   await d.transform(weld(), prune(), dedup());
   await save(d, 'house');
 }

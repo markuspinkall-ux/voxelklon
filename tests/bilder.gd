@@ -164,6 +164,17 @@ func v_haus() -> void:
 	house(at)
 	free_cam(at + Vector3(9, 4.0, 13), at + Vector3(1.5, 1.8, 1.5))
 
+## Fenster von aussen und schräg, dann der Blick von innen hinaus
+func _window(from: Vector3, to: Vector3) -> void:
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.5, 26.0)
+	house(at)
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_window")[0].position
+	free_cam(o + from, o + to)
+func v_fenster() -> void: _window(Vector3(0.3, 1.6, 2.2), Vector3(0, 1.45, 0))
+func v_fenster_schraeg() -> void: _window(Vector3(2.2, 1.7, 1.3), Vector3(0, 1.45, 0))
+func v_fenster_innen() -> void: _window(Vector3(0.2, 1.6, -2.2), Vector3(0, 1.5, 0))
+
 func v_bauen() -> void:
 	own_cam()
 	var at := shore(-0.5, 24.0)
