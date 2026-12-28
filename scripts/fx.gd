@@ -77,6 +77,40 @@ func smoke(p: Vector3) -> void:
 	e.emitting = true
 	e.finished.connect(e.queue_free)
 
+## Gischtfontäne, wo etwas Großes durch das Wasser bricht
+func spout(p: Vector3, size: float, c := Color(0.92, 0.96, 1.0, 0.6)) -> void:
+	if not visual:
+		return
+	var e := CPUParticles3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * 1.5 * size
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = blob()
+	q.material = m
+	e.mesh = q
+	e.color = c
+	var ramp := Gradient.new()
+	ramp.set_color(1, Color(1, 1, 1, 0))
+	e.color_ramp = ramp
+	e.amount = 34
+	e.one_shot = true
+	e.explosiveness = 0.85
+	e.lifetime = 1.9
+	e.spread = 24
+	e.scale_amount_min = 0.35
+	e.initial_velocity_min = 2.0 * size
+	e.initial_velocity_max = 6.0 * size
+	e.gravity = Vector3(0, -7.0, 0)
+	e.position = p
+	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(e)
+	e.emitting = true
+	e.finished.connect(e.queue_free)
+
 static var _blob: GradientTexture2D
 
 ## Weicher runder Fleck für Feuer und Rauch

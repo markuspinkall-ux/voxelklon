@@ -233,6 +233,10 @@ func _targets(s: Node3D) -> Array:
 	var out: Array = raiders.values().filter(func(r): return r != s and r.sinking <= 0.0)
 	if s is Raider:
 		out = []
+	else:
+		for b in game.zones.beasts.values():
+			if b.shown() and b.hp > 0 and game.zones.state[b.zone.nr].crew == s.crew:
+				out.append(b)
 	for o in game.ships.values():
 		if o != s and o.data.stage >= Catalog.SHIP.size() and (s is Raider or o.crew != s.crew) and not o.data.get("aboard", []).is_empty():
 			out.append(o)
@@ -280,6 +284,9 @@ func _struck(p: Vector3, sid: int) -> Node3D:
 		var d: float = p.y - s.position.y
 		if d > 0.2 and d < 6.0 and ShipDeck.gap(s.position, s.rotation.y, p) < 0.35:
 			return s
+	for b in game.zones.beasts.values():
+		if b.struck(p):
+			return b
 	return null
 
 func _fly(dt: float) -> void:
@@ -312,6 +319,14 @@ func _fly(dt: float) -> void:
 			shots.remove_at(n)
 
 func _hit(s: Node3D, p: Vector3, by: int) -> void:
+	if not (s is Thing or s is Raider):   # ein Seemonster
+		for r in game.roster:
+			if r != 1:
+				cl_flesh.rpc_id(r, p)
+		cl_flesh(p)
+		if game.things.has(by) and game.things[by].crew == game.zones.state[s.zone.nr].crew:
+			s.wound(p, by)
+		return
 	for r in game.roster:
 		if r != 1:
 			cl_struck.rpc_id(r, p)
@@ -321,10 +336,13 @@ func _hit(s: Node3D, p: Vector3, by: int) -> void:
 		if s.hp <= 0:
 			_sink(s, by)
 		return
+	leak(s, s.to_local(p), "Treffer! Unter Deck dringt Wasser ein, dichtet das Leck mit Holz ab.")
+
+## Ein Leck nahe einem Ort im Schiff
+func leak(s: Thing, at: Vector3, text: String) -> void:
 	var leaks: Array = s.data.get("leaks", []).duplicate()
 	if leaks.size() >= LEAKS:
 		return
-	var at: Vector3 = s.to_local(p)
 	var side := 1.0 if at.x > 0.0 else -1.0
 	var z := clampf(at.z, -3.3, 6.3)
 	for g in ShipDeck.GUNS:   # neben die Kanonen, damit man herankommt
@@ -336,7 +354,14 @@ func _hit(s: Node3D, p: Vector3, by: int) -> void:
 	leaks.append(at)
 	_change(s, {"leaks": leaks})
 	for o in s.data.get("aboard", []):
-		game._tell(o, "Treffer! Unter Deck dringt Wasser ein, dichtet das Leck mit Holz ab.", Color(1, 0.5, 0.4))
+		game._tell(o, text, Color(1, 0.5, 0.4))
+
+@rpc("authority", "reliable")
+func cl_flesh(p: Vector3) -> void:
+	game.fx.sound("snap", p)
+	game.fx.sound("splash", p)
+	game.fx.puff(p, Color(0.16, 0.05, 0.1), 40)
+	game.fx.spout(p, 0.5, Color(0.12, 0.05, 0.12, 0.8))
 
 @rpc("authority", "reliable")
 func cl_struck(p: Vector3) -> void:
@@ -359,7 +384,8 @@ func _flood(dt: float) -> void:
 			continue   # ein verlassenes Schiff bleibt liegen, wie es ist, auch mit Lecks
 		# Im Gewitter läuft das Wasser auf offener See nur langsam ab, die Brecher sind schneller
 		var rough := Waves.storm * Waves.open(s.net_pos.x, s.net_pos.z)
-		var to := clampf(w + (n * FLOOD if n > 0 else -PUMP * lerpf(1.0, 0.2, rough)) * dt, 0.0, 1.0)
+		var pulled := game.zones.gripped(s)   # Fangarme drücken es unter die Wellen
+		var to := clampf(w + ((n * FLOOD if n > 0 else 0.0) + Giant.PULL if pulled else n * FLOOD if n > 0 else -PUMP * lerpf(1.0, 0.2, rough)) * dt, 0.0, 1.0)
 		var b := Waves.breaker(s.id, s.net_pos) if not s.data.get("aboard", []).is_empty() else {}
 		if not b.is_empty() and b.since >= 0.0 and b.since < 2.5 and washed.get(s.id, -1) != b.nr:
 			washed[s.id] = b.nr
@@ -479,12 +505,12 @@ func clear() -> void:
 ## Tiefes Wasser, weit genug von jeder Insel
 func open_sea(p: Vector3) -> bool:
 	var t := game.isle_at(p.x, p.z)
-	return t.from_mid(p) > t.form.get("radius", 60.0) + 48.0 and Vector2(p.x, p.z).length() < Isles.EDGE
+	return t.from_mid(p) > t.form.get("radius", 60.0) + 48.0 and Vector2(p.x, p.z).length() < Isles.EDGE and not game.zones.inside(p, 40.0)
 
 ## Einmal je Sekunde: Ein Feind greift nur Schiffe an, die sich wehren können
 func _lookout() -> void:
 	for r in raiders.values():
-		if r.sinking <= 0.0 and (not is_instance_valid(r.prey) or r.prey.data.get("aboard", []).is_empty() or r.prey.data.get("water", 0.0) >= 1.0 or r.prey.net_pos.distance_to(r.net_pos) > 340.0):
+		if r.sinking <= 0.0 and (not is_instance_valid(r.prey) or r.prey.data.get("aboard", []).is_empty() or r.prey.data.get("water", 0.0) >= 1.0 or r.prey.net_pos.distance_to(r.net_pos) > (110.0 if game.zones.inside(r.prey.net_pos) else 340.0)):
 			_drop(r.id)
 	var hunted := raiders.values().map(func(r): return r.prey)
 	var able := game.ships.values().filter(func(s): return not s in hunted and not s.data.get("aboard", []).is_empty() and not s.data.get("guns", {}).is_empty() and open_sea(s.net_pos))
@@ -533,7 +559,9 @@ func _steer(r: Raider, dt: float) -> void:
 	r.net_yaw = wrapf(r.net_yaw + clampf(angle_difference(r.net_yaw, want), -0.34 * dt, 0.34 * dt), -PI, PI)
 	r.net_speed = move_toward(r.net_speed, 7.5 if dist > 60.0 else 5.5, dt)
 	var step := Vector3(sin(r.net_yaw), 0, cos(r.net_yaw)) * r.net_speed * dt
-	if ShipDeck.gap(r.prey.net_pos, r.prey.net_yaw, r.net_pos + step) > 8.0 or (r.net_pos + step).distance_to(r.prey.net_pos) > dist:
+	if game.zones.inside(r.net_pos + step, 16.0) and not game.zones.inside(r.net_pos, 14.0):   # in die Seemonster-Zone wagt es sich nicht
+		r.net_speed = 0.0
+	elif ShipDeck.gap(r.prey.net_pos, r.prey.net_yaw, r.net_pos + step) > 8.0 or (r.net_pos + step).distance_to(r.prey.net_pos) > dist:
 		r.net_pos += step
 	r.wait -= dt
 	if r.wait > 0.0 or dist > 85.0:
@@ -556,18 +584,22 @@ func _sink(r: Raider, by: int) -> void:
 	var s: Thing = game.things.get(by)
 	if s:
 		game._say_crew(s.crew, "Das Piratenschiff sinkt! Seine Ladung liegt in eurer Vorratskiste.", Color(1, 0.9, 0.5))
-		var store: Array = s.data.get("store", []).duplicate(true)
-		store.resize(STORE)
-		for l in [["gold", 20, 45], ["powder", 4, 8], ["wood", 8, 14], ["ball", 3, 6]]:
-			var n := game.rng.randi_range(l[1], l[2])
-			for k in STORE:
-				if n > 0 and (store[k] == null or store[k][0] == l[0]):
-					var have: int = 0 if store[k] == null else store[k][1]
-					var m := mini(n, Inv.limit(l[0]) - have)
-					if m > 0:
-						store[k] = [l[0], have + m]
-						n -= m
-		_change(s, {"store": store})
+		stow(s, [["gold", 20, 45], ["powder", 4, 8], ["wood", 8, 14], ["ball", 3, 6]])
+
+## Beute in die Vorratskiste: [Gegenstand, mindestens, höchstens]
+func stow(s: Thing, loot: Array) -> void:
+	var store: Array = s.data.get("store", []).duplicate(true)
+	store.resize(STORE)
+	for l in loot:
+		var n := game.rng.randi_range(l[1], l[2])
+		for k in STORE:
+			if n > 0 and (store[k] == null or store[k][0] == l[0]):
+				var have: int = 0 if store[k] == null else store[k][1]
+				var m := mini(n, Inv.limit(l[0]) - have)
+				if m > 0:
+					store[k] = [l[0], have + m]
+					n -= m
+	_change(s, {"store": store})
 
 @rpc("authority", "reliable")
 func cl_sunk(id: int) -> void:

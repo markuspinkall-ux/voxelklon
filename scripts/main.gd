@@ -49,7 +49,7 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	if not Net.dedicated:
 		var on := game != null and hud != null and game.ready_to_play
-		Sfx.accompany(on, on and (Weather.kind(game.world, game.clock) == Weather.STORM or not game.battle.raiders.is_empty()))
+		Sfx.accompany(on, on and (Weather.kind(game.world, game.clock) == Weather.STORM or not game.battle.raiders.is_empty() or not game.zones.beasts.is_empty()))
 
 func play_solo(fresh := false) -> void:
 	Net.solo()

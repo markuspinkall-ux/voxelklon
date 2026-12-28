@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.14.0",
+    "titel": "Die erste Seemonster-Zone",
+    "neu": [
+      "Seemonster-Zone „Krakengrund“: Eine rot leuchtende Linie auf dem Meer zeigt, wo sie beginnt, auf der Seekarte und dem Radar ist sie rot eingezeichnet",
+      "An der Linie wirst du gefragt, ob du hinein willst. Ohne Kanonen kommt kein Schiff hinein",
+      "Drinnen lauert ein Riesenkrake, viel größer als der Einmaster. Er schlägt mit seinen Armen Lecks in den Rumpf und umklammert das Schiff, um es unter Wasser zu drücken",
+      "Nur Schiffskanonen verletzen ihn. Über ihm siehst du, wie viel Leben er noch hat. Wer ihn besiegt, bekommt viel Gold, Tinte, Schwarzpulver, Erz und Rum",
+      "Es kämpft immer nur ein Bündnis in der Zone. Alle anderen sehen, dass sie besetzt ist, und kommen danach an die Reihe"
+    ]
+  },
+  {
     "version": "0.13.0",
     "titel": "Harpune und Haifischsteak",
     "neu": [

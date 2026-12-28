@@ -410,6 +410,11 @@ func _on_deck(dt: float, wish: Vector3, active: bool) -> void:
 	if Vector2(to.x, to.z).length() > Isles.EDGE and Vector2(to.x, to.z).length() > Vector2(s.position.x, s.position.z).length():
 		_bump("Hier endet eure Seekarte. Dreht um, hinter euch liegen genug Inseln.")
 		to = s.position
+	var line := game.zones.hold(s, s.position, to)
+	if line != to:   # vor der Seemonster-Zone wird erst gefragt, entlang der Linie geht es langsam weiter
+		to = line
+		way = minf(way, 2.0)
+		sail = minf(sail, 0.2)
 	var room := game.ship_room(to, yaw)
 	if room < 0.0 and room < now:
 		if absf(way) > 0.6:
@@ -612,6 +617,9 @@ func _in_boat(dt: float, b: Thing, active: bool) -> void:
 		else:
 			row = 0.0
 			row_yaw = 0.0
+			if game.zones.inside(to, 5.0) and edge_t <= 0.0:
+				edge_t = 6.0
+				game.message.emit("In die Seemonster-Zone kommt nur ein Schiff mit Kanonen.", Color(1, 0.85, 0.6))
 		stroke += dt * absf(row)
 		if stroke > 6.0:
 			stroke = 0.0
