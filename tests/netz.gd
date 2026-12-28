@@ -172,8 +172,13 @@ func _ready() -> void:
 		if Cfg.player_name == "B":
 			await until(func(): return b.data.size() == 1, 10)
 			await go(b.position + Vector3(1.5, 0, 0))
-		g.srv_use.rpc_id(1, b.id, 0)
-		check(await until(func(): return b.data.size() == 2, 12), "beide sitzen im Boot")
+		# Nach einem Ruckler kommt E vor dem neuen Ort beim Server an, dann drückt man eben noch einmal
+		for i in 12:
+			if g.boat_of(g.me) == null:
+				g.srv_use.rpc_id(1, b.id, 0)
+			if await until(func(): return b.data.size() == 2, 1):
+				break
+		check(b.data.size() == 2, "beide sitzen im Boot")
 		if Cfg.player_name == "A":
 			for i in 40:
 				b.position += Vector3(cos(0.5), 0, sin(0.5)) * 0.25
