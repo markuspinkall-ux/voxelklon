@@ -95,10 +95,10 @@ func _ready() -> void:
 		d *= g.terrain.shore(d.angle()) - 3.0
 		put(g.terrain.at(d.x, d.y) + Vector3.UP * 0.2)
 		p.bot_wish = Vector3(-d.x, 0, -d.y).normalized()
-		for i in 420:
+		for i in 42:   # über je zehn Schritte gemittelt
 			var from := p.position
-			await get_tree().physics_frame
-			top = maxf(top, Vector2(p.position.x - from.x, p.position.z - from.z).length() * 60.0)
+			await wait(10.0 / 60.0)
+			top = maxf(top, Vector2(p.position.x - from.x, p.position.z - from.z).length() * 6.0)
 	check(top > 4.0 and top < 4.8, "Lauftempo quer über die Insel höchstens %.1f m/s" % top)
 	put(Vector3(0, 50.3, 0))
 	var deck: Array[StaticBody3D] = []
@@ -356,6 +356,35 @@ func _ready() -> void:
 	var door: Thing = all(func(o): return o.type == "h_doorway")[0]
 	g.srv_use(door.id, 8)
 	check(door.data == true, "Tür geht auf")
+	# Zweite Spitzhacke, während die erste noch am Mauszeiger hängt
+	for e in [["stone", 4], ["rope", 2], ["bamboo", 2]]:
+		inv().add(e[0], e[1])
+	check(inv().missing(0) == {} or inv().missing(0).has("grass"), "Fehlendes Material wird benannt")
+	var picks := inv().count("pick")
+	var nr := Catalog.RECIPES.find(Catalog.RECIPES.filter(func(r): return r.out == "pick")[0])
+	for i in 2:
+		g.srv_inv("fill", nr)
+		g.srv_inv("craft", 0)
+	g.srv_inv("close", 0)
+	check(inv().count("pick") == picks + 2, "Zwei Spitzhacken nacheinander gemacht")
+	inv().take("pick", 2)
+	# Fallen lassen im Haus: Es muss auf dem Boden liegen, im Haus bleiben und sich aufheben lassen
+	for k in 6:
+		put(base + Vector3(0, 0.15, 0))
+		p.net_yaw = k * TAU / 6
+		g.srv_inv("drop", hold("pick"))
+		var lost: Thing = all(func(o): return o.type == "p_pick")[0]
+		await wait(0.1)
+		var eye := p.position + Vector3.UP * Player.EYE
+		var ray := PhysicsRayQueryParameters3D.create(eye, eye + (lost.position + Vector3.UP * 0.15 - eye) * 1.1, Catalog.SOLID | Catalog.L_PICKUP)
+		var seen := g.get_world_3d().direct_space_state.intersect_ray(ray)
+		if absf(lost.position.y - base.y - 0.1) > 0.03 or absf(lost.position.x - base.x) > 1.45 or lost.position.z < base.z - 1.45 or seen.get("collider") != lost:
+			check(false, "Spitzhacke liegt erreichbar im Haus, Richtung %d: %s" % [k, lost.position - base])
+		g.srv_use(lost.id, 8)
+	check(inv().count("pick") == 1, "Im Haus Fallengelassenes lässt sich wieder aufheben")
+	g._spawn("p_stone", base + Vector3(0.5, -0.4, 0.5), 0.0, 0, 3.0)   # so lag es bis 0.2.1 unter dem Boden
+	g._unearth()
+	check(all(func(o): return o.type == "p_stone" and o.position.distance_to(base + Vector3(0.5, 0.1, 0.5)) < 0.01 and o.hp == 3.0).size() == 1, "Unter dem Hausboden Begrabenes kommt nach oben")
 	var floors := all(func(o): return o.type == "h_floor" and o.parent_id == 0)
 	var wood := inv().count("wood")
 	g.srv_demolish(floors[0].id)

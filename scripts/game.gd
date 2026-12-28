@@ -282,6 +282,7 @@ func _load() -> bool:
 	known = d.known
 	camp = d.camp
 	owner_crew = d.owner
+	_unearth()
 	for i in 11:
 		_spawn_crab()
 	_stock()
@@ -609,6 +610,13 @@ func _grow() -> void:
 				_all("cl_gone", [t.id, false])
 	if chests < Catalog.CHESTS and rng.randf() < 0.003:
 		_hide_chest()
+	# Lose Steine spült es nach. Ohne sie käme man nach dem Verlust der Spitzhacke nie mehr an eine neue
+	if things.values().filter(func(t): return t.type == "p_stone").size() < 15 and rng.randf() < 0.1:
+		var a := rng.randf() * TAU
+		var d := Vector2.from_angle(a) * (terrain.shore(a) - rng.randf_range(3.0, 9.0))
+		var at := terrain.at(d.x, d.y)
+		if things.values().all(func(t): return t.position.distance_to(at) > (3.0 if t.def.kind in ["build", "ship"] else 1.2)):
+			_spawn("p_stone", at, rng.randf() * TAU)
 	if crabs.size() < 11 and rng.randf() < 0.03:
 		_spawn_crab()
 	if rng.randf() < 0.03:
@@ -888,9 +896,42 @@ func cl_got(item: String, n: int) -> void:
 func _drop(id: int, item: String, n: int) -> void:
 	var p: Player = players[id]
 	var a := p.net_yaw + rng.randf_range(-0.5, 0.5)
-	var at := p.net_pos + Vector3(-sin(a), 0, -cos(a)) * 1.3
-	var y := terrain.height(at.x, at.z)
-	_spawn("p_" + item, Vector3(at.x, y if p.net_pos.y - y < 0.9 else p.net_pos.y, at.z), rng.randf() * TAU, 0, n)
+	var dir := Vector3(-sin(a), 0, -cos(a))
+	# Nicht durch eine Wand werfen, und im Haus auf den Boden statt darunter
+	var chest := p.net_pos + Vector3.UP
+	var q := PhysicsRayQueryParameters3D.create(chest, chest + dir * 1.5, Catalog.SOLID)
+	var b := boat_of(id)
+	if b:
+		q.exclude = [b.get_rid()]
+	var wall := get_world_3d().direct_space_state.intersect_ray(q)
+	var at := chest + dir * (1.3 if wall.is_empty() else maxf(chest.distance_to(wall.position) - 0.25, 0.0))
+	at.y = maxf(_surface(at), Terrain.WATER - 1.2)   # im tiefen Wasser treibt es in Reichweite
+	_spawn("p_" + item, at, rng.randf() * TAU, 0, n)
+
+## Höhe der nächsten Fläche unter einem Punkt: Hausboden, Treppe oder Insel
+func _surface(from: Vector3, without: Thing = null) -> float:
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 30.0, Catalog.L_STRUCT | Catalog.L_TERRAIN)
+	if without:
+		q.exclude = [without.get_rid()]
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	return h.position.y if not h.is_empty() else terrain.height(from.x, from.z)
+
+## Fundstücke im Grundriss eines Hausbodens, deren Höhe über dem Boden zwischen lo und hi liegt
+func _on_floor(f: Thing, lo: float, hi: float) -> Array:
+	return things.values().filter(func(t):
+		var d: Vector3 = (t.position - f.position).rotated(Vector3.UP, -f.rotation.y)
+		return t.def.kind == "pickup" and absf(d.x) < 1.5 and absf(d.z) < 1.5 and d.y > lo and d.y < hi)
+
+func _move_pickup(t: Thing, y: float) -> void:
+	_all("cl_gone", [t.id, false])
+	_spawn(t.type, Vector3(t.position.x, y, t.position.z), t.rotation.y, 0, t.hp)
+
+## Was unter einem Hausboden begraben liegt, kommt obenauf
+func _unearth() -> void:
+	for f in things.values():
+		if f.type == "h_floor":
+			for t in _on_floor(f, -1.2, 0.05):
+				_move_pickup(t, f.position.y + 0.1)
 
 @rpc("any_peer", "call_local", "reliable")
 func srv_inv(op: String, i: int) -> void:
@@ -908,7 +949,8 @@ func srv_inv(op: String, i: int) -> void:
 				_one(id, "cl_made", [Catalog.RECIPES[r].out])
 		"fill":
 			if not inv.fill(i):
-				_tell(id, "Dafür fehlt dir Material.")
+				var lack := inv.missing(i) if i >= 0 and i < Catalog.RECIPES.size() else {}
+				_tell(id, "Dir fehlt noch: %s." % Catalog.cost_text(lack) if not lack.is_empty() else "Das Handwerksfeld ist voll.")
 		"close": inv.close()
 		"drop", "dropall":
 			if i >= 0 and i < Inv.SIZE and inv.slots[i] != null:
@@ -1266,6 +1308,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and flat < 6.0):
 			_all("cl_gone", [t.id, false])
 	_spawn(type, pos, yaw, parent, 1.0, data, stats[id].crew)
+	if type == "h_floor":
+		_unearth()
 	if type == "ship":
 		_say("%s hat den Bauplatz für den Einmaster abgesteckt." % roster[id].name, Color(0.7, 1, 0.8))
 
@@ -1305,6 +1349,8 @@ func _tear(tid: int) -> int:
 			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
 				for e in _pack_up(k):
 					_spawn("p_" + e, terrain.at(k.position.x, k.position.z), k.rotation.y)
+		for k in _on_floor(t, 0.05, 0.5):
+			_move_pickup(k, _surface(k.position, t))
 	for k in kids:
 		if not things.has(k.id):
 			continue

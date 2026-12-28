@@ -299,7 +299,7 @@ func _bag() -> void:
 		b.custom_minimum_size = Vector2(270, 62)
 		b.focus_mode = Control.FOCUS_NONE
 		right.add_child(b)
-		recipe_btns.append([b, need])
+		recipe_btns.append([b, need, Catalog.ITEMS[r.out].name])
 	var note := Style.label("Klick auf ein Rezept legt die Zutaten ins Feld.\nDas Ergebnis nimmst du rechts neben dem Feld.", 14, Style.MUTED)
 	right.add_child(note)
 	cursor = Control.new()
@@ -375,7 +375,13 @@ func refresh() -> void:
 	cursor_icon.texture = icon(h[0]) if h != null else null
 	cursor_n.text = str(h[1]) if h != null and h[1] > 1 else ""
 	for e in recipe_btns:
-		e[0].modulate.a = 1.0 if b.has_all(e[1]) else 0.5
+		var have := {}
+		for k in e[1]:
+			have[k] = b.count(k)
+			for i in range(Inv.GRID, Inv.GRID + 9):   # was schon im Feld liegt, zählt mit
+				have[k] += b.slots[i][1] if b.item_at(i) == k else 0
+		e[0].text = "%s\n%s" % [e[2], Catalog.cost_text(e[1], have)]
+		e[0].modulate.a = 1.0 if e[1].keys().all(func(k): return have[k] >= e[1][k]) else 0.5
 
 func open_bag(on: bool) -> void:
 	if bag.visible == on:
