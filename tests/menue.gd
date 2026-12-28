@@ -17,7 +17,7 @@ func _ready() -> void:
 func _click() -> void:
 	var main := get_node("/root/Main")
 	var signs: Array = main.menu.find_children("*", "TextureButton", true, false)
-	print("%s  sechs Schilder bei gespeicherter Insel" % ("ok    " if signs.size() == 6 else "FEHLER"))
+	print("%s  sieben Schilder bei gespeicherter Insel" % ("ok    " if signs.size() == 7 else "FEHLER"))
 	for i in [2, 1]:
 		var at: Vector2 = get_window().get_screen_transform() * signs[i].get_global_rect().get_center()
 		for down in [true, false]:

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dj05iiwkdlmtw"
-path="res://.godot/imported/pirate_b.glb-80e32d10dacf6112e8fe5234f07113c3.scn"
+uid="uid://7aoqtkv2a7om"
+path="res://.godot/imported/hat_tricorn.glb-be25864e0eb278d535cfe2e7813cecba.scn"
 
 [deps]
 
-source_file="res://models/pirate_b.glb"
-dest_files=["res://.godot/imported/pirate_b.glb-80e32d10dacf6112e8fe5234f07113c3.scn"]
+source_file="res://models/hat_tricorn.glb"
+dest_files=["res://.godot/imported/hat_tricorn.glb-be25864e0eb278d535cfe2e7813cecba.scn"]
 
 [params]
 

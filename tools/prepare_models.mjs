@@ -216,7 +216,7 @@ if (want('campfire')) {
   await save(d, 'campfire');
 }
 // Figuren: Sockel weg (Sandscheibe mit Steinen, Steuerrad), Blick nach -Z
-for (const [file, name, drop, turn, h] of [['pirate', 'pirate', /^Material\.001$/, Math.PI, 2.35], ['chinese_pirate', 'pirate_b', /^(rock1|lambert1)$/, -Math.PI / 2, 2.3]]) {
+for (const [file, name, drop, turn, h] of [['pirate', 'pirate', /^Material\.001$/, Math.PI, 2.35]]) {
   if (!want(name)) continue;
   const d = await io.read(`${src}/${file}.glb`);
   await writeStatic(d, name, [{ name, prims: turned(d, rotY(turn)).filter(p => !drop.test(p.prim.getMaterial().getName())), scale: height(h) }]);

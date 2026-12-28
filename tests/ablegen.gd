@@ -118,7 +118,8 @@ func _buried(pile: Thing) -> void:
 	await get_tree().physics_frame
 	p.cam.global_position = p.position + Vector3.UP * Player.EYE
 	_look(pile.position + Vector3.UP * 0.3)
-	check(is_instance_valid(p.near) and p.near.type == "p_spear", "Speer im Steinhaufen wird gefunden")
+	var seen: Node = p.look if p.look is Thing and p.look.type == "p_spear" else p.near   # ragt er heraus, trifft ihn schon der Blick
+	check(is_instance_valid(seen) and seen.type == "p_spear", "Speer im Steinhaufen wird gefunden")
 	p.use()
 	check(inv().count("spear") == 1, "und kommt heraus")
 

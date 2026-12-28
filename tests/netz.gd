@@ -64,6 +64,8 @@ func _ready() -> void:
 		check(main.menu and Net.args["expect"] in main.menu.notice, "Abgelehnt mit „%s“" % (main.menu.notice if main.menu else "nichts"))
 		return get_tree().quit(fails)
 	var back := Net.args.has("zurueck")
+	const LOOKS := {"A": {"model": "captain", "hat": "hat_captain", "tone": 4, "vest": 0}, "B": {"model": "pirate", "hat": "hat_tricorn", "tone": 6, "vest": 3}}
+	Cfg.look = {} if back else LOOKS.get(Cfg.player_name, {})   # beim zweiten Mal gilt, was der Server gespeichert hat
 	await enlist()
 	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == (1 if back else 2), 45)
 	check(ok, "beigetreten")
@@ -82,10 +84,12 @@ func _ready() -> void:
 		# Nach dem Neustart des Servers: Besitz und Bauten sind noch da
 		check(g.bag.count("rope") >= 1, "Rucksack hat den Neustart überstanden")
 		check(not things("h_floor").is_empty(), "Haus hat den Neustart überstanden")
+		check(g.roster[g.me].look == LOOKS.A, "Aussehen hat den Neustart überstanden")
 		await wait(0.5)
 		print("ERGEBNIS %s: %d Fehler" % [Cfg.player_name, fails])
 		return get_tree().quit(mini(fails, 1))
 	var other: Player = g.players.values().filter(func(o): return o != p)[0]
+	check(g.roster[other.peer].look == LOOKS["B" if Cfg.player_name == "A" else "A"], "sieht das Aussehen des anderen")
 	print("PRUEFSUMME ", hash(g.terrain.pack().h))
 	check(g.bag.count("pistol") == 1 and g.bag.count("blueprint") == 1, "hat Pistole und Blaupause")
 	check(await until(func(): return g.crabs.size() >= 8 and g.fishes.size() >= 10, 5), "sieht %d Krabben, %d Fische und Haie" % [g.crabs.size(), g.fishes.size()])
@@ -168,8 +172,13 @@ func _ready() -> void:
 		if Cfg.player_name == "B":
 			await until(func(): return b.data.size() == 1, 10)
 			await go(b.position + Vector3(1.5, 0, 0))
-		g.srv_use.rpc_id(1, b.id, 0)
-		check(await until(func(): return b.data.size() == 2, 12), "beide sitzen im Boot")
+		# Nach einem Ruckler kommt E vor dem neuen Ort beim Server an, dann drückt man eben noch einmal
+		for i in 12:
+			if g.boat_of(g.me) == null:
+				g.srv_use.rpc_id(1, b.id, 0)
+			if await until(func(): return b.data.size() == 2, 1):
+				break
+		check(b.data.size() == 2, "beide sitzen im Boot")
 		if Cfg.player_name == "A":
 			for i in 40:
 				b.position += Vector3(cos(0.5), 0, sin(0.5)) * 0.25
