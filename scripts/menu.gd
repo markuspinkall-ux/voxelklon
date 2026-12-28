@@ -235,7 +235,7 @@ func _show_who() -> void:
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
 	t.add_child(Style.label(Cfg.player_name, 21, Style.GLOW))
 	if Account.on():
-		var l := Style.label("Konto: " + Account.title(), 14, Style.MUTED)
+		var l := Style.label(Account.title(), 14, Style.MUTED)
 		for c in [l, t.get_child(0)]:   # lange Namen schieben die Karte nicht breiter
 			c.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		t.add_child(l)
