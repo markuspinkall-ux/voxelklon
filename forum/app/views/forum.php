@@ -54,6 +54,7 @@
           <td>
             <?php if ($t['is_pinned']): ?><span class="pill">Angepinnt</span><?php endif; ?>
             <?php if ($t['is_closed']): ?><span class="pill pill-muted">Geschlossen</span><?php endif; ?>
+            <?php if (isset($states[$t['id']])): ?><span class="pill pill-stand is-<?= e($states[$t['id']]) ?>"><?= e(THREAD_STATES[$states[$t['id']]]) ?></span><?php endif; ?>
             <a class="forum-title" href="<?= url('thread', ['id' => $t['id']]) ?>"><?= e($t['title']) ?></a>
             <div class="muted small">von <?= user_link((int)$t['user_id'], $t['username']) ?> · <?= fmt_date($t['created_at']) ?></div>
           </td>

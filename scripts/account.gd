@@ -69,7 +69,7 @@ func _post(base: String, what: String, data: Dictionary, host: String) -> Array:
 	var h := HTTPRequest.new()
 	h.timeout = PATIENCE
 	h.max_redirects = 0
-	h.body_size_limit = 65536
+	h.body_size_limit = 2 << 20   # Bilder aus dem Forum
 	var head := ["Content-Type: application/json"]
 	if host != "":
 		head.append("Host: " + host)
@@ -157,6 +157,22 @@ func ticket() -> Dictionary:
 		_forget()
 	return d
 
+func staff() -> bool:
+	return on() and role in ["admin", "moderator"]
+
+## Für Forum und Verwaltung. then bekommt die Antwort, solange es die Seite noch gibt, von der sie kam
+func ask(what: String, data: Dictionary, then: Callable) -> void:
+	var with := token
+	var all := data.duplicate()
+	all.token = with
+	var d := await _call(what, all)
+	if not d.ok and d.code == "abgemeldet" and token == with:
+		_forget()
+	if not d.ok and d.code == "unbekannt":
+		d.fehler = "Das Forum auf dem Server ist älter als dein Spiel und kann das noch nicht. Bitte versuche es später noch einmal."
+	if then.is_valid():
+		then.call(d)
+
 # --- Server ------------------------------------------------------------------------
 
 ## Fragt das Forum, bis es einmal geantwortet hat. Vorher spielt man wie bisher ohne Konto, danach nur noch mit
@@ -175,3 +191,12 @@ func check(t: String) -> Dictionary:
 	if d.ok and (not d.get("konto") is Dictionary or int(d.konto.get("id", 0)) <= 0):
 		return {"ok": false, "code": "", "fehler": "Das Forum hat unverständlich geantwortet."}
 	return d
+
+## Rang und Sperre der Konten, die gerade spielen: Nummer → {rolle, gesperrt}. Leer, wenn das Forum nicht antwortet
+func states(ids: Array) -> Dictionary:
+	var out := {}
+	var d := await _call("konten", {"ids": ids})
+	if d.ok and d.get("konten") is Array:
+		for k in d.konten:
+			out[int(k.id)] = k
+	return out

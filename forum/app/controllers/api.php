@@ -12,6 +12,7 @@ declare(strict_types=1);
  *   ausloggen      token
  *   ticket         token → ticket, gilt einmal und eine Minute. Nur das Ticket geht an den Spielserver
  *   pruefen        ticket → konto (ruft der Spielserver auf)
+ * Forum und Verwaltung im Spiel stehen in api_spiel.php.
  *
  * Token und Tickets liegen nur als Prüfsumme in der Datenbank. Es gibt weder Sitzung noch Cookie, und
  * application/json ist Pflicht: Fremde Webseiten können den Browser eines Mitglieds so nichts aufrufen lassen.
@@ -25,7 +26,10 @@ function page_api(): void
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
     $actions = ['info' => 'api_info', 'registrieren' => 'api_register', 'einloggen' => 'api_login', 'ich' => 'api_me',
-        'ausloggen' => 'api_logout', 'ticket' => 'api_ticket', 'pruefen' => 'api_check'];
+        'ausloggen' => 'api_logout', 'ticket' => 'api_ticket', 'pruefen' => 'api_check',
+        'foren' => 'api_forums', 'themen' => 'api_threads', 'thema' => 'api_posts', 'bild' => 'api_image', 'schreiben' => 'api_new_thread', 'antworten' => 'api_reply',
+        'stand' => 'api_state', 'loeschen' => 'api_delete', 'mitglieder' => 'api_members', 'rang' => 'api_rank', 'sperren' => 'api_ban', 'entsperren' => 'api_unban',
+        'protokoll' => 'api_log', 'konten' => 'api_accounts'];
     $handler = $actions[(string)($_GET['do'] ?? '')] ?? null;
     if ($handler === null) {
         api_fail('unbekannt', 'Diese Funktion gibt es nicht.', 404);
@@ -33,11 +37,12 @@ function page_api(): void
     if (!is_post() || !str_starts_with(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json')) {
         api_fail('anfrage', 'Nur POST mit JSON ist erlaubt.', 400);
     }
-    $in = json_decode((string)file_get_contents('php://input', false, null, 0, 16384), true);
+    $in = json_decode((string)file_get_contents('php://input', false, null, 0, $handler === 'api_new_thread' ? 1_000_000 : 65536), true);   // ein neues Thema kann ein Bild mitbringen
     if (!is_array($in)) {
         api_fail('anfrage', 'Die Anfrage ist kein gültiges JSON.', 400);
     }
     api_tables();
+    bans_expire();
     $handler($in);
 }
 

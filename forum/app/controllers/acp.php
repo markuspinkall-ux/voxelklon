@@ -226,7 +226,14 @@ function acp_users(): void
         $ids = array_values(array_filter($ids, fn($i) => $i !== $me));
         if ($ids) {
             $in = implode(',', $ids);
-            match (input('action')) {
+            game_tables();
+            $action = input('action');
+            if ($action === 'activate' || $action === 'ban') {
+                $names = q("SELECT username FROM users WHERE id IN ($in)" . ($action === 'ban' ? ' AND group_id <> 1' : ''))->fetchAll(PDO::FETCH_COLUMN);
+                q("DELETE FROM account_bans WHERE user_id IN ($in)");
+                mod_log(implode(', ', $names) . ($action === 'ban' ? ' gesperrt, dauerhaft' : ' freigeschaltet'));
+            }
+            match ($action) {
                 'activate' => q("UPDATE users SET status = 'active', group_id = IF(group_id IN (5,6), 4, group_id), activation_token = NULL WHERE id IN ($in)"),
                 'ban' => q("UPDATE users SET status = 'banned', group_id = 6 WHERE id IN ($in) AND group_id <> 1"),
                 default => null,
@@ -279,6 +286,14 @@ function acp_user(): void
                 $errors[] = 'Ungültige E-Mail-Adresse.';
             }
             if (!$errors) {
+                if ($status !== $user['status'] || $group !== (int)$user['group_id']) {
+                    if ($status !== $user['status']) {
+                        game_tables();
+                        q('DELETE FROM account_bans WHERE user_id = ?', [$user['id']]);
+                    }
+                    $title = q('SELECT title FROM usergroups WHERE id = ?', [$group])->fetchColumn();
+                    mod_log($user['username'] . ($status === 'banned' ? ' gesperrt, dauerhaft' : ($user['status'] === 'banned' ? ' entsperrt' : '')) . ', Gruppe: ' . $title);
+                }
                 q('UPDATE users SET email = ?, group_id = ?, rank_id = ?, custom_title = ?, status = ? WHERE id = ?', [
                     $email, $group, input_int('rank_id') ?: null, input('custom_title') !== '' ? mb_substr(input('custom_title'), 0, 60) : null, $status, $user['id'],
                 ]);
@@ -316,6 +331,7 @@ function acp_team(): void
                 if ((int)$u['group_id'] === 4) {
                     q('UPDATE users SET group_id = 3 WHERE id = ?', [$u['id']]);
                 }
+                mod_log(input('username') . ' moderiert jetzt „' . get_forum($fid)['title'] . '“');
                 flash('success', input('username') . ' moderiert jetzt dieses Forum.');
                 break;
             case 'remove_mod':
@@ -324,6 +340,7 @@ function acp_team(): void
                 if (!q('SELECT 1 FROM forum_moderators WHERE user_id = ?', [$uid])->fetchColumn()) {
                     q('UPDATE users SET group_id = 4 WHERE id = ? AND group_id = 3', [$uid]);
                 }
+                mod_log((string)q('SELECT username FROM users WHERE id = ?', [$uid])->fetchColumn() . ' moderiert „' . (get_forum(input_int('forum_id'))['title'] ?? '?') . '“ nicht mehr');
                 flash('success', 'Moderator entfernt.');
                 break;
             case 'perms':

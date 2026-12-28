@@ -17,6 +17,7 @@ $pageUrl = fn($i) => url('thread', ['id' => $thread['id'], 'page' => $i]);
     <div class="meta-row">
       <?php if ($thread['is_pinned']): ?><span class="pill">Angepinnt</span><?php endif; ?>
       <?php if ($thread['is_closed']): ?><span class="pill pill-muted">Geschlossen</span><?php endif; ?>
+      <?php if ($state !== ''): ?><span class="pill pill-stand is-<?= e($state) ?>"><?= e(THREAD_STATES[$state]) ?></span><?php endif; ?>
       <span class="muted small"><?= fmt_num($thread['reply_count']) ?> Antworten · <?= fmt_num($thread['view_count']) ?> Aufrufe</span>
     </div>
   </div>
@@ -33,6 +34,13 @@ $pageUrl = fn($i) => url('thread', ['id' => $thread['id'], 'page' => $i]);
             <form method="post" action="<?= url('modthread') ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$thread['id'] ?>">
               <button name="do" value="<?= $thread['is_pinned'] ? 'unpin' : 'pin' ?>"><?= $thread['is_pinned'] ? 'Nicht mehr anpinnen' : 'Anpinnen' ?></button>
               <button name="do" value="<?= $thread['is_closed'] ? 'open' : 'close' ?>"><?= $thread['is_closed'] ? 'Thema öffnen' : 'Thema schließen' ?></button>
+            </form>
+          <?php endif; ?>
+          <?php if ($canPin): ?>
+            <form method="post" action="<?= url('modthread') ?>" class="move-form"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$thread['id'] ?>"><input type="hidden" name="do" value="state">
+              <label for="state">Bearbeitungsstand</label>
+              <select id="state" name="state"><option value="">Keiner</option><?php foreach (THREAD_STATES as $k => $label): ?><option value="<?= e($k) ?>"<?= $k === $state ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select>
+              <button type="submit">Speichern</button>
             </form>
           <?php endif; ?>
           <?php if ($canMove && $allForums): ?>
@@ -77,6 +85,7 @@ $pageUrl = fn($i) => url('thread', ['id' => $thread['id'], 'page' => $i]);
       </aside>
       <div class="post-content">
         <div class="bb"><?= bbcode($p['body']) ?></div>
+        <?php if (isset($images[$p['id']])): $src = url('postimage', ['id' => $p['id']]); ?><a class="spielbild" href="<?= e($src) ?>"><img src="<?= e($src) ?>" alt="Bild aus dem Spiel" loading="lazy"></a><?php endif; ?>
       </div>
     </div>
     <footer class="post-foot">

@@ -44,6 +44,7 @@ var sail_text: Label
 var pause: PanelContainer
 var help: PanelContainer
 var crews: CrewPanel
+var board: Board           # Forum oder Verwaltung, solange sie offen sind
 var crew_btn: Button
 var bag: Control
 var cells := {}          # Platznummer → Slot
@@ -527,7 +528,7 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := bag.visible or pause.visible or crews.visible
+	var free := bag.visible or pause.visible or crews.visible or board != null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
@@ -576,6 +577,11 @@ func _menus() -> void:
 	crew_btn = Style.button("Bündnis", func(): show_crews(true))
 	crew_btn.visible = Net.online
 	v.add_child(crew_btn)
+	for e in [["Forum", func(): return Account.on(), func(): _open_board(ForumPanel.new())], ["Verwaltung", Account.staff, func(): _open_board(StaffPanel.new())]]:
+		var b := Style.button(e[0], e[2])
+		b.visible = e[1].call()
+		pause.visibility_changed.connect(func(): b.visible = e[1].call())
+		v.add_child(b)
 	v.add_child(Style.button("Hilfe", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
 	fresh.visible = false
@@ -623,12 +629,32 @@ func show_crews(on: bool) -> void:
 		crews.visible = false
 	_mouse()
 
+func _open_board(b: Board) -> void:
+	b.game = game
+	pause.visible = false
+	if b is ForumPanel:   # ein Bild ohne Menü, für Fehlermeldungen
+		if DisplayServer.get_name() != "headless":   # dort wird nie gezeichnet
+			await RenderingServer.frame_post_draw
+		b.shot = ForumPanel.take_shot(get_viewport())
+	board = b
+	b.closed.connect(close_board)
+	root.add_child(b)
+	_mouse()
+
+func close_board() -> void:
+	if board:
+		board.queue_free()
+		board = null
+	_mouse()
+
 func _show_pause(v: bool) -> void:
 	pause.visible = v
 	_mouse()
 
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
+		return
+	if board:   # behandelt Esc selbst
 		return
 	if crews.visible:   # hier wird getippt
 		if e.physical_keycode == KEY_ESCAPE:
@@ -671,7 +697,7 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not Net.args.has("bot"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not board and not Net.args.has("bot"):
 		_show_pause(true)
 
 func say(text: String, c := Color.WHITE) -> void:

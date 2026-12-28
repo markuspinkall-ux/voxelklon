@@ -4,6 +4,8 @@ extends "res://tests/netz.gd"
 ## neu     registriert sich auf demselben Rechner, übernimmt den Stand und bleibt, bis ein anderer Rechner ihn ablöst
 ## doppelt legt ein zweites Konto an und bekommt den Namen des ersten Spielers nicht
 ## umzug   loggt sich auf einem neuen Rechner ein, findet alles vor und meldet sich ab
+## chef    ist Admin, meldet im Spiel einen Fehler, sperrt den Störer und entsperrt ihn wieder
+## stoerer fliegt durch die Sperre aus dem Spiel und erfährt den Grund
 ## falsch  ohne Konto oder mit einer erfundenen Kennung kommt man nicht hinein
 const PASS := "geheim123"
 
@@ -104,6 +106,73 @@ func s_umzug() -> void:
 	check(not Account.on() and not FileAccess.file_exists(Account.PATH) and main.menu.guest_signs.visible, "abgemeldet")
 	Account.token = old
 	check((await Account.ticket()).code == "abgemeldet" and not Account.on(), "der alte Schlüssel gilt nicht mehr")
+
+func press(b: Control, n: String) -> void:
+	part(b, n).pressed.emit()
+
+func there(b: Control, n: String) -> bool:
+	return await until(func(): return is_instance_valid(b) and part(b, n) != null, 10)
+
+## Steht das irgendwo auf der Tafel?
+func shows(b: Control, t: String) -> bool:
+	return await until(func(): return b.find_children("*", "Label", true, false).any(func(l): return l.is_visible_in_tree() and t in l.text), 10)
+
+func s_chef() -> void:
+	await menu_there()
+	await fill(main.menu.enter_box, {"name": "Anna.B", "passwort": PASS})
+	check(Account.staff() and main.menu.staff_sign.is_visible_in_tree() and main.menu.member_signs.visible, "Schilder für Forum und Verwaltung")
+	main.menu._play()
+	check(await inside() and await until(func(): return g.roster.size() == 2, 60), "beide spielen")
+	main.hud._show_pause(true)
+	await main.hud._open_board(ForumPanel.new())
+	var b: Board = main.hud.board
+	check(b != null and not main.hud.pause.visible and await there(b, "neu"), "Forum im Spiel")
+	press(b, "neu")
+	press(b, "senden")
+	check(await until(func(): return b.note.visible, 5) and "Titel" in b.note.text and part(b, "titel") != null, "ohne Titel geht es nicht, der Text bleibt stehen")
+	part(b, "titel").text = "Krokodil steckt fest"
+	part(b, "text").text = "Es steckt im Felsen."
+	press(b, "senden")
+	check(await there(b, "antwort") and await shows(b, "Es steckt im Felsen.") and await shows(b, "Version " + Net.version), "Fehler gemeldet, mit Spielversion")
+	part(b, "antwort").text = "Danke!"
+	press(b, "senden")
+	check(await shows(b, "Danke!"), "geantwortet")
+	b.back()
+	check(await there(b, "themen") and await shows(b, "Krokodil steckt fest") and await shows(b, "1 Antwort"), "steht in der Liste")
+	b.back()
+	check(main.hud.board == null, "Esc schließt das Forum")
+	await main.hud._open_board(StaffPanel.new())
+	b = main.hud.board
+	check(await shows(b, "Ben.Forum  (Kalle)") and await shows(b, "gerade im Spiel"), "Verwaltung zeigt Konto und Charakter")
+	part(b, "suche").text_submitted.emit("kall")
+	check(await until(func(): return b.wanted == "kall" and part(b, "Sperren") != null and b.find_children("Sperren", "Button", true, false).size() == 1 and not b.find_children("*", "Label", true, false).any(func(l): return "Anna.B" in l.text), 10), "Suche nach dem Charakternamen")
+	# erst sperren, wenn der Störer seine Versuche hinter sich hat (Zeichen: Er schaut nach oben)
+	check(await until(func(): return g.players.values().any(func(o): return o != p and o.net_pitch > 0.7), 60), "der Störer ist so weit")
+	press(b, "Sperren")
+	part(b, "grund").text = "Beleidigung"
+	press(b, "sperren")
+	check(await there(b, "Entsperren") and await shows(b, "Grund: Beleidigung"), "gesperrt")
+	check(await until(func(): return g.roster.size() == 1, 20), "der Gesperrte fliegt raus")
+	await wait(12)   # so lange liest er den Grund
+	press(b, "Entsperren")
+	check(await there(b, "Sperren"), "entsperrt")
+
+func s_stoerer() -> void:
+	await menu_there()
+	if not Account.on():
+		await Account.login("Ben.Forum", PASS)
+	check(Account.on() and not Account.staff() and not main.menu.staff_sign.visible, "Mitglied sieht keine Verwaltung")
+	main.menu._play()
+	check(await inside(), "spielt")
+	g.srv_who.rpc_id(1)
+	g.srv_kick.rpc_id(1, 1)
+	await wait(1.0)
+	check(g.staff_list.is_empty(), "Mitglied erfährt keine Konten und wirft niemanden raus")
+	p.pitch = 0.8
+	check(await until(func(): return main.menu != null and "gesperrt" in main.menu.notice, 90), "fliegt durch die Sperre raus")
+	await menu_there()
+	main.menu._play()
+	check(await until(func(): return main.menu != null and "Beleidigung" in main.menu.notice, 20), "beim nächsten Versuch steht der Grund da")
 
 func s_falsch() -> void:
 	check(await menu_there(), "Menü")

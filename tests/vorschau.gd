@@ -1,8 +1,7 @@
 extends Node
-## Vorschaubilder für Konten, Charaktere, Forum und Verwaltung. Reiner Entwurf: Die Knöpfe tun nichts, es wird nichts
-## gespeichert und nichts gesendet. Echt sind Startmenü, Figuren, Hüte, Hautton und die Spielwelt.
+## Vorschaubilder für Konten, Charaktere, Forum und Verwaltung aus dem echten Spiel. Entwürfe sind nur noch die Schilder in _left.
 ## Menüs:     xvfb-run godot --path . --resolution 1920x1080 --rendering-method gl_compatibility --fixed-fps 60 -- --bot=res://tests/vorschau.gd --out=/tmp/vorschau
-## Im Spiel:  dasselbe mit --solo --frisch --seed=7 --view=name,forum,melden
+## Im Spiel:  dasselbe mit --solo --frisch --seed=7 --view=name,pause,forum,melden,thema
 
 const LOOKS := [
 	{"model": "pirate", "tone": 2, "hat": "hat_tricorn", "vest": 1},
@@ -20,7 +19,7 @@ func _ready() -> void:
 	menu = get_node("/root/Main").menu
 	# Zeichnen nur kurz vor jedem Bild, wie in bilder.gd. Braucht --fixed-fps 60 und entfällt bei GPU-Partikeln
 	RenderingServer.render_loop_enabled = false
-	for v in Net.args.get("view", "registrieren,einloggen,angemeldet,charakter,verwaltung").split(","):
+	for v in Net.args.get("view", "registrieren,einloggen,angemeldet,charakter").split(","):
 		await call("v_" + v)
 		RenderingServer.render_loop_enabled = true
 		for i in 5:
@@ -98,12 +97,6 @@ func _field(v: Control, title: String, value: String, secret := false, hint := "
 	if hint != "":
 		v.add_child(Style.label(hint, 13, Style.MUTED))
 
-func _wrap(v: Control, text: String, size := 15, c := Style.MUTED) -> Label:
-	var l := Style.label(text, size, c)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(l)
-	return l
-
 func v_registrieren() -> void:
 	menu._open(menu.join_box)
 
@@ -151,64 +144,56 @@ func _page(look: Dictionary) -> void:
 
 # --- Verwaltung -------------------------------------------------------------------------
 
-func _cell(h: Control, text: String, wide: float, c := Style.INK, size := 16) -> void:
-	var l := Style.label(text, size, c)
-	l.custom_minimum_size.x = wide
-	l.clip_text = true
-	h.add_child(l)
+## Forum und Verwaltung sind echt und brauchen ein Test-Forum: --forum=http://127.0.0.1:8099 --name=… --passwort=…
+func _board(b: Board) -> void:
+	if not Account.on():
+		print(await Account.login(Net.args.name, Net.args.passwort))
+	if hud:
+		hud.close_board()
+		RenderingServer.render_loop_enabled = true   # das Forum macht zuerst ein Bild vom Spiel
+		await hud._open_board(b)
+		RenderingServer.render_loop_enabled = false
+	else:
+		for c in menu.get_children():
+			if c is Board:
+				c.closed.emit()
+		menu._cover(b)
+	await _calm()
+
+func _calm() -> void:
+	var t := Time.get_ticks_msec() + 1200   # echte Zeit, das Forum kennt --fixed-fps nicht
+	while Time.get_ticks_msec() < t:
+		await get_tree().process_frame
+
+func v_menue() -> void:
+	print(await Account.login(Net.args.name, Net.args.passwort))
+	await _calm()
 
 func v_verwaltung() -> void:
-	menu.root.visible = true
-	for c in menu.get_children():
-		if c is CharPanel:
-			c.queue_free()
-	_left(["beitreten", "solospiel", "charakter", ["forum", "verwaltung"], ["abmelden", "beenden"]])
-	var v := _panel(800, "verwaltung", true)
-	v.get_parent().offset_left = -215
-	v.get_parent().offset_right = 615
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 8)
-	v.add_child(top)
-	var find := LineEdit.new()
-	find.placeholder_text = "Spieler suchen"
-	find.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(find)
-	for t in ["Alle", "Moderatoren", "Gesperrt", "Protokoll"]:
-		top.add_child(Style.button(t, Callable(), t == "Alle"))
-	for e in [["Markus", "Käpt'n Rotbart", "Admin", "gerade im Spiel"], ["Anna", "Rote Anna", "Moderator", "gerade im Spiel"],
-			["Ben", "Einauge Ben", "Spieler", "vor 2 Stunden"], ["Clara", "Clara Klippe", "Spieler", "gestern"],
-			["Stinkstiefel", "Der Plünderer", "Gesperrt", "bis 4. Januar, Grund: Beleidigung"]]:
-		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", Style.box(Color(0.1, 0.2, 0.26, 0.75), 8, 9))
-		v.add_child(p)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 8)
-		p.add_child(h)
-		var who := VBoxContainer.new()
-		who.add_theme_constant_override("separation", 0)
-		who.custom_minimum_size.x = 285
-		h.add_child(who)
-		_cell(who, "%s  (%s)" % [e[0], e[1]], 285, Style.INK, 17)
-		_cell(who, e[3], 285, Style.MUTED, 13)
-		var c: Color = {"Admin": Style.GLOW, "Moderator": Style.ACCENT, "Gesperrt": Color(1, 0.5, 0.4)}.get(e[2], Style.MUTED)
-		_cell(h, e[2], 100, c)
-		var gap := Control.new()
-		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(gap)
-		for t in {"Admin": [], "Moderator": ["Rang entziehen", "Sperren"], "Spieler": ["Zum Moderator", "Sperren"], "Gesperrt": ["Entsperren"]}[e[2]]:
-			var b := Style.button(t, Callable(), t == "Entsperren")
-			b.custom_minimum_size.y = 40
-			h.add_child(b)
-	_wrap(v, "Eine Sperre gilt für das Konto, im Spiel und im Forum. Jede Änderung steht mit Name und Zeit im Protokoll.", 14)
+	await _board(StaffPanel.new())
+
+func v_protokoll() -> void:
+	var b := StaffPanel.new()
+	b.filter = "protokoll"
+	await _board(b)
+
+func v_sperren() -> void:
+	var b := StaffPanel.new()
+	await _board(b)
+	b.find_child("Sperren", true, false).pressed.emit()
+	b.find_child("grund", true, false).text = "Beleidigung im Chat"
+	await _calm()
 
 # --- Im Spiel -----------------------------------------------------------------------------
 
 var g: Game
+var hud: Hud
 
 func _world() -> void:
-	if g:
+	if hud:
 		return
 	g = get_node("/root/Main").game
+	hud = get_node("/root/Main").hud
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _shore(turn: float, inland: float) -> Vector3:
@@ -249,96 +234,30 @@ func v_name() -> void:
 	for i in 40:
 		await get_tree().physics_frame
 
-func _board() -> VBoxContainer:
-	_world()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if ui:
-		ui.queue_free()
-	var layer := CanvasLayer.new()
-	layer.layer = 50
-	add_child(layer)
-	ui = Control.new()
-	ui.theme = Style.theme()
-	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(ui)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Style.box(Color(Style.PANEL, 0.95), 10, 22))
-	p.set_anchors_preset(Control.PRESET_FULL_RECT)
-	p.offset_left = 130
-	p.offset_right = -130
-	p.offset_top = 66
-	p.offset_bottom = -30
-	ui.add_child(p)
-	var pic := TextureRect.new()
-	pic.texture = load("res://ui/schild_forum.png")
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	pic.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	pic.offset_left = -180
-	pic.offset_right = 180
-	pic.offset_top = 6
-	pic.offset_bottom = 106
-	ui.add_child(pic)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	p.add_child(v)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 26
-	v.add_child(gap)
-	return v
-
 func v_forum() -> void:
-	var v := _board()
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 8)
-	v.add_child(top)
-	for t in ["Fehler melden", "Verbesserungen", "Ankündigungen"]:
-		top.add_child(Style.button(t, Callable(), t == "Fehler melden"))
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(gap)
-	top.add_child(Style.button("Neuer Beitrag", Callable()))
-	for e in [["Speer lässt sich nicht aufheben", "Rote Anna, heute 13:40", "In Arbeit", 4], ["Am Ende des Stollens sieht man durch die Insel", "Käpt'n Rotbart, heute 14:02", "Behoben", 2],
-			["Krokodil steckt im Felsen fest", "Einauge Ben, gestern", "Neu", 0], ["Boot fährt rückwärts zu schnell", "Clara Klippe, gestern", "Neu", 1], ["Regen ist unter Deck zu hören", "Rote Anna, 26. Dezember", "Geplant", 6]]:
-		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", Style.box(Color(0.23, 0.155, 0.09, 0.9), 8, 11))
-		v.add_child(p)
-		var h := HBoxContainer.new()
-		p.add_child(h)
-		var t := VBoxContainer.new()
-		t.add_theme_constant_override("separation", 0)
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t.add_child(Style.label(e[0], 18))
-		t.add_child(Style.label(e[1], 13, Style.MUTED))
-		h.add_child(t)
-		_cell(h, "1 Antwort" if e[3] == 1 else "%d Antworten" % e[3], 130, Style.MUTED, 15)
-		_cell(h, e[2], 90, {"Behoben": Color(0.55, 0.9, 0.5), "In Arbeit": Style.GLOW, "Geplant": Style.ACCENT}.get(e[2], Style.INK))
-	var foot := Style.label("Angemeldet als Rotbart. Esc schließt das Forum.", 14, Style.MUTED)
-	v.add_child(foot)
+	_world()
+	await _board(ForumPanel.new())
+
+func v_thema() -> void:
+	var b := ForumPanel.new()
+	_world()
+	await _board(b)
+	b.show_topic(int(Net.args.get("thema", "2")), 1)
+	await _calm()
 
 func v_melden() -> void:
-	var v := _board()
-	v.add_child(Style.label("Fehler melden", 24, Style.GLOW))
-	var add := func(title: String, text: String, tall: float) -> void:
-		v.add_child(Style.label(title, 14, Style.MUTED))
-		var e := TextEdit.new()
-		e.text = text
-		e.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-		e.custom_minimum_size.y = tall
-		e.add_theme_stylebox_override("normal", Style.box(Color(0.06, 0.04, 0.025)))
-		e.add_theme_color_override("font_color", Style.INK)
-		v.add_child(e)
-	add.call("Worum geht es?", "Krokodil steckt im Felsen fest", 46)
-	add.call("Was ist passiert, und was hättest du erwartet?", "Das Krokodil kam vom Strand auf mich zu und blieb in dem großen Felsen stecken. Es hat sich nicht mehr bewegt, konnte mich aber noch beißen.", 130)
-	for t in ["Bild vom Spiel anhängen", "Spielversion, Betriebssystem und Ort auf der Karte mitschicken"]:
-		var c := CheckBox.new()
-		c.text = t
-		c.button_pressed = true
-		v.add_child(c)
-	_wrap(v, "Deine E-Mail-Adresse wird nie im Forum angezeigt.", 14)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 8)
-	v.add_child(h)
-	h.add_child(Style.button("Absenden", Callable(), true))
-	h.add_child(Style.button("Zurück", Callable()))
+	var b := ForumPanel.new()
+	_world()
+	await _board(b)
+	b.show_write()
+	b.find_child("titel", true, false).text = "Krokodil steckt im Felsen fest"
+	b.find_child("text", true, false).text = "Das Krokodil kam vom Strand auf mich zu und blieb in dem großen Felsen stecken. Es hat sich nicht mehr bewegt, konnte mich aber noch beißen."
+	await _calm()
+	if Net.args.has("senden"):
+		b.find_child("senden", true, false).pressed.emit()
+		await _calm()
+
+func v_pause() -> void:
+	_world()
+	hud.close_board()
+	hud._show_pause(true)

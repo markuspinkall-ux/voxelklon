@@ -7,6 +7,7 @@ require __DIR__ . '/app/controllers/account.php';
 require __DIR__ . '/app/controllers/acp.php';
 require __DIR__ . '/app/controllers/messages.php';
 require __DIR__ . '/app/controllers/api.php';
+require __DIR__ . '/app/controllers/api_spiel.php';
 
 $routes = [
     'home' => 'page_home',
@@ -28,6 +29,7 @@ $routes = [
     'activate' => 'page_activate',
     'settings' => 'page_user_settings',
     'avatar' => 'page_avatar',
+    'postimage' => 'page_post_image',
     'messages' => 'page_messages',
     'message' => 'page_message',
     'newmessage' => 'page_new_message',
