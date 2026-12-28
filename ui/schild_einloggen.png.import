@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://uh6gvegp1ouq"
-path="res://.godot/imported/pirate_b_2.jpg-5a634677da48b67301d4e5cc020ccf64.ctex"
+uid="uid://cglrdmj5mqwv"
+path="res://.godot/imported/schild_einloggen.png-a4535f20627f635dc11c3c5ebe33a6bf.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "541c4bcd93359232be09523dc940a29f"
 }
 
 [deps]
 
-source_file="res://models/pirate_b_2.jpg"
-dest_files=["res://.godot/imported/pirate_b_2.jpg-5a634677da48b67301d4e5cc020ccf64.ctex"]
+source_file="res://ui/schild_einloggen.png"
+dest_files=["res://.godot/imported/schild_einloggen.png-a4535f20627f635dc11c3c5ebe33a6bf.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

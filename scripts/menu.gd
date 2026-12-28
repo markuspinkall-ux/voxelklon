@@ -4,7 +4,8 @@ extends CanvasLayer
 var main: Node
 var notice := ""
 var status: Label
-var name_edit: LineEdit
+var root: Control
+var who: PanelContainer      # eigene Figur und ihr Name
 var addr: LineEdit
 var pass_edit: LineEdit
 var pass_box: VBoxContainer
@@ -23,7 +24,7 @@ const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 
 func _ready() -> void:
-	var root := Control.new()
+	root = Control.new()
 	root.theme = Style.menu_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
@@ -62,7 +63,9 @@ func _ready() -> void:
 	if notice != "":
 		_line(v, notice, 16, Color(1, 0.7, 0.55))
 	_update_box(v)
-	name_edit = _field(v, "Dein Name", Cfg.player_name, 16)
+	who = PanelContainer.new()
+	v.add_child(who)
+	_show_who()
 	pass_box = VBoxContainer.new()
 	v.add_child(pass_box)
 	pass_edit = _field(pass_box, "Passwort des Servers", Cfg.server_password, 60)
@@ -88,7 +91,12 @@ func _ready() -> void:
 			else:
 				sure[0] = true
 				ask.visible = true)
-	_sign(v, "beenden", func(): get_tree().quit())
+	var pair := HBoxContainer.new()
+	pair.alignment = BoxContainer.ALIGNMENT_CENTER
+	pair.add_theme_constant_override("separation", 8)
+	v.add_child(pair)
+	_sign(pair, "charakter", _character, Vector2(178, 50))
+	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(178, 50))
 	_popup(root)
 	var links := HBoxContainer.new()
 	links.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -107,6 +115,29 @@ func _ready() -> void:
 				c.visible = on and c == e[1]
 			pop.visible = on, Vector2(178, 50))
 	foot = _line(v, "", 13, Style.MUTED)
+
+func _show_who() -> void:
+	for c in who.get_children():
+		c.queue_free()
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	who.add_child(h)
+	if not Cfg.look.is_empty():
+		h.add_child(CharPanel.stage(Figure.clean(Cfg.look), Vector2(64, 64), true))
+	var t := VBoxContainer.new()
+	t.alignment = BoxContainer.ALIGNMENT_CENTER
+	t.add_child(Style.label(Cfg.player_name, 21, Style.GLOW))
+	if Cfg.look.is_empty():
+		t.add_child(Style.label("Name und Aussehen unter „Charakter“", 14, Style.MUTED))
+	h.add_child(t)
+
+func _character() -> void:
+	var c := CharPanel.new()
+	root.visible = false
+	c.closed.connect(func():
+		root.visible = true
+		_show_who())
+	add_child(c)
 
 ## Zeile direkt auf dem Bild, mittig unter dem Schild
 func _line(v: Control, text: String, size: int, color := Style.INK) -> Label:
@@ -308,7 +339,6 @@ func _play() -> void:
 		Net.enter()
 
 func _save() -> void:
-	Cfg.player_name = name_edit.text.strip_edges() if name_edit.text.strip_edges() != "" else "Spieler"
 	Cfg.server = addr.text.strip_edges()
 	Cfg.server_password = pass_edit.text
 	Cfg.save()

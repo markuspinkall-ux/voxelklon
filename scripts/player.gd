@@ -4,11 +4,10 @@ extends CharacterBody3D
 
 const EYE := 1.62
 const REACH := 3.4
-const FIGURES := ["pirate", "pirate_b"]
 var game: Game
 var peer := 1
 var local := false
-var skin := 0
+var figure := {}         # Aussehen, siehe Figure
 var hp := 100.0          # negativ: tot, Betrag = Sekunden bis zur Rückkehr
 var hunger := 100.0
 var thirst := 100.0
@@ -99,36 +98,13 @@ func alive() -> bool:
 
 # --- Mitspieler anzeigen ----------------------------------------------------------
 
-## Die Figuren haben kein Skelett. Der Shader schwingt die Beine unterhalb der Hüfte.
-const WALK := """
-shader_type spatial;
-uniform sampler2D tex : source_color, filter_linear_mipmap;
-uniform float amount = 0.0;
-uniform float step_ = 0.0;
-void vertex() {
-	float leg = 1.0 - smoothstep(0.55, 0.95, VERTEX.y);
-	float s = sin(step_) * sign(VERTEX.x) * smoothstep(0.0, 0.08, abs(VERTEX.x));
-	VERTEX.z += s * leg * (0.95 - VERTEX.y) * 0.75 * amount;
-	VERTEX.y += max(cos(step_) * sign(VERTEX.x), 0.0) * leg * 0.12 * amount;
-}
-void fragment() {
-	ALBEDO = texture(tex, UV).rgb;
-	ROUGHNESS = 0.85;
-}
-"""
-
 func _setup_remote() -> void:
-	model = Catalog.scene(FIGURES[skin % FIGURES.size()])
+	model = Figure.build(Figure.clean(figure))
 	add_child(model)
-	var sh := Shader.new()
-	sh.code = WALK
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
-			var m := ShaderMaterial.new()
-			m.shader = sh
-			m.set_shader_parameter("tex", mi.mesh.surface_get_material(i).albedo_texture)
-			mi.set_surface_override_material(i, m)
-			walk_mats.append(m)
+			if mi.get_active_material(i) is ShaderMaterial:   # Hüte schwingen nicht mit
+				walk_mats.append(mi.get_active_material(i))
 	label = Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position.y = 2.5

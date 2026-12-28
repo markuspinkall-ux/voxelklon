@@ -12,8 +12,6 @@ sketchfab.com/3d-models/bucket-4bca97591fa24b699d056890e76f147f
 sketchfab.com/3d-models/camp-fire-abff5851ea734cbfa2d9a025425ae5b9
 „Cave“ von jameslucino117
 sketchfab.com/3d-models/cave-52389faf349f42969ea915e2968de4a3
-„Chinese Pirate“ von WardDermaut (nach einem Konzept von Cesar Vergara)
-sketchfab.com/3d-models/chinese-pirate-c6182ad6a6ef48ba985a88d87912ab6a
 „coconut“ von viettextures
 sketchfab.com/3d-models/coconut-b68fd365187f45cf843e316d2ea23260
 „Common Dolphin“ von CGreature
@@ -80,6 +78,12 @@ sketchfab.com/3d-models/pirate-ship-58dc459da0f6454abcc2b9a13eb00954
 sketchfab.com/3d-models/pirate-skull-ed0e7a1aa2f048d8b14bba98f64a0a58
 „Pirate Spyglass“ von TheNerdForum
 sketchfab.com/3d-models/pirate-spyglass-abe9d8f4eedb4f85b0a80d3405556af9
+„Pirate Captain“ von Shurt
+sketchfab.com/3d-models/pirate-captain-bae2223031094f629ad86242e26a37e6
+„Pirate hat“ von Alessandro Zanetti
+sketchfab.com/3d-models/pirate-hat-c3434143879e441c9bd62257ed92267f
+„Pirate hat“ von ReversedG
+sketchfab.com/3d-models/pirate-hat-84b496f5860340eca3cc1d63985aa524
 „Pirate“ von skartemka
 sketchfab.com/3d-models/pirate-b622dfc0f0614080b5ea6a6ba0981db6
 „Plant Bush“ von Batuhan13

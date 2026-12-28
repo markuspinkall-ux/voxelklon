@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ssuus5x2kwnh"
-path="res://.godot/imported/pirate_b_1.jpg-e8a12ef8819829786e81fb988a3d56e3.ctex"
+uid="uid://cafv1talucx6e"
+path="res://.godot/imported/hat_tricorn_hat_albedo.jpg-b6f09d60bd49d22a8c358e1f135be3c2.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "f10b1a1988547b4724c88a430d664159"
+"md5": "e0f9954e09f493b4f83384d5105119d9"
 }
 
 [deps]
 
-source_file="res://models/pirate_b_1.jpg"
-dest_files=["res://.godot/imported/pirate_b_1.jpg-e8a12ef8819829786e81fb988a3d56e3.ctex"]
+source_file="res://models/hat_tricorn_hat_albedo.jpg"
+dest_files=["res://.godot/imported/hat_tricorn_hat_albedo.jpg-b6f09d60bd49d22a8c358e1f135be3c2.ctex"]
 
 [params]
 
