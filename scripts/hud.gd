@@ -1031,14 +1031,14 @@ func _hint(p: Player) -> String:
 	if it in Inv.VESSELS:
 		return "%s leer: am Meer oder an einer Quelle mit E füllen" % ("Krug" if it == "pitcher" else "Eimer")
 	if it == "shovel":
-		var ground := p._ray(Player.REACH, Catalog.SOLID)
+		var ground := p._ray(Player.DIG, Catalog.SOLID)
 		if not ground.is_empty() and not ground.collider is Thing and game.treasure.under(ground.position):
 			return "Links klicken: nach dem Schatz graben"
 		if ground.is_empty() or ground.collider is Thing:   # nichts zum Graben vor dem Spaten
 			return "" if p.position.y > Catalog.DIRT else "Erde gibt es weiter oben, wo Gras wächst"
 		return game.dig_hint(ground.position, "shovel")
 	if it == "earth":
-		var ground := p._ray(Player.REACH, Catalog.SOLID)
+		var ground := p._ray(Player.DIG, Catalog.SOLID)
 		return "" if ground.is_empty() or ground.collider is Thing else game.dig_hint(ground.position, "earth")
 	if it == "spyglass" and p.scope == 0.0:
 		return "Rechte Maustaste halten: durchs Fernglas schauen"

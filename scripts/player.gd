@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 const EYE := 1.62
 const REACH := 3.4
+const DIG := 4.2     # mit dem Spaten: vom Rand bis auf den Grund eines Lochs
 var game: Game
 var peer := 1
 var local := false
@@ -290,7 +291,7 @@ func _eat() -> void:
 	elif item() == "ink":
 		dyeing.emit()
 	elif item() == "earth":
-		var h := _ray(REACH, Catalog.SOLID)
+		var h := _ray(DIG, Catalog.SOLID)
 		if not h.is_empty() and not h.collider is Thing and game.isle_of(h.position).pits.at(h.position.x - game.isle_of(h.position).mid.x, h.position.z - game.isle_of(h.position).mid.y) > 0.0:
 			swing = 1.0
 			game.srv_fill.rpc_id(1, h.position, sel)
@@ -805,7 +806,7 @@ func attack() -> void:
 		game.srv_box_up.rpc_id(1, near_box(), true, sel)
 		return
 	if it == "shovel" and not (look is Crab or look is Fish):
-		var h := _ray(REACH, Catalog.SOLID)
+		var h := _ray(DIG, Catalog.SOLID)
 		if not h.is_empty() and not h.collider is Thing:
 			game.srv_dig.rpc_id(1, h.position, sel)
 			return
