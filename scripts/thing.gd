@@ -182,7 +182,9 @@ func _visual() -> void:
 		line.mesh = c
 		model.add_child(line)
 	door = model.find_child("Door", true, false)
-	if type == "chest":   # der Deckel klappt um die hintere Kante
+	if type == "treasure":
+		_heap()
+	if def.kind == "chest":   # der Deckel klappt um die hintere Kante
 		var top: Node3D = model.find_child("lid", true, false)
 		lid = Node3D.new()
 		lid.position = Vector3(0, 0.5, -0.32)
@@ -190,6 +192,21 @@ func _visual() -> void:
 		top.owner = null
 		top.reparent(lid, false)
 		top.position = -lid.position
+
+## Frisch ausgehobene Erde rund um die ausgegrabene Truhe
+func _heap() -> void:
+	model.position.y = -0.14
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id
+	for i in 22:
+		var clod := Catalog.item_model("earth")
+		var a := i * TAU / 22 + rng.randf_range(-0.12, 0.12)
+		var r := rng.randf_range(0.78, 1.05) if i % 2 else rng.randf_range(0.62, 0.8)
+		clod.position = Vector3(cos(a) * r * 1.1, 0.0, sin(a) * r)
+		clod.position.y = (game.height(position.x + clod.position.rotated(Vector3.UP, rotation.y).x, position.z + clod.position.rotated(Vector3.UP, rotation.y).z) - position.y if game else 0.0) - 0.05
+		clod.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+		clod.scale *= Vector3(1.0, 0.8, 1.0) * rng.randf_range(0.9, 1.7)
+		add_child(clod)
 
 func _flames() -> void:
 	light = OmniLight3D.new()

@@ -89,6 +89,8 @@ func _radar(p: Player) -> void:
 	var own := _berth(p)
 	if own != Vector2.INF:   # auch wenn es weit weg liegt, zeigt der Rand die Richtung
 		_boat(c + ((own - me).rotated(spin) * k).limit_length(r - 12.0))
+	if not game.treasure.here.is_empty():
+		_cross(c + ((_dug() - me).rotated(spin) * k).limit_length(r - 12.0), 5.0)
 	draw_arc(c, r, 0, TAU, 96, Color(0.45, 0.33, 0.2), 6.0, true)
 	draw_arc(c, r + 2.5, 0, TAU, 96, Color(0.72, 0.52, 0.26), 1.5, true)
 	var north := c + Vector2(0, -1).rotated(spin) * r
@@ -107,11 +109,18 @@ func _radar(p: Player) -> void:
 	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
 	_arrow(c, -PI / 2, 9.0, Color.WHITE)
 
-## Flagge des eigenen Bündnisses
-func _flag(at: Vector2) -> void:
-	draw_line(at + Vector2(-5, 13), at + Vector2(-5, -15), Color(0.85, 0.75, 0.55), 2.5, true)
-	draw_colored_polygon(PackedVector2Array([at + Vector2(-4, -15), at + Vector2(16, -9), at + Vector2(-4, -2)]), HOME)
-	draw_polyline(PackedVector2Array([at + Vector2(-4, -15), at + Vector2(16, -9), at + Vector2(-4, -2)]), Color(0.05, 0.12, 0.06), 1.5, true)
+## Flagge eines Bündnisses, klein und mit seinem eigenen Bild
+func _flag(at: Vector2, face: Texture2D, edge: Color) -> void:
+	draw_line(at + Vector2(-5, 16), at + Vector2(-5, -25), Color(0.85, 0.75, 0.55), 2.5, true)
+	var r := Rect2(at + Vector2(-3, -24), Vector2(40, 25))
+	draw_rect(r.grow(1.5), edge)
+	draw_texture_rect(face, r, false)
+
+## Rotes Kreuz, wo die Schatzkarte hinführt
+func _cross(at: Vector2, r: float) -> void:
+	for w in [[7.0, Color(0.1, 0.03, 0.02, 0.9)], [4.0, Color(0.95, 0.16, 0.1)]]:
+		for d in [Vector2(1, 1), Vector2(1, -1)]:
+			draw_line(at - d * r, at + d * r, w[1], w[0], true)
 
 ## Haus an der eigenen Basis, wo man zuletzt geschlafen hat
 func _base(at: Vector2) -> void:
@@ -123,6 +132,9 @@ func _base(at: Vector2) -> void:
 func _berth(p: Player) -> Vector2:
 	var s := game.ship()
 	return Vector2(s.position.x, s.position.z) if s and s != game.ship_of(p.peer) else Vector2.INF
+
+func _dug() -> Vector2:
+	return Vector2(game.treasure.here.at.x, game.treasure.here.at.z)
 
 func _boat(at: Vector2) -> void:
 	draw_circle(at, 10.0, Color(0.12, 0.08, 0.05, 0.9))
@@ -187,8 +199,15 @@ func _map(p: Player) -> void:
 		draw_circle(c + v[0] * k, 4.0, v[1])
 	for t in game.isles:
 		var o := game.owner_of(game.isles.find(t))
-		if o != 0 and o == game.crew_of(game.me) and game.allied(o):
-			_flag(c + t.mid * k + Vector2(0.75, -0.75) * maxf(t.form.get("radius", 60.0) * k * 2.2, 4.0) + Vector2(4, -12))
+		var ours := o == game.crew_of(game.me)
+		var face := game.flag_of(o) if o != 0 and (ours or t.seen) else null
+		if face:
+			_flag(c + t.mid * k + Vector2(0.75, -0.75) * maxf(t.form.get("radius", 60.0) * k * 2.2, 4.0) + Vector2(4, -12), face, HOME if ours else FOE)
+	if not game.treasure.here.is_empty():
+		var t := game.isles[game.treasure.here.nr]
+		_cross(c + t.mid * k + (_dug() - t.mid) * k * 2.2, 6.0)
+		if not t.seen:
+			_write(c + t.mid * k - Vector2(0, t.form.radius * k * 2.2 + 8), "Schatz", 13, Color(1, 0.5, 0.4))
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
 	_arrow(c + Vector2(p.position.x, p.position.z) * k, Vector2(sin(yaw), cos(yaw)).angle(), 11.0, Color.WHITE)
 	_write(Vector2(c.x, 24), "Seekarte: %d von %d Inseln entdeckt" % [n, Isles.COUNT], 19, Style.GLOW)

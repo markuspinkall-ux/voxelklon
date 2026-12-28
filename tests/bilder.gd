@@ -742,8 +742,105 @@ func v_buendnis_drin() -> void:
 func v_flagge() -> void:
 	_allies()
 	var f: Flag = g.flags[0]
+	clear(f.position, 9.0)
 	var side := f.global_basis.z
 	free_cam(f.position + f.global_basis.x * 1.2 + side * 6.0 + Vector3.UP * 2.6, f.position + f.global_basis.x * 0.8 + Vector3.UP * 3.6)
+
+## Ein Entwurf mit Gemaltem: Sonne und Wellen
+func _design() -> Dictionary:
+	var f := FlagPanel.new()
+	f.dots.resize(FlagFace.W * FlagFace.H)
+	f.color = 5
+	f.wide = 17.0
+	f.stroke(Vector2(212, 36), Vector2(212, 36))
+	f.wide = 2.0
+	for i in 12:
+		var d := Vector2.from_angle(i * TAU / 12)
+		f.stroke(Vector2(212, 36) + d * 22, Vector2(212, 36) + d * 29)
+	f.wide = 3.0
+	for e in [[7, 146.0], [9, 154.0]]:
+		f.color = e[0]
+		for x in range(0, 256, 2):
+			f.stroke(Vector2(x, e[1] + sin(x * 0.12) * 4.0), Vector2(x + 2, e[1] + sin((x + 2) * 0.12) * 4.0))
+	var out := {"ground": 8, "sign": 4, "ink": 1, "named": true, "paint": FlagFace.pack(f.dots)}
+	f.free()
+	return out
+
+func v_eigene_flagge() -> void:
+	g.crews[1].flag = _design()
+	v_flagge()
+
+func v_flagge_gestalten() -> void:
+	own_cam()
+	_allies()
+	g.crews[1].flag = _design()
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	give({"ink": 2})
+	get_node("/root/Main").hud.show_flag(true)
+
+func v_hilfe() -> void:
+	own_cam()
+	get_node("/root/Main").hud.show_flag(false)
+	get_node("/root/Main").hud.help.visible = true
+
+func v_flagge_karte() -> void:
+	get_node("/root/Main").hud.help.visible = false
+	get_node("/root/Main").hud.show_flag(false)
+	g.crews[1].flag = _design()
+	_allies()
+	give({"map": 1})
+	g.treasure.ensure(1)
+	v_karte_fremd()
+	g.crews.values().filter(func(c): return g.isles[c.isle].seen and c != g.crews[1])[0].flag = {"ground": 5, "sign": 2, "ink": 0, "named": false, "paint": PackedByteArray()}
+	g._hoist()
+
+func v_zeichen() -> void:   # alle Zeichen auf einen Blick
+	hud(false)
+	var l := CanvasLayer.new()
+	add_child(l)
+	for i in FlagFace.SIGNS.size():
+		var f := FlagFace.new()
+		f.position = Vector2(5 + (i % 3) * 425, 2 + i / 3 * 240)
+		f.scale = Vector2.ONE * 0.48
+		l.add_child(f)
+		f.show_design({"ground": [2, 0, 5, 7, 8, 6, 10, 9, 1][i], "sign": i, "ink": [1, 1, 0, 1, 5, 1, 5, 1, 3][i], "named": i < 5, "paint": PackedByteArray()}, "Die Rumpiraten")
+
+func _on_isle() -> Dictionary:
+	hold("map")
+	g.treasure.ensure(1)
+	var m: Dictionary = g.crews[1].map
+	var t := g.isles[m.nr]
+	for i in 2000:
+		p.position = m.at + Vector3.UP * 2.0
+		p.velocity = Vector3.ZERO
+		await get_tree().physics_frame
+		if t.state == Terrain.AWAKE and g.waiting.is_empty() and t.decorated:
+			break
+	await frames(300)
+	return m
+
+func v_schatzkarte() -> void:
+	own_cam()
+	var m: Dictionary = await _on_isle()
+	var way := Vector3(m.coast.x - m.at.x, 0, m.coast.y - m.at.z).normalized() * 9.0
+	stand(g.at(m.at.x + way.x, m.at.z + way.z), m.at + Vector3.UP)
+	get_node("/root/Main").hud.sheet.visible = true
+
+func v_karte_hand() -> void:
+	get_node("/root/Main").hud.sheet.visible = false
+	var m: Dictionary = await _on_isle()
+	stand(g.at(m.at.x + 6.0, m.at.z), m.at + Vector3.UP * 1.4)
+
+func v_ausgegraben() -> void:
+	var m: Dictionary = await _on_isle()
+	give({"shovel": 1})
+	hold("shovel")
+	var way := Vector3(m.coast.x - m.at.x, 0, m.coast.y - m.at.z).normalized() * 2.7
+	stand(g.at(m.at.x + way.x, m.at.z + way.z), m.at + Vector3.UP * 0.3)
+	await frames(10)
+	for i in Treasure.DIGS:
+		g.stats[1].hit_t = 0.0
+		g.srv_dig(m.at, p.sel)
 
 func v_karte_flagge() -> void:
 	_allies()

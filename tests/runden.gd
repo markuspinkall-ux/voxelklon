@@ -122,9 +122,12 @@ func _ready() -> void:
 		p.bot_wish = Vector3(-d.x, 0, -d.y).normalized()
 		for i in 42:   # über je zehn Schritte gemittelt
 			var from := p.position
-			await wait(10.0 / 60.0)
+			var slid := false   # an einer Kante, die zu steil zum Stehen ist, rutscht man ab
+			for f in 10:
+				await wait(1.0 / 60.0)
+				slid = slid or not p.is_on_floor()
 			g.stats[1].hp = 100.0   # wer gebissen wird und stirbt, wacht anderswo auf
-			if p.position.y - from.y > -0.5:   # wer eine Kante hinunterfällt, läuft nicht
+			if p.position.y - from.y > (0.0 if slid else -0.5):   # wer eine Kante hinunterfällt, läuft nicht
 				top = maxf(top, Vector2(p.position.x - from.x, p.position.z - from.z).length() * 6.0)
 	check(top > 4.0 and top < 4.8, "Lauftempo quer über die Insel höchstens %.1f m/s" % top)
 	put(Vector3(0, 50.3, 0))

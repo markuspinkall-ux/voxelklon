@@ -280,6 +280,10 @@ func _wheel(d: int) -> void:
 func _eat() -> void:
 	if _fill():
 		return
+	if item() == "map":
+		unrolled.emit()
+	elif item() == "ink":
+		dyeing.emit()
 	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
 		eating = 0.9
 		game.srv_eat.rpc_id(1, sel)
@@ -650,6 +654,8 @@ func tearing() -> bool:
 
 var doomed := []          # Nummern der Teile, die beim Abreissen fallen
 signal smelting
+signal unrolled   # Schatzkarte ansehen
+signal dyeing     # mit Tinte die Flagge gestalten
 var doomed_for := 0
 var doom_mat: StandardMaterial3D
 

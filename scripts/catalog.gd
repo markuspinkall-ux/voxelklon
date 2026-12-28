@@ -64,6 +64,7 @@ const ITEMS := {
 	"cartridge": {"name": "Patrone", "max": 12, "model": "cartridge", "hold": [Vector3(0.5, 0.95, 0.45), Vector3(-20, 20, -25), 0.7]},
 	"rum": {"name": "Rumflasche", "max": 4, "model": "rum", "food": [0.0, 10.0], "drunk": true, "hold": [Vector3(0.55, 1.05, 0.5), Vector3(8, 20, 0), 0.8]},
 	"ink": {"name": "Tinte", "max": 16, "model": "ink", "hold": [Vector3(0.6, 0.95, 0.5), Vector3(12, 20, 0), 0.8]},
+	"map": {"name": "Schatzkarte", "max": 1, "model": "map", "hold": [Vector3(0.42, 0.72, 0.5), Vector3(62, 8, 4), 0.8]},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
 	"finger": {"name": "Arnis Wurstfinger", "max": 1, "model": "finger", "stuck": true, "hold": [Vector3(0.55, 1.0, 0.5), Vector3(-20, 200, 0), 0.8]},
 }
@@ -86,6 +87,7 @@ const RECIPES := [
 	{"out": "bullet", "need": {"ore": 3}, "at": "furnace"},
 	{"out": "paper", "n": 2, "need": {"bucket_full": 1, "leaf": 4}, "back": "bucket"},
 	{"out": "cartridge", "need": {"bullet": 1, "powder": 2, "paper": 1}},
+	{"out": "map", "need": {"ink": 1, "paper": 1}},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -117,6 +119,7 @@ const THINGS := {
 	"bones": {"kind": "deco", "name": "Skelett", "model": "bones", "lean": true, "soft": true, "col": [[Vector3(0, 0.2, 0.1), Vector3(1.0, 0.5, 1.8)]]},
 	"bones_tree": {"kind": "deco", "name": "Skelett", "model": "bones_tree", "lean": true, "soft": true, "col": [[Vector3(0, 0.45, 0.35), Vector3(0.8, 0.9, 1.2)]]},
 	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
+	"treasure": {"kind": "chest", "name": "Vergrabene Truhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
 	"furnace": {"kind": "furnace", "name": "Schmelzofen", "model": "furnace", "col": [[Vector3(0, 0.55, -0.05), Vector3(1.9, 1.1, 1.9)], [Vector3(0, 1.3, -0.25), Vector3(1.1, 0.7, 1.1)], [Vector3(0, 0.2, 1.63), Vector3(0.55, 0.4, 1.4)]]},
@@ -155,6 +158,7 @@ const CLAYS := ["h_clay", "h_clay_door", "h_clay_window", "h_clay_cover", "h_cla
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
 const LOOT := [["gold", 8, 25], ["wood", 8, 16], ["rope", 3, 6]]
 const LOOT_EXTRA := [["bamboo", 4, 8], ["leaf", 6, 12], ["flint", 1, 3]]
+const HOARD := [["gold", 40, 80], ["powder", 6, 10], ["ore", 6, 10], ["ball", 4, 8], ["rum", 1, 2]]   # vergraben, siehe Treasure
 const FINGER_CHANCE := 0.8   # Arnis Wurstfinger findet jeder nur einmal und wird ihn nicht mehr los ("stuck")
 const POWDER := ["powder", 2, 5]   # liegt in jeder zweiten Truhe
 const POWDER_ORE := 2   # aus einem Brocken im Stollen
@@ -282,7 +286,7 @@ static var red_mat: StandardMaterial3D
 
 static func item_model(item: String) -> Node3D:
 	var d: Dictionary = ITEMS[item]
-	var m := scene(d.model)
+	var m := MapSheet.model() if item == "map" else scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
 			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()

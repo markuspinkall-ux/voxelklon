@@ -1,7 +1,7 @@
 extends Node
 ## Zeichnet die Symbole für Inventar und Bauleiste aus den Modellen nach ui/icons/.
 ## xvfb-run godot --path . --rendering-method gl_compatibility -- --bot=res://tools/make_icons.gd
-const TURN := {"spear": Vector3(0, 0, -45), "pick": Vector3(0, 90, -30), "saber": Vector3(-40, 90, 0), "cartridge": Vector3(0, 0, -35), "paper": Vector3(50, 30, 0), "bullet": Vector3(25, 30, 0), "blueprint": Vector3(0, 15, 35), "pistol": Vector3(0, 90, 0), "shovel": Vector3(0, 25, -40), "bamboo": Vector3(0, 0, -40),
+const TURN := {"spear": Vector3(0, 0, -45), "pick": Vector3(0, 90, -30), "saber": Vector3(-40, 90, 0), "cartridge": Vector3(0, 0, -35), "paper": Vector3(50, 30, 0), "bullet": Vector3(25, 30, 0), "map": Vector3(62, 0, 0), "blueprint": Vector3(0, 15, 35), "pistol": Vector3(0, 90, 0), "shovel": Vector3(0, 25, -40), "bamboo": Vector3(0, 0, -40),
 	"boat": Vector3(20, 60, 0), "spyglass": Vector3(0, 70, 25), "hammock": Vector3(0, 20, 0), "fish_raw": Vector3(0, 90, 15), "fish_cooked": Vector3(0, 90, 15), "tuna_raw": Vector3(0, 90, 15), "tuna_cooked": Vector3(0, 90, 15)}
 
 func _ready() -> void:
