@@ -537,12 +537,13 @@ func _ready() -> void:
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
 	get_tree().quit(mini(fails, 1))
 
-## Steuern wie ein Spieler: Bug auf das Ziel, dicht davor Segel einholen
+## Steuern wie ein Spieler: Bug auf das Ziel, dicht davor Segel einholen.
+## Vor den größten Inseln ist es schon knapp 100 m vor der Mitte zu flach, dort gilt das Ziel als erreicht.
 func _sail_to(goal: Vector2, stop: float) -> bool:
 	for i in 1600:
 		var b := g.big
 		var d := goal - Vector2(b.position.x, b.position.z)
-		if d.length() < stop or (i > 20 and p.way == 0.0 and d.length() < stop + 60.0):
+		if d.length() < stop or (i > 20 and p.way == 0.0 and d.length() < stop + 70.0):
 			break
 		var off := angle_difference(b.rotation.y, atan2(d.x, d.y))
 		p.bot_wish = Vector3(-clampf(off * 3.0, -1.0, 1.0), 0, -1.0 if absf(off) < 0.6 else (1.0 if p.sail > 0.1 else -0.001))
@@ -554,7 +555,7 @@ func _sail_to(goal: Vector2, stop: float) -> bool:
 			break
 	p.bot_wish = Vector3.ZERO
 	await wait(5.0)
-	return Vector2(g.big.position.x, g.big.position.z).distance_to(goal) < stop + 65.0
+	return Vector2(g.big.position.x, g.big.position.z).distance_to(goal) < stop + 75.0
 
 func _helm() -> void:
 	p.deck = ShipDeck.HELM
