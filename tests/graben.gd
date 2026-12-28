@@ -164,7 +164,7 @@ func _ready() -> void:
 			p.bot_wish = up.rotated(Vector3.UP, way * PI / 2)
 			await wait(1.1)
 			p.bot_wish = Vector3.ZERO
-			if Vector2(p.position.x - c.x, p.position.z - c.z).length() > 1.7 and depth(p.position) < 0.3:
+			if Vector2(p.position.x - c.x, p.position.z - c.z).length() > 1.7:   # weiter als der Rand. Dahinter kann schon das nächste Loch liegen
 				out += 1
 				uphill += int(way == 0)
 			if p.position.y < g.height(p.position.x, p.position.z) - 0.1:
