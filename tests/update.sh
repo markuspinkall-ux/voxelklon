@@ -5,8 +5,9 @@ case "$(uname)" in Linux) win=;; *) win=1;; esac
 PY=python3; command -v python3 >/dev/null || PY=python
 T="$PWD/build/update-test"; P="${PAKET:-$PWD/build/paket}"; PORT="${1:-25950}"
 rm -rf "$T"; mkdir -p "$T/web" "$T/spiel" "$T/daten"; touch "$PWD/build/.gdignore"
-if [ $win ]; then N=hijacked-ship-windows.zip; X="$T/spiel/HijackedShip/HijackedShip.exe"; unzip -q "$P/$N" -d "$T/spiel"
+if [ $win ]; then N=hijacked-ship-windows.zip; X="$T/spiel/HijackedShip/HijackedShip.exe"; $PY -m zipfile -e "$P/$N" "$T/spiel"
 else N=hijacked-ship-linux.tar.gz; X="$T/spiel/HijackedShip.x86_64"; tar xzf "$P/$N" -C "$T/spiel"; export XDG_DATA_HOME="$T/daten"; fi
+[ -f "$X" ] || { echo "FEHLER  Paket ließ sich nicht entpacken"; exit 1; }
 r=0
 pruefe() { if eval "$2"; then echo "ok      $1"; else echo "FEHLER  $1"; r=1; tail -5 "$T/aus"; fi; }
 release() { # Version, Datei
