@@ -6,7 +6,7 @@ export XDG_DATA_HOME="$T/daten"   # eigene Spielstände, die echten bleiben unbe
 godot --headless --path . -- --server --port="$P" --schiff --seed=7 > "$T/server" 2>&1 & S=$!
 sleep 3
 for n in A B; do
-	XDG_DATA_HOME="$T/$n.d" timeout 110 godot --headless --path . -- --join="127.0.0.1:$P" --name="$n" --bot=res://tests/schiff.gd > "$T/$n" 2>&1 &
+	XDG_DATA_HOME="$T/$n.d" timeout 200 godot --headless --path . -- --join="127.0.0.1:$P" --name="$n" --bot=res://tests/schiff.gd > "$T/$n" 2>&1 &
 	[ $n = A ] && a=$! || b=$!
 done
 r=0

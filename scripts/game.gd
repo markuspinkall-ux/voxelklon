@@ -1488,6 +1488,14 @@ func boat_room(p: Vector3, yaw: float) -> float:
 		room = minf(room, ShipDeck.gap(s.position, s.rotation.y, p) - 1.6)
 	return room
 
+## Das Fischerboot bleibt an der Küste. Nur wenn der eigene Einmaster woanders liegt, darf es hinaus, um ihn zu holen.
+func boat_free(p: Vector3, crew: int) -> bool:
+	var s := crew_ship(crew)
+	if s == null or s.data.stage < Catalog.SHIP.size() or Vector2(p.x, p.z).length() > Isles.EDGE:
+		return false
+	var isle := isle_of(p)
+	return isle_of(s.position) != isle or isle.from_mid(s.position) > Catalog.BOAT_LIMIT + 30.0
+
 ## Wer rudert, meldet den Weg des Boots. Der Server prüft Platz und Tempo und gibt ihn weiter.
 @rpc("any_peer", "call_local", "unreliable_ordered")
 func srv_boat(pos: Vector3, yaw: float) -> void:
@@ -1496,7 +1504,7 @@ func srv_boat(pos: Vector3, yaw: float) -> void:
 	if b == null or b.data[0] != id or not pos.is_finite() or not is_finite(yaw):
 		return
 	pos.y = Catalog.BOAT_Y
-	if id != 1 and (pos.distance_to(b.position) > 4.0 or isle_of(pos).from_mid(pos) > Catalog.BOAT_LIMIT + 1.0 or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
+	if id != 1 and (pos.distance_to(b.position) > 4.0 or (isle_of(pos).from_mid(pos) > maxf(Catalog.BOAT_LIMIT + 1.0, isle_of(pos).from_mid(b.position) + 0.1) and not boat_free(pos, stats[id].crew)) or boat_room(pos, yaw) < minf(boat_room(b.position, b.rotation.y), 0.0) - 0.3):
 		return
 	b.position = pos
 	b.rotation.y = yaw
@@ -1754,6 +1762,10 @@ func _players_tick(dt: float) -> void:
 			if s.respawn <= 0.0:
 				s.merge({"alive": true, "hp": 70.0, "air": 100.0, "hunger": maxf(s.hunger, 40.0), "thirst": maxf(s.thirst, 40.0)}, true)
 				_put(id, _wake_up(id))
+				var ship_ := crew_ship(s.crew)
+				if ship_ and ship_.data.stage >= Catalog.SHIP.size() and ship_.position.distance_to(players[id].net_pos) > 150.0:
+					var isle := isle_of(ship_.position)
+					_tell(id, "Euer Schiff liegt noch %s. Die Seekarte (M) zeigt es, mit dem Fischerboot kommt ihr hin." % ("bei „%s“" % isle_name(isle) if isle.from_mid(ship_.position) < Isles.DOZE else "auf See"), Color(1, 0.75, 0.5))
 			continue
 		# Luft reicht beim Tauchen für 35 Sekunden
 		if players[id].net_pos.y + Player.EYE < Terrain.WATER - 0.05:

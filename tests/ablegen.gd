@@ -14,14 +14,21 @@ func _ready() -> void:
 	for c in g.crabs.values():
 		c.queue_free()
 	g.crabs.clear()
+	for f in g.fishes.values():   # schwimmen sonst vor das Abgelegte
+		f.queue_free()
+	g.fishes.clear()
+	g.second_t = 1e9   # sonst spült das Meer nebenbei Steine an, die dann davorliegen
 	var t := g.terrain
 	for e in all(func(o): return o.def.kind == "pickup"):   # nur was hier abgelegt wird
 		g._all("cl_gone", [e.id, false])
 	var palm: Thing = all(func(o): return o.type == "palm" and o.position.y > 2.5)[0]
 	var pile: Thing = all(func(o): return o.type == "pile")[0]
 	var keg: Thing = all(func(o): return o.type == "barrel")[0]
+	var bay := 2.0   # eine Bucht ohne das Schiff
+	while t.coast_at(bay, 5.0).distance_to(g.big.position) < 25.0:
+		bay += 0.3
 	var spots := {"am Strand": t.coast_at(0.5, -5.0), "am Hang": _steep(), "vor der Palme": palm.position + Vector3(0, 0, 1.3), "vor dem Steinhaufen": pile.position + Vector3(0, 0, 1.5),
-		"vor dem Fass": keg.position + Vector3(0, 0, 1.2), "im flachen Wasser": t.coast_at(2.0, 5.0), "im tiefen Wasser": t.coast_at(2.0, 45.0), "im Stollen": t.mine_spot(Vector3(0, 0.1, -6))}
+		"vor dem Fass": keg.position + Vector3(0, 0, 1.2), "im flachen Wasser": t.coast_at(bay, 5.0), "im tiefen Wasser": t.coast_at(bay, 45.0), "im Stollen": t.mine_spot(Vector3(0, 0.1, -6))}
 	for where in spots:
 		await _all_items(where, spots[where])
 	await _long()
@@ -80,6 +87,10 @@ func _all_items(where: String, spot: Vector3) -> void:
 ## Speer und anderes Langes liegt und ist von der Spitze bis zum Ende greifbar
 func _long() -> void:
 	var spot := g.terrain.coast_at(0.5, -5.0)
+	for i in 40:   # die Fässer werden später noch gezählt
+		if all(func(o): return (o.type in Game.FLOTSAM or o.type == "ship") and o.position.distance_to(spot) < (20.0 if o.type == "ship" else 6.0)).is_empty():
+			break
+		spot = g.terrain.coast_at(0.5 + i * 0.15, -5.0)
 	for o in g.things.values():   # freies Feld, sonst steht zufällig etwas davor
 		if o.type != "mine" and o.position.distance_to(spot) < 5.0:
 			g._all("cl_gone", [o.id, false])
