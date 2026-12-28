@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cpja5pkj4jfur"
-path="res://.godot/imported/spring.glb-8ade80c53c70d39583e27335a8e0e4cf.scn"
+uid="uid://c34ov3mjq4t6m"
+path="res://.godot/imported/mussel_open.glb-0a0049ad146bbd494bd8a5752de9956a.scn"
 
 [deps]
 
-source_file="res://models/spring.glb"
-dest_files=["res://.godot/imported/spring.glb-8ade80c53c70d39583e27335a8e0e4cf.scn"]
+source_file="res://models/mussel_open.glb"
+dest_files=["res://.godot/imported/mussel_open.glb-0a0049ad146bbd494bd8a5752de9956a.scn"]
 
 [params]
 

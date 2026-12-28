@@ -72,14 +72,16 @@ static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vect
 	return out
 
 ## Die Steinwand, die zur anvisierten Holzwand passt
-static func stone(game: Game, from: Vector3, dir: Vector3, look: Node) -> String:
+static func stone(game: Game, from: Vector3, dir: Vector3, look: Node, low: bool) -> String:
+	var end := "_low" if low else ""
+	var kinds := ["h_stone" + end, "h_stone_door" + end, "h_stone_window" + end]
 	if is_instance_valid(look) and look is Thing:
-		for t in Catalog.STONES:
+		for t in kinds:
 			if look.type == Catalog.THINGS[t].on or look.type == t:
 				return t
 	var best := 9.0
-	var out := "h_stone"
-	for t in Catalog.STONES:
+	var out: String = kinds[0]
+	for t in kinds:
 		var a := aim(game, t, from, dir, Vector3.ZERO, 0.0)
 		if a.parent != 0:
 			var m: Vector3 = a.pos + Vector3.UP * 1.3

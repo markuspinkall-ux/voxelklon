@@ -159,12 +159,12 @@ func house(at: Vector3) -> void:
 		add.call("h_roof", Vector3(i * 3, 2.8, 0), PI)
 
 ## Haus, vorn und rechts mit Stein verstärkt
-func stone_house(at: Vector3) -> void:
+func stone_house(at: Vector3, half := false) -> void:
 	house(at)
 	for t in g.things.values():
 		if t.def.get("slot", "") == "wall" and (t.rotation.y == 0.0 or absf(t.rotation.y - PI / 2) < 0.01):
 			for k in Catalog.STONES:
-				if Catalog.THINGS[k].on == t.type:
+				if Catalog.THINGS[k].on == t.type and k.ends_with("_low") == half:
 					g._spawn(k, t.position, t.rotation.y, t.id, 1.0, null, 1)
 
 func v_steinhaus() -> void:
@@ -172,6 +172,25 @@ func v_steinhaus() -> void:
 	var at := shore(0.5, 26.0)
 	stone_house(at)
 	free_cam(at + Vector3(8, 3.0, 11), at + Vector3(2.0, 1.5, 2.5))
+
+func v_steinhaus_halb() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var at := shore(0.5, 26.0)
+	stone_house(at, true)
+	free_cam(at + Vector3(6.5, 2.4, 9), at + Vector3(1.5, 1.3, 2.5))
+func v_muscheln() -> void:
+	g.clock = Catalog.DAY * 0.2
+	var t: Thing = g.things.values().filter(func(o): return o.type == "p_mussel_raw" and o.position.y > -0.8)[0]
+	free_cam(t.position + Vector3(0.45, 0.42, 0.45), t.position)
+func v_h_muscheln() -> void: _hand("mussel_raw")
+func v_h_muscheln_gar() -> void: _hand("mussel_cooked")
+func _spring(from: Vector3, to: Vector3) -> void:
+	g.clock = Catalog.DAY * 0.2
+	var s: Thing = g.things.values().filter(func(t): return t.type == "spring")[0]
+	clear(s.position + s.basis * from * 0.6, 2.2)
+	free_cam(s.to_global(from), s.to_global(to))
+func v_quelle() -> void: _spring(Vector3(1.4, 1.75, 3.0), Vector3(0, 0.4, -0.3))
+func v_quelle_weit() -> void: _spring(Vector3(-3.4, 2.4, 6.0), Vector3(0, 0.5, 0))
 
 func v_stein_nah() -> void:
 	g.clock = Catalog.DAY * 0.2

@@ -76,6 +76,23 @@ func _shaper(map_seed: int) -> Callable:
 		h = minf(h, 1.5) + smoothstep(13.0 * k, 40.0 * k, d) * (3.0 + noise.get_noise_2d(p.x, p.y) * tall)
 		return maxf(h, 0.35) if d > 4.0 else h
 
+## Größter Höhenunterschied im Umkreis r
+func slope(x: float, z: float, r: float) -> float:
+	var out := 0.0
+	for k in 8:
+		var d := Vector2.from_angle(k * TAU / 8) * r
+		out = maxf(out, absf(height(x + d.x, z + d.y) - height(x, z)))
+	return out
+
+## Boden rund um einen Ort einebnen
+func flatten(p: Vector3, r: float) -> void:
+	var y := height(p.x, p.z)
+	for iz in N:
+		for ix in N:
+			var d := Vector2(ix * STEP - HALF + mid.x - p.x, iz * STEP - HALF + mid.y - p.z).length()
+			if d < r + 4.0:
+				heights[iz * N + ix] = lerpf(y, heights[iz * N + ix], smoothstep(r, r + 4.0, d))
+
 ## Radius der Wasserlinie in dieser Richtung
 func shore(angle: float) -> float:
 	var d := Vector2.from_angle(angle)

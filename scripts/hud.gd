@@ -684,7 +684,7 @@ func _process(_dt: float) -> void:
 		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type in Catalog.STONES else Catalog.BUILD_BAR[p.piece])
 		var d: Dictionary = Catalog.THINGS[type] if type != "" else {}
 		var why: String = p.spot.get("why", "")
-		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: drehen, X: abreißen, B: fertig"]
+		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: %s, X: abreißen, B: fertig" % (("volle Höhe" if p.low else "halbe Höhe") if type in Catalog.STONES else "drehen")]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
 	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""

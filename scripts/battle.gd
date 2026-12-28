@@ -11,10 +11,12 @@ const FLOOD := 1.0 / 420.0 # je Leck und Sekunde
 const PUMP := 1.0 / 45.0   # so schnell läuft es ab, wenn alles dicht ist
 const PATCH := 2           # Holz je Leck
 const STORE := 18
+const DOWN := 9.0          # Sekunden bis zum Untergang
 
 var game: Game
 var raiders := {}          # Nummer → Raider
 var shots := []            # fliegende Kugeln: [Ort, Tempo, Zeit, Schiff, Kugel im Bild]
+var going := {}            # Server: sinkende Schiffe und wie viele Sekunden ihnen bleiben
 var loading := {}          # "Schiff/Platz" → Zeitpunkt, ab dem wieder geschossen werden kann
 var next_raider := 1
 var calm := 200.0          # Server: Sekunden bis zum nächsten Feind
@@ -161,7 +163,7 @@ func srv_patch() -> void:
 	var id := game._acting()
 	var s := game.ship_of(id) if id != 0 else null
 	var i := leak_at(s, game.players[id].deck) if s else -1
-	if i < 0:
+	if i < 0 or s.data.has("sinking"):
 		return
 	var inv: Inv = game.stats[id].inv
 	if inv.count("wood") < PATCH:
@@ -372,15 +374,39 @@ func _flood(dt: float) -> void:
 	for s in game.ships.values():
 		var w: float = s.data.get("water", 0.0)
 		var n: int = s.data.get("leaks", []).size()
+		if s.data.has("sinking") or w >= 1.0:
+			_founder(s)
+			continue
 		var to := clampf(w + (n * FLOOD if n > 0 else -PUMP) * dt, 0.0, 1.0)
 		if to != w:
 			s.data["water"] = to
 			for r in game.roster:
 				if r != 1:
 					cl_water.rpc_id(r, s.id, to)
-			if to >= 1.0:
+			if w < 0.6 and to >= 0.6:
 				for o in s.data.get("aboard", []):
-					game._tell(o, "Der Laderaum ist vollgelaufen, das Schiff kommt kaum noch voran. Dichtet die Lecks ab!", Color(1, 0.5, 0.4))
+					game._tell(o, "Der Laderaum läuft voll! Dichtet die Lecks ab, sonst sinkt das Schiff.", Color(1, 0.5, 0.4))
+			if to >= 1.0:
+				_founder(s)
+
+## Vollgelaufen: Das Schiff geht mit Mann und Maus unter. Kanonen und Ladung sind weg, die Blaupause auf dem Tisch bleibt.
+func _founder(s: Thing) -> void:
+	if not s.data.has("sinking"):
+		game._halt(s)
+		_change(s, {"sinking": true, "helm": 0, "water": 1.0})
+		going[s.id] = DOWN
+		game._all("cl_sound", ["timber", s.net_pos])
+		game._say_crew(s.crew, "Euer Einmaster sinkt!", Color(1, 0.5, 0.4))
+		return
+	going[s.id] = going.get(s.id, DOWN) - 1.0
+	if going[s.id] > 0.0:
+		return
+	going.erase(s.id)
+	for id in s.data.aboard.duplicate():
+		if game.stats.has(id) and game.stats[id].alive:
+			game._die(id, "ist mit dem Schiff untergegangen")
+	game._say_crew(s.crew, "Das Schiff ist verloren, mit allen Kanonen und der Ladung. Die Blaupause habt ihr noch.", Color(1, 0.7, 0.5))
+	game._all("cl_gone", [s.id, false])
 
 @rpc("authority", "unreliable_ordered")
 func cl_water(sid: int, w: float) -> void:
@@ -457,6 +483,7 @@ func clear() -> void:
 			e[4].queue_free()
 	shots.clear()
 	loading.clear()
+	going.clear()
 
 ## Tiefes Wasser, weit genug von jeder Insel
 func open_sea(p: Vector3) -> bool:

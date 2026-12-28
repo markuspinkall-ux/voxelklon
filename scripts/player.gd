@@ -44,6 +44,7 @@ var scope := 0.0          # wie weit das Fernglas am Auge ist, 0 bis 1
 var scope_wish := false
 var piece := 0
 var turn := 0.0
+var low := false
 var ghost: Node3D
 var ghost_type := ""
 var ghost_mat: StandardMaterial3D
@@ -238,7 +239,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		match k:
 			KEY_B: set_building(not building)
-			KEY_R: turn += PI / 2
+			KEY_R:
+				if building and not tearing() and Catalog.BUILD_BAR[piece] in Catalog.STONES:
+					low = not low   # Steinwand ganz oder nur halb hoch
+				else:
+					turn += PI / 2
 			KEY_E: use()
 			KEY_F:
 				if game.aboard(peer) and alive():
@@ -706,7 +711,7 @@ func plan() -> String:
 		if tearing():
 			return ""
 		var type: String = Catalog.BUILD_BAR[piece]
-		return Building.stone(game, cam.global_position, -cam.global_basis.z, look) if type in Catalog.STONES else type
+		return Building.stone(game, cam.global_position, -cam.global_basis.z, look, low) if type in Catalog.STONES else type
 	if Catalog.PLACE.has(item()):
 		return Catalog.PLACE[item()]
 	if item() == "blueprint" and game.ship() == null:

@@ -29,6 +29,7 @@ var hook: Node3D              # sein Anker und das Seil daran
 var line: MeshInstance3D
 var sunk := 0.0               # wie weit der Anker unten ist
 var roll := 0.0
+var drown := 0.0              # seit wann das Schiff sinkt
 var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
 var light: OmniLight3D
@@ -91,9 +92,11 @@ static func make_model(t: String) -> Node3D:
 	if d.kind == "pickup":
 		return Catalog.item_model(d.item)
 	if d.has("hole"):
-		return Stonework.model(d.hole)
+		return Stonework.model(d.hole, d.get("top", Catalog.WALL_H))
 	if t == "mine":
 		return Mine.model()
+	if t == "spring":
+		return Spring.model()
 	if t == "powder":
 		return Mine.rock(Color(0.2, 0.19, 0.2))
 	var m := Catalog.scene(d.model)
@@ -134,20 +137,6 @@ func _visual() -> void:
 	elif type == "h_floor":
 		if game and position.y - game.height(position.x, position.z) < 2.2:
 			model.add_child(Catalog.scene("house#h_stilts"))
-	elif def.kind == "spring":
-		var w := MeshInstance3D.new()
-		var c := CylinderMesh.new()
-		c.top_radius = 1.2
-		c.bottom_radius = 1.2
-		c.height = 0.02
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.12, 0.42, 0.5)
-		m.roughness = 0.05
-		m.metallic = 0.2
-		c.material = m
-		w.mesh = c
-		w.position.y = 0.16
-		model.add_child(w)
 	elif def.kind == "fire":
 		_flames()
 	elif def.kind == "ship":
@@ -415,6 +404,9 @@ func _sail(dt: float) -> void:
 		else:
 			position = net_pos
 			rotation.y = net_yaw
+	if data.has("sinking"):
+		drown += dt
+		position.y = Catalog.SHIP_Y - 10.0 * smoothstep(0.0, Battle.DOWN + 1.0, drown)
 	if model == null:
 		return
 	var manned: bool = not data.get("aboard", []).is_empty()
@@ -435,6 +427,9 @@ func _sail(dt: float) -> void:
 	roll += dt
 	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 - net_speed * 0.0016) * afloat, minf(1, dt * 3))
 	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
+	if drown > 0.0:   # der Bug geht zuerst unter
+		model.rotation.x = 0.22 * smoothstep(0.0, 6.0, drown)
+		model.rotation.z = 0.12 * smoothstep(1.0, 7.0, drown)
 	model.position.y = (sin(roll * 1.1) * 0.03 - data.get("water", 0.0) * 0.35) * afloat   # voll liegt es tiefer
 	var water: float = data.get("water", 0.0)
 	var pool: MeshInstance3D = inside.get_node("Bilge")

@@ -157,3 +157,17 @@ func _fight() -> void:
 	check(s.data.water < w, "Das Wasser läuft ab")
 	await wait(45.0)
 	check(s.data.water == 0.0 and g.ship_limit(s) == Catalog.SHIP_SPEED, "Trocken und wieder schnell")
+	# Niemand flickt: Das Schiff sinkt
+	var plan: bool = g.has_plan(1)
+	var d: Dictionary = s.data.duplicate(true)
+	d.merge({"leaks": [Vector3(2.7, 2, 1.7)], "water": 0.995}, true)
+	g._set_data(s.id, d)
+	await wait(4.0)
+	check(s.data.has("sinking") and g.ship_limit(s) == 0.0 and g.stats[1].alive, "Vollgelaufen, das Schiff sinkt")
+	await wait(3.0)
+	check(s.position.y < Catalog.SHIP_Y - 1.0 and p.position.y < 3.0, "Es geht mit allen an Bord unter")
+	var nr := s.id
+	await wait(6.0)
+	check(not g.things.has(nr) and g.crew_ship(1) == null and not g.stats[1].alive and not g.aboard(1), "Schiff weg, Spieler tot")
+	await wait(9.0)
+	check(g.stats[1].alive and p.position.distance_to(g.spawn_point(1)) < 4.0 and g.has_plan(1) == plan, "Auf der eigenen Insel aufgewacht, die Blaupause bleibt")

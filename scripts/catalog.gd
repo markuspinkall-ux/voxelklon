@@ -38,6 +38,8 @@ const ITEMS := {
 	"fish_cooked": {"name": "Gebratener Fisch", "max": 16, "model": "fish", "tint": Color(0.75, 0.5, 0.3), "food": [40.0, 20.0]},
 	"tuna_raw": {"name": "Roher Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "cooks": "tuna_cooked"},
 	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
+	"mussel_raw": {"name": "Rohe Muscheln", "max": 32, "model": "mussel", "cooks": "mussel_cooked"},
+	"mussel_cooked": {"name": "Gebratene Muscheln", "max": 32, "model": "mussel_open", "food": [18.0, 12.0]},
 	"coconut": {"name": "Kokosnuss", "max": 16, "model": "coconut", "food": [8.0, 30.0]},
 	"campfire": {"name": "Lagerfeuer", "max": 8, "model": "campfire", "zoom": 0.4},
 	"desk": {"name": "Tisch", "max": 4, "model": "desk", "zoom": 0.35},
@@ -82,7 +84,7 @@ const THINGS := {
 	"powder": {"kind": "node", "name": "Schwarzpulver", "model": "ore", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 0.3, 0), Vector3(0.75, 0.6, 0.65)]]},
 	# Feste Dinge
 	"mine": {"kind": "mine", "name": "Stollen", "col": []},
-	"spring": {"kind": "spring", "name": "Quelle", "model": "spring", "col": [[Vector3(0, 0.1, 0), Vector3(2.7, 0.3, 2.7)]]},
+	"spring": {"kind": "spring", "name": "Quelle", "col": [[Vector3(0, 0.05, 0.1), Vector3(2.7, 0.3, 2.6)], [Vector3(0, 0.55, -1.35), Vector3(1.9, 1.1, 0.7)]]},
 	"barrel": {"kind": "deco", "name": "Fass", "model": "flotsam#barrel", "col": [[Vector3(0, 0.47, 0), Vector3(0.75, 0.95, 0.75)]]},
 	"crate": {"kind": "deco", "name": "Kiste", "model": "flotsam#crate", "col": [[Vector3(0, 0.28, 0), Vector3(0.6, 0.57, 1)]]},
 	"anchor": {"kind": "deco", "name": "Anker", "model": "flotsam#anchor", "col": []},
@@ -103,10 +105,13 @@ const THINGS := {
 	"h_stone": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Steinwand", "hole": Rect2(), "mid": 1.3, "cost": {"stone": 8}, "col": [[Vector3(0, 1.35, 0.2), Vector3(3.1, 2.7, 0.22)]]},
 	"h_stone_door": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 2.16), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF},
 	"h_stone_window": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Steinwand mit Fenster", "hole": Rect2(-0.72, 0.92, 1.44, 1.24), "mid": 1.3, "cost": {"stone": 6}, "col": STONE_HALF + [[Vector3(0, 0.46, 0.2), Vector3(1.44, 0.92, 0.22)]]},
+	"h_stone_low": {"kind": "build", "slot": "stone", "on": "h_wall", "name": "Halbhohe Steinwand", "hole": Rect2(), "top": 1.35, "mid": 1.3, "cost": {"stone": 4}, "col": [[Vector3(0, 0.67, 0.2), Vector3(3.1, 1.35, 0.22)]]},
+	"h_stone_door_low": {"kind": "build", "slot": "stone", "on": "h_doorway", "name": "Halbhohe Steinwand mit Tür", "hole": Rect2(-0.72, 0.0, 1.44, 1.35), "top": 1.35, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(-1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)], [Vector3(1.14, 0.67, 0.2), Vector3(0.84, 1.35, 0.22)]]},
+	"h_stone_window_low": {"kind": "build", "slot": "stone", "on": "h_window", "name": "Halbhohe Steinwand unter dem Fenster", "hole": Rect2(), "top": 0.92, "mid": 1.3, "cost": {"stone": 3}, "col": [[Vector3(0, 0.46, 0.2), Vector3(3.1, 0.92, 0.22)]]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
 const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone"]
-const STONES := ["h_stone", "h_stone_door", "h_stone_window"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
+const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü ein Eintrag, die Wand dahinter bestimmt die Form
 
 ## Inhalt der Schatztruhen: Gold, Holz und Seile sind immer dabei, manchmal noch anderes Baumaterial.
 ## Das Fernglas ist ein seltener Fund, und wer schon eins hat, findet kein zweites.
@@ -118,6 +123,7 @@ const POWDER_CHANCE := 0.5
 const EXTRA_CHANCE := 0.4
 const SPYGLASS_CHANCE := 0.04
 const CHESTS := 3
+const MUSSELS := 16   # Büschel je Insel
 
 ## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen
 const HANG_MIN := 2.0

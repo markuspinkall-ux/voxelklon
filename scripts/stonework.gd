@@ -20,16 +20,17 @@ static func _lines(marks: Array) -> Array:
 	return out
 
 ## hole: Öffnung für Tür oder Fenster, ohne Fläche bei einer geschlossenen Wand
-static func mesh(hole: Rect2) -> ArrayMesh:
-	if meshes.has(hole):
-		return meshes[hole]
+static func mesh(hole: Rect2, top := Catalog.WALL_H) -> ArrayMesh:
+	var key := [hole, top]
+	if meshes.has(key):
+		return meshes[key]
 	var relief: Image = load("res://textures/stone_h.png").get_image()
 	var deep := func(x: float, y: float) -> float:
 		var u := fposmod(x / Catalog.CELL, 1.0) * relief.get_width()
 		var v := fposmod(-y / Catalog.WALL_H, 1.0) * relief.get_height()
 		return FRONT + RELIEF * smoothstep(0.35, 0.95, relief.get_pixel(int(u) % relief.get_width(), int(v) % relief.get_height()).r)
 	var xs := _lines([-SIDE, hole.position.x, hole.end.x, SIDE] if hole.has_area() else [-SIDE, SIDE])
-	var ys := _lines([0.0, Catalog.WALL_H] if not hole.has_area() else ([0.0, hole.end.y, Catalog.WALL_H] if hole.position.y <= 0.0 else [0.0, hole.position.y, hole.end.y, Catalog.WALL_H]))
+	var ys := _lines([0.0, top] if not hole.has_area() or hole.end.y == top else ([0.0, hole.end.y, top] if hole.position.y <= 0.0 else [0.0, hole.position.y, hole.end.y, top]))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var w := xs.size()
@@ -77,12 +78,12 @@ static func mesh(hole: Rect2) -> ArrayMesh:
 		mat.roughness = 0.95
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	st.set_material(mat)
-	meshes[hole] = st.commit()
-	return meshes[hole]
+	meshes[key] = st.commit()
+	return meshes[key]
 
-static func model(hole: Rect2) -> Node3D:
+static func model(hole: Rect2, top := Catalog.WALL_H) -> Node3D:
 	var n := Node3D.new()
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh(hole)
+	mi.mesh = mesh(hole, top)
 	n.add_child(mi)
 	return n

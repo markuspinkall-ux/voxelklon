@@ -205,6 +205,7 @@ func _awake(nr: int) -> void:
 		_spawn_crab(t)
 	_stock(t)
 	_prowl(t)
+	_sow(t)
 
 @rpc("authority", "reliable")
 func cl_wake(nr: int, map: Dictionary, list: Array) -> void:
@@ -368,6 +369,24 @@ func _populate() -> void:
 		_spawn_crab(terrain)
 	_stock(terrain)
 	_prowl(terrain)
+	_sow(terrain)
+
+## Muschelbänke im flachen Wasser auffüllen
+func _sow(isle: Terrain, most := 99) -> void:
+	var near := []
+	for d in _thing_list():
+		if d[1] == "p_mussel_raw" and isle_of(d[2]) == isle:
+			near.append(d[2])
+	var lack := mini(most, Catalog.MUSSELS - near.size())
+	for tries in 200:
+		if lack <= 0:
+			return
+		var p := isle.coast_at(rng.randf() * TAU, rng.randf_range(1.5, 9.0))
+		if p.y > -0.3 or p.y < -1.5 or near.any(func(q): return q.distance_to(p) < 1.2) or ships.values().any(func(s): return s.position.distance_to(p) < 11.0):
+			continue
+		near.append(p)
+		_spawn("p_mussel_raw", p, rng.randf() * TAU, 0, rng.randi_range(1, 3))
+		lack -= 1
 
 ## Fische und Haie auffüllen
 func _stock(isle: Terrain) -> void:
@@ -554,7 +573,7 @@ func _load() -> bool:
 		var t := isles[nr]
 		var e: Dictionary = d.isles[nr]
 		t.unpack(e.map)
-		if not e.map.has("mine") and t.has_mine():
+		if not e.map.has("mine"):
 			for o in _open_mine(t, e.things, d):
 				e.things.append([next_id, o[0], o[1], o[2], float(Catalog.thing(o[0]).get("hp", 1)), 0, null, 0])
 				next_id += 1
@@ -595,6 +614,7 @@ func _load() -> bool:
 		_spawn_crab(terrain)
 	_stock(terrain)
 	_prowl(terrain)
+	_sow(terrain)
 	quiet = false
 	return true
 
@@ -611,8 +631,11 @@ func _open_mine(t: Terrain, list: Array, d: Dictionary) -> Array:
 	for k in d.known.values():
 		keep.append([k.pos, 10.0])
 	var before := t.heights.duplicate()
-	if not t.dig(keep, false) and not t.dig(keep.map(func(k): return [k[0], minf(k[1], 9.0)]), true):
-		return []
+	for o in list:   # das neue Becken der Quelle braucht ebenen Boden
+		if o[1] == "spring" and keep.all(func(k): return k[0] == o[2] or k[0].distance_to(o[2]) > 7.5):
+			t.flatten(o[2], 2.8)
+	if t.has_mine() and not t.dig(keep, false):
+		t.dig(keep.map(func(k): return [k[0], minf(k[1], 9.0)]), true)
 	var after := t.heights
 	var lift := func(p: Vector3) -> float:
 		var new := t.height(p.x, p.z)
@@ -1325,6 +1348,8 @@ func _grow() -> void:
 				_stock(isle)
 			if rng.randf() < 0.005:
 				_prowl(isle)
+			if rng.randf() < 0.01:
+				_sow(isle, 1)
 
 func _refill(isle: Terrain) -> void:
 	if things.values().filter(func(t): return t.type == "chest" and isle_of(t.position) == isle).size() < Catalog.CHESTS and rng.randf() < 0.003:
@@ -1529,7 +1554,7 @@ func srv_sails() -> void:
 
 ## Wie schnell das Schiff höchstens fährt: mit Anker gar nicht, ohne Segel treibt es nur, voll Wasser schleicht es
 func ship_limit(s: Thing) -> float:
-	return 0.0 if s.data.get("anchor", false) else (Catalog.SHIP_SPEED if s.data.get("sails", true) else 1.5) * (1.0 - 0.85 * s.data.get("water", 0.0))
+	return 0.0 if s.data.get("anchor", false) or s.data.has("sinking") else (Catalog.SHIP_SPEED if s.data.get("sails", true) else 1.5) * (1.0 - 0.85 * s.data.get("water", 0.0))
 
 var drift_t := 0.0
 

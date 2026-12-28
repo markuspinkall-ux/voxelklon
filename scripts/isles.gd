@@ -74,6 +74,8 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		var at := t.at(p.x, p.y)
 		if at.y < lo or at.y > hi or absf(t.height(p.x + 1, p.y) - at.y) > 0.75 or absf(t.height(p.x, p.y + 1) - at.y) > 0.75 or t.at_mouth(p.x, p.y):
 			continue
+		if type == "spring" and tries < 4000 and t.slope(p.x, p.y, 2.6) > 0.3:
+			continue   # das Becken braucht ebenen Boden
 		var free := true
 		for q in taken:
 			if Vector2(q.x - at.x, q.z - at.z).length_squared() < gap * gap:
