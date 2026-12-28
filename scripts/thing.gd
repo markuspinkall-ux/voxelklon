@@ -14,6 +14,8 @@ var model: Node3D
 var door: Node3D
 var door_shape: CollisionShape3D
 var lid: Node3D
+var level := 0.0      # Höhe ohne Seegang. position.y und die Neigung enthalten bei Schiff, Boot und Treibgut die Wellen, siehe Waves
+var afloat := false   # Fundstück, das auf offener See treibt
 var net_pos := Vector3.ZERO   # Boot: Ort und Richtung vom Server
 var net_yaw := 0.0
 var net_speed := 0.0          # Einmaster: Fahrt und Ruder
@@ -27,6 +29,7 @@ var cloth: ShaderMaterial
 var inside: Node3D            # Einrichtung des Einmasters
 var hook: Node3D              # sein Anker und das Seil daran
 var line: MeshInstance3D
+var surge: Breaker            # Brecher und Gischt
 var sunk := 0.0               # wie weit der Anker unten ist
 var roll := 0.0
 var drown := 0.0              # seit wann das Schiff sinkt
@@ -42,6 +45,7 @@ func setup(d: Array, visual: bool) -> void:
 	def = Catalog.thing(type)
 	position = d[2]
 	rotation.y = d[3]
+	level = position.y
 	net_pos = position
 	net_yaw = d[3]
 	hp = d[4]
@@ -52,6 +56,7 @@ func setup(d: Array, visual: bool) -> void:
 	match def.kind:
 		"pickup":
 			collision_layer = Catalog.L_PICKUP
+			afloat = position.y < Terrain.WATER - 1.0 and Waves.open(position.x, position.z) > 0.0
 			if Catalog.LONG.has(def.item):   # greifbar über die ganze Länge
 				var bar := BoxShape3D.new()
 				bar.size = Vector3(0.6, 0.6, Catalog.LONG[def.item] + 0.3)
@@ -467,12 +472,17 @@ func _process(dt: float) -> void:
 				c[0] = m
 	if def.kind == "boat" and game:
 		if not game.is_server and (data.is_empty() or data[0] != game.me):
+			position.y = level
 			position = position.lerp(net_pos, minf(1, dt * 10)) if position.distance_to(net_pos) < 6.0 else net_pos
+			level = position.y
 			rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 10))
+		_ride(Waves.pose(position, rotation.y, 1.6, 0.6))
 		roll += dt
 		if model:
 			model.position.y = sin(roll * 1.3) * 0.015
 			model.rotation = Vector3(sin(roll * 0.9) * 0.015, 0, sin(roll * 1.1) * 0.025)
+	if afloat:
+		position.y = level + Waves.at(position.x, position.z)
 	if def.kind == "ship" and game and data.stage >= Catalog.SHIP.size():
 		_sail(dt)
 	if model == null:
@@ -487,6 +497,15 @@ func _process(dt: float) -> void:
 	if light:
 		light.light_energy = 2.2 + sin(Time.get_ticks_msec() * 0.011) * 0.25 + sin(Time.get_ticks_msec() * 0.027) * 0.2
 
+## Ort ohne Seegang, so wird er gespeichert und gemeldet
+func rest() -> Vector3:
+	return Vector3(position.x, level, position.z)
+
+func _ride(wave: Vector3) -> void:
+	position.y = level + wave.x
+	rotation.x = wave.y
+	rotation.z = wave.z
+
 ## Der Einmaster unterwegs. Zwischen zwei Meldungen läuft er mit seiner letzten Fahrt weiter.
 func _sail(dt: float) -> void:
 	if data.get("helm", 0) != game.me or game.me == 0:
@@ -495,16 +514,29 @@ func _sail(dt: float) -> void:
 			net_yaw = wrapf(net_yaw + net_turn * lerpf(0.22, 0.42, clampf(absf(net_speed) / 5.0, 0.0, 1.0)) * dt, -PI, PI)
 			net_pos += Vector3(sin(net_yaw), 0, cos(net_yaw)) * net_speed * dt
 		if game.visual:
+			position.y = level
 			position = position.lerp(net_pos, minf(1, dt * 6)) if position.distance_to(net_pos) < 12.0 else net_pos
+			level = position.y
 			rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 6))
 		else:
 			position = net_pos
+			level = net_pos.y
 			rotation.y = net_yaw
 	if data.has("sinking"):
 		drown += dt
-		position.y = Catalog.SHIP_Y - 10.0 * smoothstep(0.0, Battle.DOWN + 1.0, drown)
+		level = Catalog.SHIP_Y - 10.0 * smoothstep(0.0, Battle.DOWN + 1.0, drown)
+	# Mit dem Seegang heben und neigen. Weil sich das ganze Schiff bewegt, gehen Besatzung, Kanonen und Laderaum mit.
+	var wave := Waves.pose(position, rotation.y, 7.5, 2.6, 0.85)
+	var hit := Waves.breaker(id, position) if not data.has("sinking") else {}
+	var push := Waves.jolt(hit, rotation.y)
+	_ride((wave + Vector3(0, push.x, push.y)) * (1.0 - smoothstep(0.0, 4.0, drown)))
 	if model == null:
 		return
+	if surge == null:
+		surge = Breaker.new()
+		surge.ship = self
+		add_child(surge)
+	surge.update(hit, dt)
 	var manned: bool = not data.get("aboard", []).is_empty()
 	reef = move_toward(reef, 1.0 if manned or not data.get("sails", true) else 0.0, dt * 0.6)
 	var rolled := 1.0 - clampf(absf(net_speed) / 5.0, 0.0, 1.0) if manned else 0.0
@@ -519,15 +551,15 @@ func _sail(dt: float) -> void:
 	line.position = Vector3(3.42, (4.4 + hook.position.y + 0.6) / 2.0, 7.4)
 	line.scale.y = 4.4 - hook.position.y - 0.6
 	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
-	var afloat := clampf((Catalog.SHIP_LAND - position.y) / 0.5, 0.0, 1.0)
-	var rough: float = 1.0 + game.weather.storm * 2.0 + game.weather.rain * 0.5   # im Gewitter schlingert es
+	var swims := clampf((Catalog.SHIP_LAND - level) / 0.5, 0.0, 1.0)
+	var rough: float = 1.0 + (game.weather.storm * 2.0 + game.weather.rain * 0.5) * (1.0 - Waves.open(position.x, position.z))   # im Gewitter schlingert es
 	roll += dt * lerpf(1.0, 1.25, game.weather.storm)
-	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 * rough - net_speed * 0.0016) * afloat, minf(1, dt * 3))
-	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 * rough + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
+	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 * rough - net_speed * 0.0016) * swims, minf(1, dt * 3))
+	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 * rough + net_turn * net_speed * 0.006) * swims, minf(1, dt * 2))
 	if drown > 0.0:   # der Bug geht zuerst unter
 		model.rotation.x = 0.22 * smoothstep(0.0, 6.0, drown)
 		model.rotation.z = 0.12 * smoothstep(1.0, 7.0, drown)
-	model.position.y = (sin(roll * 1.1) * 0.03 - data.get("water", 0.0) * 0.35) * afloat   # voll liegt es tiefer
+	model.position.y = (sin(roll * 1.1) * 0.03 - data.get("water", 0.0) * 0.35) * swims   # voll liegt es tiefer
 	var water: float = data.get("water", 0.0)
 	var pool: MeshInstance3D = inside.get_node("Bilge")
 	pool.visible = water > 0.005
@@ -536,7 +568,8 @@ func _sail(dt: float) -> void:
 		for e in [[Vector3(1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(-1.1, 0.0, 8.3), 50, 1.3, 0.9], [Vector3(0, 0.0, -8.6), 110, 5.0, 0.25]]:
 			spray.append(_foam(e))
 	for p in spray:
-		p.position.y = -position.y + 0.08
+		var at := to_global(Vector3(p.position.x, 0, p.position.z))
+		p.position.y = Waves.at(at.x, at.z) - at.y + 0.08
 		p.emitting = absf(net_speed) > 1.5
 		p.scale_amount_max = 0.6 + absf(net_speed) * 0.2
 

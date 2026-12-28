@@ -2,7 +2,7 @@ extends Node
 ## Die meisten Klänge werden beim Start berechnet. Aufnahmen von Tieren, Holz, Wetter und anderem kommen aus sounds/.
 
 const RATE := 22050
-const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "eat": 2, "drink": 2, "parrot": 4, "gull": 3, "cannon": 2, "hull": 2, "plunge": 1, "thunder": 2, "rumble": 2}   # Aufnahmen je Klang
+const FILES := {"hack": 3, "timber": 1, "bamboo": 3, "bamboo_break": 1, "grass": 3, "effort": 6, "eat": 2, "drink": 2, "parrot": 4, "gull": 3, "cannon": 2, "hull": 2, "plunge": 1, "breaker": 3, "thunder": 2, "rumble": 2}   # Aufnahmen je Klang
 var streams := {}
 
 func _ready() -> void:
@@ -166,8 +166,8 @@ func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
 	p.bus = "Ton"
 	p.stream = _one_of(n)
-	p.unit_size = 45.0 if n == "cannon" else 14.0
-	p.max_distance = 700.0 if n == "cannon" else (220.0 if n in ["hull", "plunge"] else 130.0)
+	p.unit_size = 45.0 if n == "cannon" else (22.0 if n == "breaker" else 14.0)
+	p.max_distance = 700.0 if n == "cannon" else (220.0 if n in ["hull", "plunge", "breaker"] else 130.0)
 	p.volume_db = db
 	p.pitch_scale = randf_range(0.92, 1.08)
 	p.finished.connect(p.queue_free)
