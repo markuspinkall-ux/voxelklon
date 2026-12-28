@@ -140,14 +140,14 @@ function clean_image(string $base64): ?string
 function mod_log(string $what): void
 {
     game_tables();
-    q('DELETE FROM mod_log WHERE at < ?', [time() - 365 * 86400]);
     q('INSERT INTO mod_log (at, by_name, what) VALUES (?, ?, ?)', [time(), current_user()['username'] ?? '?', mb_substr($what, 0, 400)]);
 }
 
-/** Hebt abgelaufene Sperren auf. */
+/** Hebt abgelaufene Sperren auf und löscht Protokolleinträge nach einem Jahr. */
 function bans_expire(): void
 {
     game_tables();
+    q('DELETE FROM mod_log WHERE at < ?', [time() - 365 * 86400]);
     foreach (q('SELECT user_id FROM account_bans WHERE ends_at IS NOT NULL AND ends_at <= ?', [time()])->fetchAll(PDO::FETCH_COLUMN) as $id) {
         ban_lift((int)$id);
     }
