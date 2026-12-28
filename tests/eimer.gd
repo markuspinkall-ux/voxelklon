@@ -27,13 +27,20 @@ func hold(n: String) -> void:
 
 func earth(at: Vector3, inland: Vector3) -> void:
 	await hold("shovel")
-	for i in 14:
+	var side := inland.cross(Vector3.UP)
+	for i in 80:   # neben Palmen, Quelle und am Strand geht es nicht
 		if have("earth") >= 4:
 			break
-		await go(at, inland * (3.0 + i * 0.3))
+		var way := inland * (3.0 + i % 10 * 0.8) + side * (i / 10 * 1.5 * (1 if i / 10 % 2 else -1))
+		var q := g.at(at.x + way.x + inland.x, at.z + way.z + inland.z)
+		var isle := g.isle_of(q)
+		if g.no_dirt(q) != "" or isle.pits.stab(isle, Vector2(q.x - isle.mid.x, q.z - isle.mid.y), g.rooted(q)).why != "":
+			continue
+		await go(at, way)
 		await aim(p.position + inland)
 		await frames(4)
-		if "ernten" in hud.prompt.text:   # hier steht ein Grasbüschel
+		# Ein Grasbüschel davor, oder der Blick trifft am Hang doch näher an Quelle oder Palme als gerechnet
+		if "ernten" in hud.prompt.text or "Zu nah" in hud.prompt.text:
 			continue
 		check("Erde stechen" in hud.prompt.text, "Im Gras steht: %s" % hud.prompt.text)
 		await mouse(MOUSE_BUTTON_LEFT)
