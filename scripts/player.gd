@@ -449,8 +449,9 @@ func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
 	var sp := 5.6 if active and Input.is_physical_key_pressed(KEY_SHIFT) else 3.8
 	if deck.y < 2.5 and game.big.data.get("water", 0.0) > 0.3:   # durchs Wasser waten
 		sp *= 0.6
-	walker.velocity.x = move_toward(walker.velocity.x, wish.x * sp, 40.0 * dt)
-	walker.velocity.z = move_toward(walker.velocity.z, wish.z * sp, 40.0 * dt)
+	var wash := _washed()
+	walker.velocity.x = move_toward(walker.velocity.x, wish.x * sp + wash.x, 40.0 * dt)
+	walker.velocity.z = move_toward(walker.velocity.z, wish.z * sp + wash.y, 40.0 * dt)
 	if not walker.is_on_floor():
 		walker.velocity.y -= 15.0 * dt
 	elif active and Input.is_physical_key_pressed(KEY_SPACE):
@@ -463,6 +464,18 @@ func _walk_deck(dt: float, wish: Vector3, active: bool) -> void:
 	if deck.y < 0.0:
 		deck = ShipDeck.BOARD
 		walker.position = ShipDeck.AWAY + deck
+
+## Ein Brecher spült einen über das offene Deck, bis die Bordwand hält. Am Steuer, in den Wanten, in der Koje und
+## im Laderaum steht man sicher. Tempo im Schiff gemessen: x, z
+func _washed() -> Vector2:
+	if deck.y < 3.9 or deck.y > 5.3 or deck.z < -4.0:
+		return Vector2.ZERO
+	var b := Waves.breaker(game.big.id, game.big.position)
+	if b.is_empty() or b.since < 0.15 or b.since > 2.0:
+		return Vector2.ZERO
+	var yaw := game.big.rotation.y
+	var way := Vector2(b.dir.x * cos(yaw) - b.dir.y * sin(yaw), b.dir.x * sin(yaw) + b.dir.y * cos(yaw))
+	return way * b.tall * lerpf(0.75, 1.9, Waves.storm) * (1.0 - smoothstep(0.7, 2.0, b.since))
 
 ## Die Kiste unter Deck, auf die man schaut, sonst 0
 func near_box() -> int:
