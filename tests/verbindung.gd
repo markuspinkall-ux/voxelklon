@@ -21,6 +21,8 @@ func _ready() -> void:
 	printerr("SERVER AN")
 	check(await until(func(): return main.menu and Net.link == Net.ON and "Gerade spielt niemand" in main.menu.status.text, 25), "Menü verbindet sich von selbst")
 	Net.enter()
+	check(await until(func(): return main.game and main.game.lobby, 10), "Wer neu ist, wählt ein Bündnis")
+	main.game.srv_found.rpc_id(1, "")
 	check(await until(func(): return main.game and main.game.ready_to_play, 10), "Mitspielen führt ins Spiel")
 	printerr("SERVER AUS")
 	check(await until(func(): return main.menu and Net.wanted, 60), "Abbruch führt ins Menü")

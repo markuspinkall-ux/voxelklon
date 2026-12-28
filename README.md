@@ -40,6 +40,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | 1 bis 9, Mausrad | Schnellleiste |
 | Q | Gegenstand fallen lassen |
 | B | Hausbau: 1 bis 9 wählt das Teil, R dreht, Platz 9 reißt ab und gibt alle Rohstoffe zurück |
+| J, N | jemanden ins Bündnis aufnehmen oder ablehnen |
 | F1, Esc | Hilfe, Pause |
 
 ## Handwerk
@@ -64,6 +65,15 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Schatztruhen:** enthalten Gold, Holz und Seile, manchmal weiteres Baumaterial und ganz selten ein Fernglas. Später tauchen neue auf.
 - **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Wer als Erster an Bord geht, steht am Steuer, alle anderen fahren mit und können sich an Deck bewegen.
 - **Seefahrt:** 30 unbewohnte Inseln liegen rund um die Heimat, jede mit eigenem Namen, Bewuchs, Truhen und Tieren. Ein Radar zeigt sie, sobald der Einmaster fertig ist. Die Heimatinsel und alle besuchten Inseln bleiben, wie ihr sie verlassen habt.
+
+## Bündnisse
+
+Auf dem Server wählt jeder beim ersten Mal ein Bündnis: ein neues gründen oder bei einem bestehenden anfragen, dann entscheidet ein anwesendes Mitglied mit J oder N. Ein Bündnis hat bis zu 6 Mitglieder und eine eigene Insel, es gibt Platz für 8 Bündnisse. Umbenennen und wechseln geht unter Esc, Bündnis. Der Rucksack kommt mit.
+
+- **Klauen:** Auf fremden Inseln darf man alles mitnehmen, auch wenn die Besitzer nicht da sind.
+- **Fremde Häuser:** Türen sind für andere verschlossen. Mit der Spitzhacke bricht Holz nach 8 Schlägen, eine Steinwand nach 24. Die Hälfte der Rohstoffe ist Beute, anwesende Besitzer werden gewarnt.
+- **Einmaster:** Jedes Bündnis baut sein eigenes Schiff, andere kommen nicht an Bord.
+- Hat ein Bündnis keine Mitglieder mehr, löst es sich auf. Was es gebaut hat, gehört dann niemandem.
 
 ## Server auf Gibeon OS Server
 
@@ -104,6 +114,7 @@ godot --headless --path . -- --server            # Server
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/runden.gd   # ganze Kette, ohne Spielstände anzufassen
 sh tests/netz.sh                                 # Server und Mitspieler
 sh tests/schiff.sh                               # zu zweit auf dem Einmaster zur nächsten Insel
+sh tests/buendnis.sh                             # drei Mitspieler in zwei Bündnissen
 sh tests/update.sh                               # Update im Spiel, nach tools/paket.sh
 ./tools/paket.sh                                 # Pakete nach build/paket/
 ```

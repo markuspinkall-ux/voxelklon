@@ -112,10 +112,9 @@ void fragment() {
 static var mats := {}
 
 ## Wie weit die Segel aufgeholt sind, 0 bis 1
-static func trim(reef: float, furl: float) -> void:
-	if mats.has("Material.002"):
-		mats["Material.002"].set_shader_parameter("reef", reef)
-		mats["Material.002"].set_shader_parameter("furl", furl)
+static func trim(cloth: ShaderMaterial, reef: float, furl: float) -> void:
+	cloth.set_shader_parameter("reef", reef)
+	cloth.set_shader_parameter("furl", furl)
 
 static func _mat(code: String, set_: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -125,7 +124,9 @@ static func _mat(code: String, set_: Dictionary) -> ShaderMaterial:
 		m.set_shader_parameter(k, set_[k] if not set_[k] is String else load("res://textures/ship_%s.jpg" % set_[k]))
 	return m
 
-static func apply(model: Node3D) -> void:
+## Liefert das Segeltuch. Jedes Schiff hat sein eigenes, denn jedes setzt seine Segel für sich.
+static func apply(model: Node3D) -> ShaderMaterial:
+	var cloth: ShaderMaterial = null
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var o: StandardMaterial3D = mi.mesh.surface_get_material(i)
@@ -133,4 +134,10 @@ static func apply(model: Node3D) -> void:
 				mats[o.resource_name] = _mat(CLOTH, {"cloth": "sail", "cloth_n": "sail_n"}) if o.resource_name == "Material.002" else _mat(WOOD, {
 					"old": o.albedo_texture, "spar": o.resource_name == "Upperr1",
 					"hull": "hull", "hull_n": "hull_n", "deck": "deck", "deck_n": "deck_n", "pole": "mast", "pole_n": "mast_n"})
-			mi.set_surface_override_material(i, mats[o.resource_name])
+			var m: ShaderMaterial = mats[o.resource_name]
+			if o.resource_name == "Material.002":
+				if cloth == null:
+					cloth = m.duplicate()
+				m = cloth
+			mi.set_surface_override_material(i, m)
+	return cloth

@@ -260,7 +260,7 @@ func _sea(time: float, m: float, at_helm := true) -> Thing:
 	s.position.y = Catalog.SHIP_Y
 	s.net_pos = s.position
 	own_cam()
-	g._board(1)
+	g._board(1, g.big)
 	if not at_helm:
 		g.srv_helm(false)
 		p.deck = Vector3(0.4, 1.94, 1.8)
@@ -555,3 +555,38 @@ func v_seicht() -> void:   # im flachen Wasser stehen und nach Fischen schauen
 	var out := Vector2(f.position.x, f.position.z)
 	var d := out.normalized() * (out.length() - 4.0)
 	stand(g.terrain.at(d.x, d.y), f.position)
+
+func _foes() -> int:
+	for n in ["Die Rumpiraten", "Schwarze Möwen"]:
+		g._found(n)
+	return 2
+
+func v_buendnis() -> void:
+	own_cam()
+	_foes()
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	get_node("/root/Main").hud.show_crews(true)
+
+func v_karte_fremd() -> void:
+	own_cam()
+	var c := _foes()
+	var ship_at := g.ship_spot(shore(0.0, 0.0))
+	if g.ship() == null:
+		g._spawn("ship", ship_at.pos, ship_at.yaw, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, 1)
+	for nr in [1, 4, 7, 12, g.crews[c].isle]:
+		g.isles[nr].seen = true
+	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
+	get_node("/root/Main").hud.map.visible = true
+
+func v_fremdes_haus() -> void:
+	own_cam()
+	var at := shore(0.5, 26.0)
+	stone_house(at)
+	for t in g.things.values():
+		if t.def.kind == "build":
+			t.crew = 2
+	_foes()
+	give({"pick": 1})
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_doorway")[0].position
+	g._spawn("h_floor", o + Vector3(0, -0.1, 1.5), 0.0, 0, 1.0, null, 1)
+	stand(o + Vector3(0.3, 0.1, 2.4), o + Vector3(0, 1.3, 0))

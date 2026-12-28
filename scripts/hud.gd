@@ -25,6 +25,9 @@ var map: Chart
 var sail_text: Label
 var pause: PanelContainer
 var help: PanelContainer
+var crews: CrewPanel
+var crew_btn: Button
+var backdrop: TextureRect
 var bag: Control
 var cells := {}          # Platznummer → Slot
 var cursor: Control
@@ -428,7 +431,7 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := bag.visible or pause.visible
+	var free := bag.visible or pause.visible or crews.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
@@ -455,6 +458,7 @@ F1   Hilfe,   Esc   Pause
 7. An Bord setzt W das Segel, S holt es ein, A und D lenken. E geht von Bord, F übergibt das Steuer. Das Radar zeigt Inseln ringsum.
 Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf.
+Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr mit der Spitzhacke auf, Steinwände halten dreimal so lange.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
@@ -469,6 +473,9 @@ func _menus() -> void:
 	v.add_child(Style.label("Pause", 26, Style.GLOW))
 	v.add_child(Style.button("Weiter", func(): _show_pause(false), true))
 	v.add_child(Style.settings())
+	crew_btn = Style.button("Bündnis", func(): show_crews(true))
+	crew_btn.visible = Net.online
+	v.add_child(crew_btn)
 	v.add_child(Style.button("Hilfe", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
 	fresh.visible = false
@@ -503,6 +510,25 @@ func _menus() -> void:
 	help.visible = false
 	help.add_child(Style.label(HELP, 16))
 	root.add_child(help)
+	backdrop = TextureRect.new()   # solange man noch kein Bündnis hat, gibt es nichts zu sehen
+	backdrop.texture = load("res://ui/titel.jpg")
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.visible = false
+	root.add_child(backdrop)
+	crews = CrewPanel.new()
+	crews.game = game
+	crews.hud = self
+	root.add_child(crews)
+
+func show_crews(on: bool) -> void:
+	if on:
+		pause.visible = false
+		crews.open()
+	else:
+		crews.visible = false
+	_mouse()
 
 func _show_pause(v: bool) -> void:
 	pause.visible = v
@@ -510,6 +536,11 @@ func _show_pause(v: bool) -> void:
 
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
+		return
+	if crews.visible:   # hier wird getippt
+		if e.physical_keycode == KEY_ESCAPE and not game.lobby:
+			show_crews(false)
+			get_viewport().set_input_as_handled()
 		return
 	match e.physical_keycode:
 		KEY_ESCAPE:
@@ -531,6 +562,10 @@ func _input(e: InputEvent) -> void:
 		KEY_M:
 			if has_chart() and not pause.visible:
 				map.visible = not map.visible
+		KEY_J, KEY_N:
+			if game.asks.is_empty() or pause.visible:
+				return
+			game.srv_reply.rpc_id(1, game.asks.keys()[0], e.physical_keycode == KEY_J)
 		KEY_F1:
 			help.visible = not help.visible
 		_:
@@ -538,7 +573,7 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not Net.args.has("bot"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not Net.args.has("bot"):
 		_show_pause(true)
 
 func say(text: String, c := Color.WHITE) -> void:
@@ -555,7 +590,9 @@ func say(text: String, c := Color.WHITE) -> void:
 
 ## Radar und Seekarte gibt es, sobald der Einmaster fertig ist
 func has_chart() -> bool:
-	return game.ship_stage() >= Catalog.SHIP.size()
+	return game.ship_stage() >= Catalog.SHIP.size() or game.aboard(game.me)
+
+var crew_was := 0
 
 func _me() -> Player:
 	return game.players.get(game.me)
@@ -565,13 +602,21 @@ func _me() -> Player:
 func _process(_dt: float) -> void:
 	var p := _me()
 	over.queue_redraw()
+	backdrop.visible = game.lobby
 	if p == null or game.terrain == null:
-		top.text = "Verbinde mit dem Server …"
+		top.text = "Verbinde mit dem Server …" if not game.lobby else ""
+		if game.lobby and not crews.visible:
+			show_crews(true)
+		elif crews.visible and not game.lobby:
+			show_crews(false)
 		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text]:
 			c.visible = false
 		return
 	if not p.alive():
 		open_bag(false)
+	if crews.visible and crews.head.text != "" and crew_was != game.crew_of(game.me):   # aufgenommen
+		show_crews(false)
+	crew_was = game.crew_of(game.me)
 	radar.visible = has_chart() and p.alive()
 	map.visible = map.visible and radar.visible
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
@@ -590,8 +635,13 @@ func _process(_dt: float) -> void:
 		hot[i].mark(i == p.sel and not p.building)
 	var names := []
 	for id in game.roster:
-		if id != game.me:
+		if id != game.me and game.crew_of(id) == game.crew_of(game.me):
 			names.append(game.roster[id].name)
+	var others := game.roster.size() - names.size() - 1
+	if others > 0:
+		names.append("%d aus anderen Bündnissen" % others)
+	if Net.online:
+		names.push_front("„%s“" % game.crews.get(game.crew_of(game.me), {}).get("name", ""))
 	team.text = "\n".join(names)
 	goal.visible = true
 	goal.text = "Nächstes Ziel: " + next_goal()
@@ -613,7 +663,7 @@ func _process(_dt: float) -> void:
 	if not p.alive():
 		big.text = "Du bist gestorben.\nZurück in %d s" % ceili(-p.hp)
 	else:
-		big.text = ""
+		big.text = "" if game.asks.is_empty() else "%s möchte in euer Bündnis\nJ  aufnehmen, N  ablehnen" % game.asks.values()[0]
 
 func _tear_text(p: Player) -> String:
 	if p.doomed.is_empty() or not game.things.has(p.doomed[0]):
@@ -634,13 +684,11 @@ func next_goal() -> String:
 		if b.count("rope") == 0:
 			return "Seil aus 3 Gras (Gras schlagen, dann Tab)" if b.count("grass") < 3 else "Tab drücken und aus Gras ein Seil machen"
 		return "Speer aus Stein, Seil und Bambus"
-	if game.boats.is_empty():
+	if game.mine("boat") == null:
 		return "Fischerboot aus 5 Holz und einem Seil, Treibholz liegt am Strand" if b.count("boat") == 0 else "Boot in die Hand nehmen und ins Wasser setzen"
 	if b.count("pick") == 0:
 		return "Spitzhacke aus 2 Steinen, Seil und Bambus"
-	var fire := false
-	for t in game.things.values():
-		fire = fire or t.type == "fire"
+	var fire := game.mine("fire") != null
 	if not fire and b.count("campfire") == 0:
 		if b.count("flint") == 0:
 			return "Feuerstein: mit der Spitzhacke auf einen Steinhaufen schlagen"
@@ -649,14 +697,13 @@ func next_goal() -> String:
 		return "Lagerfeuer in die Hand nehmen und aufstellen"
 	if not game.has_plan():
 		var desk := b.count("desk") > 0
-		for t in game.things.values():
-			if t.type == "desk":
-				return "die Blaupause auf dem Tisch ausbreiten (E)"
+		if game.mine("desk"):
+			return "die Blaupause auf dem Tisch ausbreiten (E)"
 		return "den Tisch in die Hand nehmen und aufstellen" if desk else "Tisch aus 5 Holz und einem Seil für den Schiffsbau"
 	return "mit der Blaupause am Strand den Bauplatz abstecken"
 
 func _sea_goal() -> String:
-	var n := game.isles.filter(func(t): return t.seen).size()
+	var n := game.seen_count()
 	if not game.aboard(game.me) and n == 0:
 		return "mit E an Bord gehen und zu einer neuen Insel segeln"
 	return "neue Inseln entdecken, %d von %d" % [n, Isles.COUNT] if n < Isles.COUNT else "alle Inseln entdeckt, die See gehört euch"
@@ -704,6 +751,10 @@ func _prompt(p: Player) -> String:
 	var it := p.item()
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
+		if game.foreign(t) and t.def.kind == "build":
+			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke einschlagen")
+		if game.foreign(t) and t.def.kind == "ship":
+			return "Einmaster von „%s“" % game.crews[t.crew].name
 		match t.def.kind:
 			"pickup": return "E  %s aufheben%s" % [t.def.name, " (%d)" % int(t.hp) if t.hp > 1.0 else ""]
 			"node":

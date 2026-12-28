@@ -494,14 +494,14 @@ func _ready() -> void:
 		old.things.append([90000 + old.things.size(), e, Vector3.ZERO, 0.0, 1.0, 0, null, 0])
 	# Bis 0.2.7 gab es nur eine Insel, und niemand konnte an Bord sein
 	var lone: Dictionary = old.duplicate(true)
-	for k in ["world", "isles", "seen"]:
+	for k in ["world", "isles", "crews", "next_crew"]:
 		lone.erase(k)
 	for e in lone.things:
 		if e[1] == "ship":
 			e[6] = {"stage": e[6].stage, "have": {}}
 	_store(lone)
 	g._clear()
-	check(g._load() and g.isles.size() == Isles.COUNT + 1 and g.ship_stage() == Catalog.SHIP.size() and g.big.data.aboard == [], "Stand aus 0.2.6 bekommt die neuen Inseln dazu")
+	check(g._load() and g.isles.size() == Isles.COUNT + Isles.HOMES + 1 and g.ship_stage() == Catalog.SHIP.size() and g.big.data.aboard == [], "Stand aus 0.2.6 bekommt die neuen Inseln dazu")
 	_store(old)
 	g._clear()
 	var ok := g._load()
@@ -518,6 +518,7 @@ func _ready() -> void:
 	await wait(9.0)
 	check(g.stats[1].alive and g.stats[1].hp >= 70.0, "Nach 8 Sekunden zurück am Strand")
 	await _voyage(here)
+	await _raid()
 	g.save_path = ""
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
 	get_tree().quit(mini(fails, 1))
@@ -544,7 +545,7 @@ func _sail_to(goal: Vector2, stop: float) -> bool:
 ## Mit dem Einmaster zu einer unbewohnten Insel und zurück. Die Heimat bleibt dabei, wie sie war.
 func _voyage(here: Vector3) -> void:
 	p.set_physics_process(true)
-	check(g.isles.size() == Isles.COUNT + 1, "%d unbewohnte Inseln ringsum" % (g.isles.size() - 1))
+	check(g.isles.size() == Isles.COUNT + Isles.HOMES + 1, "%d Inseln ringsum" % (g.isles.size() - 1))
 	var tight := 1e9
 	for a in g.isles:
 		for b in g.isles:
@@ -624,3 +625,55 @@ func _voyage(here: Vector3) -> void:
 	await wait(0.3)
 	check(p.position.length() < 1400.0, "Ein Schwimmer weit draußen lebt")
 	DirAccess.remove_absolute("user://test_stand.dat")
+
+## Zweites Bündnis mit eigener Insel: Haus verschlossen, aber aufzuschlagen, alles andere lässt sich klauen
+func _raid() -> void:
+	var c := g._found("Die Anderen")
+	var t: Terrain = g.isles[g.crews[c].isle]
+	check(c == 2 and t.form.kind < 0 and t.height(g.crews[c].camp.x, g.crews[c].camp.z) > 0.0, "Zweites Bündnis bekommt „%s“, %d m entfernt" % [t.form.name, t.mid.length()])
+	put(g.crews[c].camp + Vector3.UP * 0.3)
+	await until(func(): return t.state == Terrain.AWAKE and g.waiting.is_empty(), 20)
+	await wait(1.2)
+	var there := func(type): return all(func(o): return o.type == type and g.isle_of(o.position) == t).size()
+	check(there.call("spring") == 1 and there.call("palm") > 50 and there.call("bamboo") > 15 and there.call("pile") > 8 and there.call("p_stone") > 20, "Die neue Heimat hat Quelle, %d Palmen, %d Bambus, %d Steinhaufen" % [there.call("palm"), there.call("bamboo"), there.call("pile")])
+	check(t.seen and g.seen_count() == g.crews[1].seen.filter(func(n): return n <= Isles.COUNT).size(), "Fremde Heimat entdeckt, sie zählt nicht zu den 30")
+	var at: Vector3 = g.crews[c].camp + Vector3(0, 0.5, 0)
+	var f := g._spawn("h_floor", at, 0.0, 0, 1.0, null, c)
+	var w := g._spawn("h_doorway", at + Vector3(0, 0.1, 1.5), 0.0, f, 1.0, null, c)
+	var s := g._spawn("h_stone_door", at + Vector3(0, 0.1, 1.5), 0.0, w, 1.0, null, c)
+	var b := g._spawn("fire", at + Vector3(4, 0, 0), 0.0, 0, 1.0, [], c)
+	put(at + Vector3(0, 0.2, 3.5))
+	g.srv_use(w, 8)
+	check(g.things[w].data != true, "Fremde Tür ist verschlossen")
+	g.srv_demolish(w)
+	check(g.things.has(w), "Das Abrisswerkzeug hilft bei fremden Häusern nicht")
+	inv().slots.fill(null)
+	inv().add("pick", 1)
+	var hits := 0
+	while g.things.has(w) and hits < 99:
+		hits += 1
+		g.stats[1].hit_t = 0.0
+		g.srv_hit(w, hold("pick"))
+		if hits == 23:
+			check(g.things.has(s), "Die Steinwand hält 23 Schläge")
+	check(hits == 32 and not g.things.has(s) and g.things.has(f), "Verstärkte Wand nach %d Schlägen eingeschlagen" % hits)
+	var loot: int = Catalog.THINGS.h_stone_door.cost.stone / 2
+	check(inv().count("stone") == loot, "Beute: %d Stein und %d Holz" % [inv().count("stone"), inv().count("wood")])
+	g.srv_demolish(b)
+	check(not g.things.has(b) and inv().count("campfire") == 1, "Fremdes Lagerfeuer geklaut")
+	var own := g.ship()
+	var other := g._spawn("ship", own.position + Vector3(400, 0, 0), 0.0, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, c)
+	check(g.ship() == own and g.crew_ship(c).id == other, "Jedes Bündnis hat seinen eigenen Einmaster")
+	put(g.things[other].position + Vector3(3, 1, 0))
+	g.srv_use(other, 8)
+	check(not g.aboard(1), "Ein fremdes Schiff nimmt einen nicht mit")
+	g.crews.erase(c)
+	g.srv_use(other, 8)
+	check(g.ship_of(1) == g.things[other], "Ein herrenloses schon")
+	g._leave_ship(1)
+
+func until(f: Callable, secs: float) -> void:
+	for i in int(secs * 20):
+		if f.call():
+			return
+		await wait(0.05)

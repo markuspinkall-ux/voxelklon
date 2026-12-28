@@ -6,6 +6,7 @@ const RANGE := 650.0
 const SEA := Color(0.05, 0.16, 0.2, 0.82)
 const LAND := Color(0.76, 0.64, 0.4)
 const GREEN := Color(0.42, 0.5, 0.24)
+const FOE := Color(1.0, 0.36, 0.26)
 const NEW := Color(1.0, 0.8, 0.35)
 
 var game: Game
@@ -42,8 +43,10 @@ func _isle(t: Terrain, at: Vector2, k: float) -> void:
 	var r := maxf(t.form.get("radius", 60.0) * k, 4.0)
 	draw_circle(at, r, LAND)
 	draw_circle(at, r * 0.68, GREEN)
-	if t == game.terrain:
+	if t == game.home:
 		draw_arc(at, r + 3.0, 0, TAU, 32, Color.WHITE, 2.0, true)
+	elif t.seen and game.owner_of(game.isles.find(t)) != 0:
+		draw_arc(at, r + 3.0, 0, TAU, 32, FOE, 2.0, true)
 	elif not t.seen:
 		draw_arc(at, r + 3.0, 0, TAU, 32, Color(NEW, 0.55 + 0.45 * sin(beat * 3.0)), 2.0, true)
 
@@ -69,7 +72,7 @@ func _radar(p: Player) -> void:
 		var far := d.length()
 		if far * k < r - 5.0:
 			_isle(t, c + d * k, k)
-		if not t.seen and t != game.terrain and far < best:
+		if not t.seen and t != game.home and far < best:
 			best = far
 			next = t
 	for v in _others(p):
@@ -81,26 +84,30 @@ func _radar(p: Player) -> void:
 	var north := c + Vector2(0, -1).rotated(spin) * r
 	draw_circle(north, 9.0, Color(0.2, 0.14, 0.08))
 	_write(north + Vector2(0, 5), "N", 13, Color.WHITE)
-	var home := (game.terrain.mid - me).rotated(spin)
+	var home := (game.home.mid - me).rotated(spin)
 	if home.length() * k > r - 5.0:
 		_arrow(c + home.normalized() * (r - 13.0), home.angle(), 8.0, Color.WHITE)
 	if next:
 		var d := (next.mid - me).rotated(spin)
 		if best * k > r - 5.0:
 			_arrow(c + d.normalized() * (r - 13.0), d.angle(), 8.0, NEW)
-		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.radius, 0.0) / 10.0) * 10), 14, NEW)
+		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.get("radius", 60.0), 0.0) / 10.0) * 10), 14, NEW)
 	else:
 		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 14, NEW)
 	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
 	_arrow(c, -PI / 2, 9.0, Color.WHITE)
 
-## Schiff und Mitspieler
+## Eigenes Schiff und Mitspieler, von anderen Bündnissen nur Schiffe in Sichtweite
 func _others(p: Player) -> Array:
 	var out := []
-	if game.big and not game.aboard(p.peer):
-		out.append([Vector2(game.big.position.x, game.big.position.z), Color(1, 0.55, 0.3)])
+	for s in game.ships.values():
+		if game.foreign(s):
+			if s.data.stage >= Catalog.SHIP.size() and s.position.distance_to(p.position) < 450.0:
+				out.append([Vector2(s.position.x, s.position.z), FOE])
+		elif s != game.ship_of(p.peer):
+			out.append([Vector2(s.position.x, s.position.z), Color(1, 0.55, 0.3)])
 	for o in game.players.values():
-		if o != p and not (game.aboard(o.peer) and game.aboard(p.peer)):
+		if o != p and game.crew_of(o.peer) == game.crew_of(p.peer) and not (game.aboard(o.peer) and game.aboard(p.peer)):
 			out.append([Vector2(o.position.x, o.position.z), Color(0.5, 0.9, 1.0)])
 	return out
 
@@ -116,8 +123,8 @@ func _map(p: Player) -> void:
 	for t in game.isles:
 		var at := c + t.mid * k
 		_isle(t, at, k * 1.25)
-		n += int(t.seen)
-		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 1.25 + 17), "Eure Insel" if t == game.terrain else (t.form.name if t.seen else "?"), 13, Color.WHITE if t.seen or t == game.terrain else NEW)
+		n += int(t.seen and t.form.get("kind", -1) >= 0)
+		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 1.25 + 17), "Eure Insel" if t == game.home else (game.isle_name(t) if t.seen else "?"), 13, FOE if t.seen and t != game.home and game.owner_of(game.isles.find(t)) != 0 else (Color.WHITE if t.seen or t == game.home else NEW))
 	for v in _others(p):
 		draw_circle(c + v[0] * k, 4.0, v[1])
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI

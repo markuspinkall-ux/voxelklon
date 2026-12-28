@@ -4,6 +4,7 @@ extends "res://tests/netz.gd"
 func _ready() -> void:
 	main = get_node("/root/Main")
 	Cfg.pid = "test-" + Cfg.player_name
+	await enlist()
 	var ok := await until(func(): return main.game and main.game.ready_to_play and main.game.roster.size() == 2 and main.game.big, 40)
 	check(ok, "beigetreten, das Schiff steht bereit")
 	if not ok:

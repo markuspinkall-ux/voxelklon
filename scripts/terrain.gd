@@ -283,7 +283,7 @@ func sketch() -> void:
 	for i in 60:
 		var q: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * form.radius
 		var h: float = f.call(q.x, q.y)
-		if h > 0.9 and xf.size() < 24 * Isles.KINDS[form.kind].palm:
+		if h > 0.9 and xf.size() < 24 * (Isles.KINDS[form.kind].palm if form.kind >= 0 else 1.0):
 			xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.9, 1.2)), Vector3(q.x, h, q.y)))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D

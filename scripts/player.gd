@@ -84,9 +84,13 @@ func _ready() -> void:
 	elif game.visual:
 		_setup_remote()
 
-func set_label(t: String) -> void:
+var tint := Color.WHITE
+
+## Wer zu einem anderen Bündnis gehört, trägt dessen Namen in Rot
+func set_label(t: String, other := "") -> void:
+	tint = Color.WHITE if other == "" else Color(1, 0.62, 0.45)
 	if label:
-		label.text = t
+		label.text = t if other == "" else "%s\n%s" % [t, other]
 
 func alive() -> bool:
 	return hp > 0.0
@@ -137,8 +141,9 @@ func _show_remote(dt: float) -> void:
 	var before := deck_shown
 	if game.aboard(peer):
 		deck_shown = deck_shown.lerp(deck, minf(1, dt * 12)) if deck_shown.distance_to(deck) < 3.0 else deck
-		position = game.big.to_global(deck_shown)
-		last = position - (game.big.global_basis * (deck_shown - before))   # nur der eigene Gang zählt, nicht die Fahrt
+		var ship := game.ship_of(peer)
+		position = ship.to_global(deck_shown)
+		last = position - (ship.global_basis * (deck_shown - before))   # nur der eigene Gang zählt, nicht die Fahrt
 	elif boat:
 		position = boat.to_global(Catalog.SEATS[maxi(0, boat.data.find(peer))])
 		last = position   # steht still, auch wenn das Boot fährt
@@ -157,7 +162,7 @@ func _show_remote(dt: float) -> void:
 	var swim := position.y < Terrain.WATER - 1.0
 	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
 	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)
-	label.modulate = Color.WHITE if alive() else Color(1, 0.4, 0.4)
+	label.modulate = tint if alive() else Color(1, 0.4, 0.4)
 
 # --- Eigene Figur ------------------------------------------------------------------
 
@@ -516,7 +521,7 @@ var doom_mat: StandardMaterial3D
 func _mark_doomed() -> void:
 	var t: Thing = look if tearing() and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) else null
 	if t and t.def.kind == "build":
-		t = Building.target(game, t)
+		t = Building.target(game, t) if not game.foreign(t) else null
 	var key := hash([t.id, game.things.size()]) if t else 0
 	if key == doomed_for:
 		return
@@ -565,7 +570,7 @@ func attack() -> void:
 		if look is Crab or look is Fish:
 			hitmark = 1.0
 			game.srv_stab.rpc_id(1, look.id, sel)
-		elif look.def.kind == "node":
+		elif look.def.kind == "node" or (look.def.kind == "build" and game.foreign(look)):
 			game.srv_hit.rpc_id(1, look.id, sel)
 		elif look.def.kind == "pickup":
 			use()

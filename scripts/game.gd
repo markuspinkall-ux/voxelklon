@@ -13,23 +13,31 @@ signal got(item: String, n: int)
 signal inv_changed
 signal slept
 signal ended(reason: String)
+signal answered(text: String)   # Antwort auf einen Wunsch rund ums Bündnis
 
 var is_server := true
 var visual := true
 var me := 1
-var terrain: Terrain      # die Heimatinsel, sie bleibt immer wach
+var terrain: Terrain      # die Insel in der Mitte, sie bleibt immer wach und gehört dem ersten Bündnis
 var isles: Array[Terrain] = []   # alle Inseln, vorn die Heimatinsel
 var world := 0            # Zahl, aus der die Karte entsteht
 var sea: Sea
 var env: DayNight
 var fx: Fx
-## Bündnis, dem diese Insel gehört. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
-## Bisher gibt es ein Bündnis. Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
+## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
+## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
-var owner_crew := 1
+const RAID := {"wood": 8, "stone": 24}   # Schläge mit der Spitzhacke, bis ein fremdes Bauteil bricht
+var crews := {}     # Nummer → {name, isle, camp}, auf dem Server dazu seen, beim Client count und on
+var lobby := false  # Client: noch ohne Bündnis, der Server wartet auf die Wahl
+var asks := {}      # wer in das eigene Bündnis möchte: Peer-Nummer → Name
 var things := {}
 var boats := {}     # Nummer → Boot, steht auch in things
-var big: Thing      # der Einmaster, steht auch in things
+var ships := {}     # Nummer → Einmaster, steht auch in things
+var big: Thing:     # das Schiff, auf dem man steht, sonst das des eigenen Bündnisses
+	get:
+		var s := ship_of(me)
+		return s if s else ship()
 var waiting := {}   # Nummer → Beschreibung: Dinge einer erwachten Insel, die gleich angelegt werden
 var crabs := {}
 var fishes := {}
@@ -54,7 +62,16 @@ var second_t := 0.0
 var save_t := 60.0
 var rng := RandomNumberGenerator.new()
 var quiet := false
-var camp := Vector3.ZERO
+var landing := Vector3.ZERO   # Strand der mittleren Insel
+var camp: Vector3:   # wo das eigene Bündnis gestrandet ist
+	get: return crews.get(crew_of(me), {}).get("camp", landing)
+var home: Terrain:   # die Insel des eigenen Bündnisses
+	get: return isles[crews[crew_of(me)].isle] if crews.has(crew_of(me)) else terrain
+var next_crew := 1
+var choosing := {}  # Peer-Nummer → {name, pid}: verbunden, aber noch ohne Bündnis
+var asking := {}    # Peer-Nummer → Bündnis, in das jemand möchte
+var raids := {}     # Bauteil → Schläge, die es schon abbekommen hat
+var alarm := {}     # Bündnis → Zeit der letzten Warnung
 var save_path := ""
 
 func _ready() -> void:
@@ -81,7 +98,7 @@ func _ready() -> void:
 		if not _load():
 			_new_island()
 		if Net.args.has("schiff"):
-			_gift()
+			_gift.call_deferred()
 		if Net.dedicated:
 			ready_to_play = true
 			print("Server bereit: UDP-Port %d, Version %s, Tag %d" % [Net.port, Net.version, day()])
@@ -178,7 +195,7 @@ func _awake(nr: int) -> void:
 	t.found = []
 	t.stored = []
 	_all("cl_wake", [nr, t.pack(), list])
-	for i in 6:
+	for i in _crabs(t):
 		_spawn_crab(t)
 	_stock(t)
 
@@ -218,13 +235,23 @@ func cl_doze(nr: int) -> void:
 @rpc("authority", "reliable")
 func cl_seen(nr: int) -> void:
 	isles[nr].seen = true
-	var n := isles.filter(func(t): return t.seen).size()
-	message.emit("Ihr habt „%s“ entdeckt, %d von %d Inseln." % [isles[nr].form.name, n, Isles.COUNT], Color(1, 0.9, 0.5))
+	var o := owner_of(nr)
+	if o != 0:
+		message.emit("Hier wohnt „%s“. Ihr dürft euch nur nicht erwischen lassen." % crews[o].name, Color(1, 0.6, 0.45))
+	elif nr == 0 or nr > Isles.COUNT:
+		message.emit("Ihr habt „%s“ entdeckt." % isle_name(isles[nr]), Color(1, 0.9, 0.5))
+	else:
+		message.emit("Ihr habt „%s“ entdeckt, %d von %d Inseln." % [isles[nr].form.name, seen_count(), Isles.COUNT], Color(1, 0.9, 0.5))
 	if visual:
 		Sfx.play("stage")
 
-func _seen_list() -> Array:
-	return range(1, isles.size()).filter(func(i): return isles[i].seen)
+## Entdeckte unbewohnte Inseln, die Heimatinseln zählen nicht mit
+func seen_count() -> int:
+	return isles.slice(1, Isles.COUNT + 1).filter(func(t): return t.seen).size()
+
+func isle_name(t: Terrain) -> String:
+	var o := owner_of(isles.find(t))
+	return crews[o].name if o != 0 else t.form.get("name", "Alte Heimat")
 
 ## Rechnet fertig, was im Hintergrund lief, und legt wartende Dinge an, ohne dass das Bild stockt
 func _tend() -> void:
@@ -271,6 +298,7 @@ func _clear() -> void:
 	for id in crabs.keys():
 		crabs[id].queue_free()
 	crabs.clear()
+	raids.clear()
 	for id in fishes.keys():
 		fishes[id].queue_free()
 	fishes.clear()
@@ -281,6 +309,8 @@ func _new_island() -> void:
 	_clear()
 	regrow = []
 	known = {}
+	crews = {}
+	next_crew = 1
 	clock = 120.0
 	var t := Terrain.new()
 	t.generate(int(Net.args.get("seed", rng.randi())))
@@ -289,6 +319,8 @@ func _new_island() -> void:
 	quiet = true
 	_populate()
 	quiet = false
+	if not Net.dedicated:   # auf dem Server gründen die Spieler selbst
+		_found("Die Gestrandeten")
 
 func _populate() -> void:
 	var a := rng.randf() * TAU
@@ -296,8 +328,8 @@ func _populate() -> void:
 		var r := terrain.shore(a + turn) - inland
 		var d := Vector2.from_angle(a + turn) * r
 		return terrain.at(d.x, d.y)
-	camp = beach.call(0.0, 7.0)
-	var taken: Array[Vector3] = [camp]
+	landing = beach.call(0.0, 7.0)
+	var taken: Array[Vector3] = [landing]
 	# Angeschwemmtes am Startplatz
 	for e in [["barrel", -0.09, 4.0], ["barrel", -0.13, 6.5], ["crate", 0.08, 5.0], ["crate", 0.11, 7.5], ["anchor", 0.16, 2.5], ["p_wood", 0.05, 9.0], ["p_wood", -0.05, 9.5], ["p_pitcher", 0.03, 5.0]]:
 		var p: Vector3 = beach.call(e[1], e[2])
@@ -322,7 +354,7 @@ func _populate() -> void:
 
 ## Fische und Haie auffüllen
 func _stock(isle: Terrain) -> void:
-	var n := (Fish.COUNT if isle == terrain else Fish.ABROAD).duplicate()
+	var n := (Fish.COUNT if _is_home(isle) else Fish.ABROAD).duplicate()
 	for f in fishes.values():
 		if f.isle == isle:
 			n[f.kind] -= 1
@@ -355,7 +387,7 @@ func _spawn_crab(isle: Terrain) -> void:
 		var near := false
 		for q in players.values():
 			near = near or q.net_pos.distance_to(p) < 16.0
-		if not near and p.distance_to(camp) > 9.0:
+		if not near and p.distance_to(landing) > 9.0 and crews.values().all(func(c): return p.distance_to(c.camp) > 9.0):
 			_make_crab(next_crab, p)
 			next_crab = next_crab % 60000 + 1
 			return
@@ -379,17 +411,17 @@ func _thing_list() -> Array:
 		list.append([t.id, t.type, t.position, t.rotation.y, t.hp, t.parent_id, t.data, t.crew])
 	return list + waiting.values()
 
-func world_state() -> Array:
+func world_state(crew: int) -> Array:
 	var up := []
 	for nr in range(1, isles.size()):
 		if isles[nr].state == Terrain.AWAKE:
 			up.append([nr, isles[nr].pack()])
-	return [terrain.pack(), world, up, _seen_list(), _thing_list(), clock]
+	return [terrain.pack(), world, up, crews[crew].seen, _thing_list(), clock]
 
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "aboard": aboard(id)}
+		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
 func save() -> void:
 	if save_path == "" or terrain == null:
@@ -411,7 +443,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "seen": _seen_list(), "regrow": regrow, "clock": clock, "known": known, "camp": camp, "owner": owner_crew, "tidy": true})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "camp": landing, "tidy": true})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -439,8 +471,12 @@ func _load() -> bool:
 		t.known = true
 		for o in e.things:
 			next_id = maxi(next_id, o[0] + 1)
-	for nr in d.get("seen", []):
-		isles[nr].seen = true
+	landing = d.camp
+	crews = d.get("crews", {1: {"name": "Die Gestrandeten", "isle": 0, "camp": d.camp, "seen": d.get("seen", [])}})   # bis 0.3.1 gab es nur ein Bündnis
+	next_crew = d.get("next_crew", 2)
+	if not Net.dedicated:
+		for nr in crews.get(1, {"seen": []}).seen:
+			isles[nr].seen = true
 	for t in d.things:
 		if t[1] in ["skull", "hoard"] or (t[1] == "p_gold" and not d.has("tidy")):
 			continue   # lag bis 0.2.1 auf der Insel herum
@@ -448,13 +484,15 @@ func _load() -> bool:
 			t[6] = []   # niemand sitzt mehr darin
 		if t[1] == "ship":
 			t[6].merge({"aboard": [], "helm": 0}, true)
+			if not d.has("crews") and isles.slice(Isles.COUNT + 1).any(func(o): return o.from_mid(t[2]) < 130.0):
+				var s := ship_spot(landing)   # hier liegt seit 0.4.0 eine Insel
+				t[2] = s.pos
+				t[3] = s.yaw
 		cl_thing(t)
 		next_id = maxi(next_id, t[0] + 1)
 	regrow = d.regrow
 	clock = d.clock
 	known = d.known
-	camp = d.camp
-	owner_crew = d.owner
 	_unearth()
 	for i in 11:
 		_spawn_crab(terrain)
@@ -464,18 +502,22 @@ func _load() -> bool:
 
 ## Startwunsch "--schiff": ein fertiger Einmaster am Strand, falls noch keiner fertig ist
 func _gift() -> void:
-	if ship_stage() >= Catalog.SHIP.size():
+	if crews.is_empty():
 		return
-	if big:
-		cl_gone(big.id, false)
+	var c: int = crews.keys()[0]
+	if ship_stage(c) >= Catalog.SHIP.size():
+		return
+	if crew_ship(c):
+		cl_gone(crew_ship(c).id, false)
+	var isle := isles[crews[c].isle]
 	for turn in 24:
-		var a := terrain.angle_of(camp) + (turn + 1) / 2 * (0.26 if turn % 2 else -0.26)
-		var s := ship_spot(terrain.coast_at(a, 0.0))
+		var a := isle.angle_of(crews[c].camp) + (turn + 1) / 2 * (0.26 if turn % 2 else -0.26)
+		var s := ship_spot(isle.coast_at(a, 0.0))
 		if things.values().all(func(t): return not t.def.kind in ["build", "fire", "desk", "spring"] or t.position.distance_to(s.pos) > 8.0):
 			for t in things.values():
 				if t.def.kind in ["node", "deco"] and t.position.distance_to(s.pos) < 6.0:
 					cl_gone(t.id, false)
-			_spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, owner_crew)
+			_spawn("ship", s.pos, s.yaw, 0, 1.0, {"stage": Catalog.SHIP.size(), "have": {}, "aboard": [], "helm": 0}, c)
 			return
 
 # --- Dinge: anlegen, entfernen, ändern --------------------------------------------
@@ -518,7 +560,7 @@ func _add(d: Array) -> void:
 	if t.def.kind == "boat":
 		boats[t.id] = t
 	elif t.def.kind == "ship":
-		big = t
+		ships[t.id] = t
 	if visual and terrain and not t.def.kind in ["node", "pickup", "boat"]:
 		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 6.0}.get(t.def.kind, 1.2))
 
@@ -527,8 +569,7 @@ func _free_thing(id: int) -> void:
 	if t:
 		things.erase(id)
 		boats.erase(id)
-		if t == big:
-			big = null
+		ships.erase(id)
 		t.queue_free()
 
 @rpc("authority", "reliable")
@@ -570,7 +611,7 @@ func _peer_connected(id: int) -> void:
 	# Wer weder mitspielt noch aus dem Menü nachfragt, fliegt raus
 	while true:
 		await get_tree().create_timer(10.0).timeout
-		if roster.has(id) or not id in multiplayer.get_peers():
+		if roster.has(id) or choosing.has(id) or not id in multiplayer.get_peers():
 			break
 		if Time.get_ticks_msec() - Net.asked.get(id, 0) > 12000:
 			multiplayer.multiplayer_peer.disconnect_peer(id)
@@ -578,14 +619,18 @@ func _peer_connected(id: int) -> void:
 	Net.asked.erase(id)
 
 func state_name() -> String:
-	return "Auf See" if big and not big.data.get("aboard", []).is_empty() else ("Seetüchtig" if ship_stage() >= Catalog.SHIP.size() else "Gestrandet")
+	return "Auf See" if ships.values().any(func(s): return not s.data.get("aboard", []).is_empty()) else ("Seetüchtig" if best_stage() >= Catalog.SHIP.size() else "Gestrandet")
+
+## Wie weit das am weitesten gebaute Schiff ist
+func best_stage() -> int:
+	return ships.values().reduce(func(n, s): return maxi(n, s.data.stage), 0)
 
 ## Auskunft für das Menü
 func about() -> Dictionary:
 	var names := []
 	for r in roster.values():
 		names.append(r.name)
-	return {"version": Net.version, "phase": state_name(), "day": day(), "stage": ship_stage(), "count": names.size(),
+	return {"version": Net.version, "phase": state_name(), "day": day(), "stage": best_stage(), "count": names.size(),
 		"names": [] if Net.password != "" else names, "max": Net.max_players, "locked": Net.password != ""}
 
 @rpc("any_peer", "reliable")
@@ -593,7 +638,7 @@ func srv_hello(pname: String, version: String, password: String, pid: String) ->
 	if not is_server:
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if roster.has(id):
+	if roster.has(id) or choosing.has(id):
 		return
 	var why := ""
 	if version != Net.version:
@@ -608,8 +653,18 @@ func srv_hello(pname: String, version: String, password: String, pid: String) ->
 		if id in multiplayer.get_peers():
 			multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
-	callv("rpc_id", [id, "cl_world"] + world_state())
-	_add_player(id, pname, pid.left(40))
+	pid = pid.left(40)
+	var crew: int = known.get(pid, {}).get("crew", 0)
+	if crews.has(crew):
+		_enter(id, pname, pid, crew)
+	else:
+		choosing[id] = {"name": _clean(pname, 16, "Spieler"), "pid": pid}
+		cl_crews.rpc_id(id, crew_list())
+		cl_choose.rpc_id(id)
+
+func _enter(id: int, pname: String, pid: String, crew: int) -> void:
+	callv("rpc_id", [id, "cl_world"] + world_state(crew))
+	_add_player(id, pname, pid, crew)
 
 @rpc("authority", "reliable")
 func cl_denied(why: String) -> void:
@@ -618,6 +673,8 @@ func cl_denied(why: String) -> void:
 @rpc("authority", "reliable")
 func cl_world(map: Dictionary, number: int, up: Array, seen: Array, list: Array, t: float) -> void:
 	ready_to_play = false
+	lobby = false
+	asks = {}
 	_clear()
 	_build_world(map, number)
 	for nr in seen:
@@ -633,32 +690,39 @@ func _kit() -> Dictionary:
 	var inv := Inv.new()
 	inv.add("pistol", 1)
 	inv.add("blueprint", 1)
-	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": owner_crew, "bed": 0}
+	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": 0, "bed": 0}
 
-func _add_player(id: int, pname: String, pid: String) -> void:
-	pname = pname.strip_edges().left(16)
-	if pname == "":
-		pname = "Spieler"
+func _add_player(id: int, pname: String, pid: String, crew := 0) -> void:
+	pname = _clean(pname, 16, "Spieler")
 	for s in stats.values():
 		if s.pid == pid:   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
 			pid += "+"
 	var old: Dictionary = known.get(pid, {})
 	var s := _kit()
 	if not old.is_empty():
-		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "crew": old.crew, "bed": old.get("bed", 0)}, true)
+		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "bed": old.get("bed", 0)}, true)
+	if crew == 0:
+		crew = old.crew if crews.has(old.get("crew", 0)) else crews.keys()[0]
 	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
-	roster[id] = {"name": pname, "skin": old.get("skin", (known.size() + roster.size()) % 2)}
+	s.crew = crew
+	roster[id] = {"name": pname, "skin": old.get("skin", (known.size() + roster.size()) % 2), "crew": crew}
 	stats[id] = s
+	_share_crews()
 	_all("cl_roster", [roster])
 	_put(id, old.pos + Vector3.UP * 0.2 if not old.is_empty() else spawn_point(id))
-	if old.get("aboard", false) and big:
-		_board(id)
+	var berth = old.get("aboard", 0)   # bis 0.3.1 stand hier nur ja oder nein
+	var s_: Thing = crew_ship(crew) if berth is bool and berth else things.get(int(berth))
+	if s_ and s_.def.kind == "ship":
+		_board(id, s_)
 	_send_inv(id)
+	_share_asks(crew)
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
 
 func _peer_left(id: int) -> void:
+	choosing.erase(id)
+	_unask(id)
 	if not roster.has(id):
 		return
 	stats[id].inv.close()
@@ -669,6 +733,7 @@ func _peer_left(id: int) -> void:
 	roster.erase(id)
 	stats.erase(id)
 	_all("cl_roster", [roster])
+	_share_crews()
 	_say("%s ist gegangen." % n, Color(1, 0.8, 0.5))
 	if Net.dedicated:
 		print("Gegangen: %d (%d Spieler)" % [id, roster.size()])
@@ -688,15 +753,234 @@ func cl_roster(r: Dictionary) -> void:
 			p.peer = id
 			p.local = id == me and visual
 			p.skin = roster[id].skin
-			p.position = terrain.at(camp.x, camp.z)   # der richtige Ort folgt gleich
+			p.position = spawn_point(id)   # der richtige Ort folgt gleich
 			p.name = "P%d" % id
 			players[id] = p
 			add_child(p)
-		players[id].set_label(roster[id].name)
+		players[id].set_label(roster[id].name, "" if crew_of(id) == crew_of(me) else crews.get(crew_of(id), {}).get("name", ""))
 
 func spawn_point(id: int) -> Vector3:
-	var p := camp + Vector3(1.6, 0, 0).rotated(Vector3.UP, maxi(0, roster.keys().find(id)) * TAU / 8)
-	return terrain.at(p.x, p.z) + Vector3.UP * 0.15
+	var c: Vector3 = crews.get(crew_of(id), {}).get("camp", landing)
+	var p := c + Vector3(1.6, 0, 0).rotated(Vector3.UP, maxi(0, roster.keys().find(id)) * TAU / 8)
+	if not isle_of(p).heights.is_empty():
+		p.y = height(p.x, p.z)
+	return p + Vector3.UP * 0.15
+
+# --- Bündnisse --------------------------------------------------------------------
+
+func crew_of(id: int) -> int:
+	return roster.get(id, {}).get("crew", 0)
+
+## Bündnis, dem eine Insel gehört, sonst 0
+func owner_of(nr: int) -> int:
+	for c in crews:
+		if crews[c].isle == nr:
+			return c
+	return 0
+
+## Gehört etwas einem anderen Bündnis? Was ein aufgelöstes Bündnis zurücklässt, gehört niemandem.
+func foreign(t: Thing, crew := 0) -> bool:
+	return t.crew != (crew if crew != 0 else crew_of(me)) and crews.has(t.crew)
+
+## Ein eigenes oder herrenloses Ding dieser Art
+func mine(type: String) -> Thing:
+	for t in things.values():
+		if t.type == type and not foreign(t):
+			return t
+	return null
+
+## Die Insel in der Mitte zählt immer als Heimat, auch bevor jemand sie bekommt
+func _is_home(t: Terrain) -> bool:
+	return t == terrain or owner_of(isles.find(t)) != 0
+
+func _crabs(t: Terrain) -> int:
+	return 11 if _is_home(t) else 6
+
+static func _clean(text: String, n: int, other: String) -> String:
+	text = text.replace("\n", " ").strip_edges().left(n)
+	return text if text != "" else other
+
+## Kennungen aller Mitglieder, auch der abwesenden
+func _members(crew: int) -> Dictionary:
+	var out := {}
+	for pid in known:
+		if known[pid].crew == crew:
+			out[pid] = false
+	for s in stats.values():
+		out.erase(s.pid)
+		if s.crew == crew:
+			out[s.pid] = true
+	return out
+
+## Was alle über die Bündnisse wissen: Name, Insel, Strand, Mitglieder und wie viele davon da sind
+func crew_list() -> Dictionary:
+	if not is_server:
+		return crews
+	var out := {}
+	for c in crews:
+		var m := _members(c)
+		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true)}
+	return out
+
+func _share_crews() -> void:
+	var list := crew_list()
+	for id in roster.keys() + choosing.keys():
+		if id != 1:
+			cl_crews.rpc_id(id, list)
+
+@rpc("authority", "reliable")
+func cl_crews(list: Dictionary) -> void:
+	crews = list
+
+@rpc("authority", "reliable")
+func cl_choose() -> void:
+	lobby = true
+
+@rpc("authority", "reliable")
+func cl_answer(text: String) -> void:
+	answered.emit(text)
+
+@rpc("authority", "reliable")
+func cl_asks(list: Dictionary) -> void:
+	asks = list
+
+@rpc("authority", "reliable")
+func cl_chart(list: Array) -> void:
+	for nr in isles.size():
+		isles[nr].seen = nr in list
+
+## Gründet ein Bündnis auf einer freien Heimatinsel, am liebsten auf einer unberührten. 0, wenn keine frei ist
+func _found(cname: String) -> int:
+	var best := -1
+	for nr in [0] + range(Isles.COUNT + 1, isles.size()):
+		if owner_of(nr) == 0 and (best < 0 or (isles[best].known and not isles[nr].known)):
+			best = nr
+	if best < 0:
+		return 0
+	var t := isles[best]
+	if t.heights.is_empty():
+		t.generate(t.form.seed)
+	var c := next_crew
+	next_crew += 1
+	crews[c] = {"name": cname, "isle": best, "camp": landing if best == 0 else Isles.beach(t), "seen": []}
+	if Net.args.has("schiff"):
+		_gift.call_deferred()
+	return c
+
+func _applicant() -> int:
+	var id := multiplayer.get_remote_sender_id()
+	return id if is_server and Net.online and (choosing.has(id) or (stats.has(id) and stats[id].alive)) else 0
+
+@rpc("any_peer", "reliable")
+func srv_found(cname: String) -> void:
+	var id := _applicant()
+	if id == 0:
+		return
+	var pname: String = choosing[id].name if choosing.has(id) else roster[id].name
+	var c := _found(_clean(cname, 24, "Bündnis von " + pname))
+	if c == 0:
+		cl_answer.rpc_id(id, "Alle Heimatinseln sind vergeben. Frag ein Bündnis, ob du mitmachen darfst.")
+		return
+	_settle(id, c)
+
+@rpc("any_peer", "reliable")
+func srv_ask(crew: int) -> void:
+	var id := _applicant()
+	if id == 0 or not crews.has(crew) or (stats.has(id) and stats[id].crew == crew):
+		return
+	var m := _members(crew)
+	if m.size() >= CREW_MAX:
+		cl_answer.rpc_id(id, "Dieses Bündnis ist voll.")
+	elif not true in m.values():
+		cl_answer.rpc_id(id, "Von „%s“ ist gerade niemand da, der dich aufnehmen kann." % crews[crew].name)
+	else:
+		_unask(id)
+		asking[id] = crew
+		_share_asks(crew)
+		cl_answer.rpc_id(id, "„%s“ ist gefragt. Warte auf die Antwort." % crews[crew].name)
+
+func _unask(id: int) -> void:
+	var c: int = asking.get(id, 0)
+	asking.erase(id)
+	if c != 0:
+		_share_asks(c)
+
+func _share_asks(crew: int) -> void:
+	var list := {}
+	for id in asking:
+		if asking[id] == crew:
+			list[id] = choosing[id].name if choosing.has(id) else roster[id].name
+	for id in stats:
+		if stats[id].crew == crew:
+			_one(id, "cl_asks", [list])
+
+## Ein Mitglied nimmt jemanden auf oder lehnt ab
+@rpc("any_peer", "call_local", "reliable")
+func srv_reply(who: int, yes: bool) -> void:
+	var id := _sender()
+	if not is_server or not stats.has(id) or asking.get(who, 0) != stats[id].crew:
+		return
+	var c: int = stats[id].crew
+	_unask(who)
+	if not yes:
+		cl_answer.rpc_id(who, "„%s“ hat abgelehnt." % crews[c].name)
+	elif _members(c).size() >= CREW_MAX:
+		cl_answer.rpc_id(who, "Dieses Bündnis ist voll.")
+	else:
+		_settle(who, c)
+
+@rpc("any_peer", "call_local", "reliable")
+func srv_rename(cname: String) -> void:
+	var id := _sender()
+	if is_server and stats.has(id):
+		var c: Dictionary = crews[stats[id].crew]
+		c.name = _clean(cname, 24, c.name)
+		_share_crews()
+		_all("cl_roster", [roster])
+
+## Aufnehmen: wer neu ist, kommt ins Spiel, wer schon spielt, wechselt mit seinem Rucksack auf die andere Insel
+func _settle(id: int, crew: int) -> void:
+	_unask(id)
+	if choosing.has(id):
+		var d: Dictionary = choosing[id]
+		choosing.erase(id)
+		if roster.size() >= Net.max_players:
+			_prune()
+			cl_denied.rpc_id(id, "Der Server ist voll.")
+			return
+		_enter(id, d.name, d.pid, crew)
+	else:
+		_leave_boat(id)
+		_leave_ship(id)
+		stats[id].crew = crew
+		stats[id].bed = 0
+		roster[id].crew = crew
+		_remember(id)
+		_prune()
+		_share_crews()
+		_all("cl_roster", [roster])
+		_one(id, "cl_asks", [{}])
+		_one(id, "cl_chart", [crews[crew].seen])
+		_put(id, spawn_point(id))
+	_say("%s gehört jetzt zu „%s“." % [roster[id].name, crews[crew].name], Color(0.6, 1, 0.7))
+	save()
+
+## Ein Bündnis ohne Mitglieder löst sich auf, seine Bauten gehören dann niemandem
+func _prune() -> void:
+	for c in crews.keys():
+		if _members(c).is_empty():
+			crews.erase(c)
+
+func _say_crew(crew: int, text: String, col := Color.WHITE) -> void:
+	for id in stats:
+		if stats[id].crew == crew:
+			_tell(id, text, col)
+
+## Warnt die Besitzer, höchstens einmal in der Minute
+func _alarm(crew: int) -> void:
+	if crews.has(crew) and clock - alarm.get(crew, -1e9) > 60.0:
+		alarm[crew] = clock
+		_say_crew(crew, "Alarm! Jemand plündert, was euch gehört.", Color(1, 0.4, 0.3))
 
 ## Wo man nach dem Tod aufwacht: neben der Hängematte, in der man zuletzt geschlafen hat, sonst am Strand
 func _wake_up(id: int) -> Vector3:
@@ -744,8 +1028,9 @@ func _process(dt: float) -> void:
 		env.update(self)
 	if visual and terrain:
 		var list := PackedVector4Array()
+		var eye := get_viewport().get_camera_3d()
 		for b in boats.values():
-			if list.size() < 8:
+			if list.size() < 8 and (eye == null or eye.global_position.distance_to(b.position) < 150.0):
 				list.append(Vector4(b.position.x, b.position.z, b.rotation.y, 1.0))
 		list.resize(8)
 		sea.mat_.set_shader_parameter("boats", list)
@@ -805,8 +1090,13 @@ func cl_time(t: float) -> void:
 func _discover() -> void:
 	for id in players:
 		var t := isle_of(players[id].net_pos)
-		if t != terrain and not t.seen and t.state == Terrain.AWAKE and not aboard(id) and t.height(players[id].net_pos.x, players[id].net_pos.z) > -0.3:
-			_all("cl_seen", [isles.find(t)])
+		var nr := isles.find(t)
+		var c: Dictionary = crews[stats[id].crew]
+		if nr != c.isle and not nr in c.seen and t.state == Terrain.AWAKE and not aboard(id) and t.height(players[id].net_pos.x, players[id].net_pos.z) > -0.3:
+			c.seen.append(nr)
+			for o in stats:
+				if stats[o].crew == stats[id].crew:
+					_one(o, "cl_seen", [nr])
 
 func _grow() -> void:
 	for i in range(regrow.size() - 1, -1, -1):
@@ -825,27 +1115,27 @@ func _grow() -> void:
 		else:
 			regrow.append([clock + 30.0, r[1], r[2], r[3]])
 	# Geplünderte Truhen verschwinden, irgendwo auf der Insel taucht später eine neue auf
-	var chests := 0
 	for t in things.values():
-		if t.type == "chest":
-			chests += int(isle_of(t.position) == terrain)
-			if t.data != null and clock - float(t.data) > 150.0:
-				_all("cl_gone", [t.id, false])
-	if chests < Catalog.CHESTS and rng.randf() < 0.003:
-		_hide_chest()
-	# Lose Steine spült es nach. Ohne sie käme man nach dem Verlust der Spitzhacke nie mehr an eine neue
-	if things.values().filter(func(t): return t.type == "p_stone" and isle_of(t.position) == terrain).size() < 15 and rng.randf() < 0.1:
-		var a := rng.randf() * TAU
-		var d := Vector2.from_angle(a) * (terrain.shore(a) - rng.randf_range(3.0, 9.0))
-		var at := terrain.at(d.x, d.y)
-		if things.values().all(func(t): return t.position.distance_to(at) > (3.0 if t.def.kind in ["build", "ship"] else 1.2)):
-			_spawn("p_stone", at, rng.randf() * TAU)
+		if t.type == "chest" and t.data != null and clock - float(t.data) > 150.0:
+			_all("cl_gone", [t.id, false])
+	for c in crews.values():
+		if isles[c.isle].state == Terrain.AWAKE:
+			_refill(isles[c.isle])
 	for isle in isles:
 		if isle.state == Terrain.AWAKE:
-			if rng.randf() < 0.03 and crabs.values().filter(func(c): return c.isle == isle).size() < (11 if isle == terrain else 6):
+			if rng.randf() < 0.03 and crabs.values().filter(func(c): return c.isle == isle).size() < _crabs(isle):
 				_spawn_crab(isle)
 			if rng.randf() < 0.03:
 				_stock(isle)
+
+func _refill(isle: Terrain) -> void:
+	if things.values().filter(func(t): return t.type == "chest" and isle_of(t.position) == isle).size() < Catalog.CHESTS and rng.randf() < 0.003:
+		_hide_chest(isle)
+	# Lose Steine spült es nach. Ohne sie käme man nach dem Verlust der Spitzhacke nie mehr an eine neue
+	if things.values().filter(func(t): return t.type == "p_stone" and isle_of(t.position) == isle).size() < 15 and rng.randf() < 0.1:
+		var spot := isle.coast_at(rng.randf() * TAU, -rng.randf_range(3.0, 9.0))
+		if things.values().all(func(t): return t.position.distance_to(spot) > (3.0 if t.def.kind in ["build", "ship"] else 1.2)):
+			_spawn("p_stone", spot, rng.randf() * TAU)
 
 # --- Fischerboot ------------------------------------------------------------------
 
@@ -886,8 +1176,7 @@ func boat_room(p: Vector3, yaw: float) -> float:
 	for z in [-1.9, 0.0, 1.9]:
 		var q := p + Vector3(0, 0, z).rotated(Vector3.UP, yaw)
 		room = minf(room, Terrain.WATER - 0.2 - height(q.x, q.z))
-	var s := ship()
-	if s:
+	for s in ships.values():
 		room = minf(room, Vector2(p.x - s.position.x, p.z - s.position.z).length() - 6.0)
 	return room
 
@@ -915,48 +1204,64 @@ func cl_boat(tid: int, pos: Vector3, yaw: float) -> void:
 
 # --- Einmaster auf See --------------------------------------------------------------
 
+## Das Schiff, auf dem jemand steht
+func ship_of(id: int) -> Thing:
+	for s in ships.values():
+		if id in s.data.get("aboard", []):
+			return s
+	return null
+
+func crew_ship(crew: int) -> Thing:
+	for s in ships.values():
+		if s.crew == crew:
+			return s
+	return null
+
 func aboard(id: int) -> bool:
-	return big != null and id in big.data.get("aboard", [])
+	return ship_of(id) != null
 
-func helmsman() -> int:
-	return big.data.get("helm", 0) if big else 0
+func helmsman(s: Thing = null) -> int:
+	if s == null:
+		s = big
+	return s.data.get("helm", 0) if s else 0
 
-func _set_crew(list: Array, helm: int) -> void:
-	var d: Dictionary = big.data.duplicate(true)
+func _man(s: Thing, list: Array, helm: int) -> void:
+	var d: Dictionary = s.data.duplicate(true)
 	d.aboard = list
 	d.helm = helm
-	_set_data(big.id, d)
+	_set_data(s.id, d)
 
-func _board(id: int) -> void:
+func _board(id: int, s: Thing) -> void:
 	if aboard(id):
 		return
 	_leave_boat(id)
-	var list: Array = big.data.get("aboard", []) + [id]
+	var list: Array = s.data.get("aboard", []) + [id]
 	var p: Player = players[id]
-	var free := helmsman() == 0
+	var free := helmsman(s) == 0
 	p.deck = Catalog.HELM if free else Vector3(0.6 - 1.2 * (list.size() % 2), 0, 1.6 - 0.8 * (list.size() / 2))
-	p.net_pos = big.to_global(p.deck)
-	_one(id, "cl_deck", [p.deck])
-	_set_crew(list, id if free else helmsman())
+	p.net_pos = s.to_global(p.deck)
+	_one(id, "cl_deck", [p.deck, s.id])
+	_man(s, list, id if free else helmsman(s))
 
 @rpc("authority", "reliable")
-func cl_deck(at_: Vector3) -> void:
+func cl_deck(at_: Vector3, tid: int) -> void:
 	if players.has(me):
 		players[me].deck = at_
 		players[me].velocity = Vector3.ZERO
-		if big:   # Blick zum Bug
-			players[me].rotation.y = big.rotation.y + PI
-			players[me].ship_yaw = big.rotation.y
+		if ships.has(tid):   # Blick zum Bug
+			players[me].rotation.y = ships[tid].rotation.y + PI
+			players[me].ship_yaw = ships[tid].rotation.y
 
 func _leave_ship(id: int) -> void:
-	if aboard(id):
-		_set_crew(big.data.aboard.filter(func(e): return e != id), 0 if helmsman() == id else helmsman())
-		if helmsman() == 0:
-			_halt()
+	var s := ship_of(id)
+	if s:
+		_man(s, s.data.aboard.filter(func(e): return e != id), 0 if helmsman(s) == id else helmsman(s))
+		if helmsman(s) == 0:
+			_halt(s)
 
 ## Ohne jemanden am Steuer bleibt das Schiff liegen
-func _halt() -> void:
-	_all("cl_halt", [big.net_pos, big.net_yaw])
+func _halt(s: Thing) -> void:
+	_all("cl_halt", [s.id, s.net_pos, s.net_yaw])
 
 ## Von Bord gehen: neben das Schiff, möglichst zum Ufer hin
 @rpc("any_peer", "call_local", "reliable")
@@ -964,11 +1269,12 @@ func srv_ashore() -> void:
 	var id := _acting()
 	if id == 0 or not aboard(id):
 		return
+	var s := ship_of(id)
 	_leave_ship(id)
 	var best := Vector3.ZERO
 	var top := -1e9
 	for v in [Vector3(2.6, 0, 0), Vector3(-2.6, 0, 0), Vector3(2.4, 0, 3.4), Vector3(-2.4, 0, 3.4), Vector3(0, 0, 6.4), Vector3(0, 0, -6.4)]:
-		var p: Vector3 = big.position + v.rotated(Vector3.UP, big.rotation.y)
+		var p: Vector3 = s.position + v.rotated(Vector3.UP, s.rotation.y)
 		var h := height(p.x, p.z)
 		if h > top:
 			top = h
@@ -980,70 +1286,77 @@ func srv_helm(take: bool) -> void:
 	var id := _acting()
 	if id == 0 or not aboard(id):
 		return
-	if take and helmsman() == 0:
-		_set_crew(big.data.aboard, id)
-	elif not take and helmsman() == id:
-		_set_crew(big.data.aboard, 0)
-		_halt()
+	var s := ship_of(id)
+	if take and helmsman(s) == 0:
+		_man(s, s.data.aboard, id)
+	elif not take and helmsman(s) == id:
+		_man(s, s.data.aboard, 0)
+		_halt(s)
 	elif take:
-		_tell(id, "%s steht am Steuer." % roster[helmsman()].name)
+		_tell(id, "%s steht am Steuer." % roster[helmsman(s)].name)
 
 ## Wasser unter dem Kiel des Einmasters. Unter 0 sitzt er auf.
-func ship_room(p: Vector3, yaw: float) -> float:
+func ship_room(p: Vector3, yaw: float, me_: Thing = null) -> float:
 	var room := 1e9
 	for v in [Vector3(0, 0, -4.2), Vector3(0, 0, 0), Vector3(0, 0, 4.2), Vector3(1.3, 0, 1.5), Vector3(-1.3, 0, 1.5)]:
 		var q: Vector3 = p + v.rotated(Vector3.UP, yaw)
 		room = minf(room, Terrain.WATER - 1.35 - height(q.x, q.z))
 	for b in boats.values():
 		room = minf(room, Vector2(p.x - b.position.x, p.z - b.position.z).length() - 5.0)
+	if me_ == null:
+		me_ = big
+	for s in ships.values():
+		if s != me_:
+			room = minf(room, Vector2(p.x - s.position.x, p.z - s.position.z).length() - 7.0)
 	return room
 
 ## Wer steuert, meldet den Weg des Schiffs. Der Server prüft Platz und Tempo und gibt ihn weiter.
 @rpc("any_peer", "call_local", "unreliable_ordered")
 func srv_ship(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
 	var id := _acting()
-	if id == 0 or helmsman() != id or not pos.is_finite() or not is_finite(yaw) or not is_finite(speed) or not is_finite(turn):
+	var s := ship_of(id) if id != 0 else null
+	if s == null or helmsman(s) != id or not pos.is_finite() or not is_finite(yaw) or not is_finite(speed) or not is_finite(turn):
 		return
 	if id != 1:
 		pos.y = clampf(pos.y, -1.3, -0.6)
-		var since := minf((Time.get_ticks_msec() - big.heard_at) / 1000.0, 5.0)   # nach einem Aussetzer kommt der Weg in einem Stück
-		if pos.distance_to(big.net_pos) > 4.0 + since * (Catalog.SHIP_SPEED + 2.0) or Vector2(pos.x, pos.z).length() > Isles.EDGE + 5.0 \
-				or ship_room(pos, yaw) < minf(ship_room(big.net_pos, big.net_yaw), 0.0) - 0.4:
-			cl_halt.rpc_id(id, big.net_pos, big.net_yaw)
+		var since := minf((Time.get_ticks_msec() - s.heard_at) / 1000.0, 5.0)   # nach einem Aussetzer kommt der Weg in einem Stück
+		if pos.distance_to(s.net_pos) > 4.0 + since * (Catalog.SHIP_SPEED + 2.0) or Vector2(pos.x, pos.z).length() > Isles.EDGE + 5.0 \
+				or ship_room(pos, yaw, s) < minf(ship_room(s.net_pos, s.net_yaw, s), 0.0) - 0.4:
+			cl_halt.rpc_id(id, s.id, s.net_pos, s.net_yaw)
 			return
-	big.heard_at = Time.get_ticks_msec()
+	s.heard_at = Time.get_ticks_msec()
 	speed = clampf(speed, -4.0, Catalog.SHIP_SPEED + 1.0)
 	turn = clampf(turn, -1.0, 1.0)
-	_sail_to(pos, yaw, speed, turn)
+	_sail_to(s, pos, yaw, speed, turn)
 	for r in roster:
 		if r != 1 and r != id:
-			cl_ship.rpc_id(r, pos, yaw, speed, turn)
+			cl_ship.rpc_id(r, s.id, pos, yaw, speed, turn)
 
-func _sail_to(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
-	big.net_pos = pos
-	big.net_yaw = yaw
-	big.net_speed = speed
-	big.net_turn = turn
-	big.heard = 0.0
+func _sail_to(s: Thing, pos: Vector3, yaw: float, speed: float, turn: float) -> void:
+	s.net_pos = pos
+	s.net_yaw = yaw
+	s.net_speed = speed
+	s.net_turn = turn
+	s.heard = 0.0
 
 @rpc("authority", "unreliable_ordered")
-func cl_ship(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
-	if big:
-		_sail_to(pos, yaw, speed, turn)
+func cl_ship(tid: int, pos: Vector3, yaw: float, speed: float, turn: float) -> void:
+	if ships.has(tid):
+		_sail_to(ships[tid], pos, yaw, speed, turn)
 
 ## Das Schiff liegt still, auch bei dem, der gerade noch gesteuert hat
 @rpc("authority", "reliable")
-func cl_halt(pos: Vector3, yaw: float) -> void:
-	if big:
-		_sail_to(pos, yaw, 0.0, 0.0)
-		big.position = pos
-		big.rotation.y = yaw
+func cl_halt(tid: int, pos: Vector3, yaw: float) -> void:
+	if ships.has(tid):
+		_sail_to(ships[tid], pos, yaw, 0.0, 0.0)
+		ships[tid].position = pos
+		ships[tid].rotation.y = yaw
 
-func _hide_chest() -> void:
+func _hide_chest(isle: Terrain) -> void:
 	for tries in 60:
-		var q := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
-		var at := terrain.at(q.x, q.y)
-		var free := at.y > 1.0 and absf(terrain.height(q.x + 1, q.y) - at.y) < 0.6 and absf(terrain.height(q.x, q.y + 1) - at.y) < 0.6
+		var q := isle.mid + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
+		var at := isle.at(q.x, q.y)
+		var free := at.y > 1.0 and absf(isle.height(q.x + 1, q.y) - at.y) < 0.6 and absf(isle.height(q.x, q.y + 1) - at.y) < 0.6
 		for t in things.values():
 			free = free and Vector2(t.position.x - at.x, t.position.z - at.z).length() > (9.0 if t.def.kind in ["build", "ship"] else 2.0)
 		for p in players.values():
@@ -1087,7 +1400,7 @@ func _die(id: int, how: String) -> void:
 	stats[id].hp = 0.0
 	stats[id].alive = false
 	stats[id].respawn = 8.0
-	_say("%s %s." % [roster[id].name, how], Color(1, 0.5, 0.4))
+	_say_crew(stats[id].crew, "%s %s." % [roster[id].name, how], Color(1, 0.5, 0.4))
 
 func hurt_player(id: int, dmg: float, from: Vector3, how := "wurde von einer Krabbe besiegt") -> void:
 	var s: Dictionary = stats.get(id, {})
@@ -1122,7 +1435,7 @@ func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> 
 	if aboard(p.peer):
 		if flags & 1:   # an Deck zählt der Ort im Schiff
 			p.deck = pos.clamp(Vector3(-2, 0, -5), Vector3(2, 5, 5))
-		p.net_pos = big.to_global(p.deck)
+		p.net_pos = ship_of(p.peer).to_global(p.deck)
 	elif not flags & 1:
 		p.net_pos = pos.clamp(Vector3(-1700, -20, -1700), Vector3(1700, 60, 1700))
 	p.net_yaw = yaw
@@ -1215,7 +1528,7 @@ func _write_status() -> void:
 	if f == null:
 		return
 	f.store_string(JSON.stringify({"version": Net.version, "name": Net.server_name, "phase": state_name(), "laeuft": not roster.is_empty(),
-		"tag": day(), "abschnitt": ship_stage(), "abschnitte": Catalog.SHIP.size(), "spieler": names, "max": Net.max_players, "zeit": int(Time.get_unix_time_from_system())}))
+		"tag": day(), "abschnitt": best_stage(), "buendnisse": crews.values().map(func(c): return c.name), "abschnitte": Catalog.SHIP.size(), "spieler": names, "max": Net.max_players, "zeit": int(Time.get_unix_time_from_system())}))
 	f.close()
 	DirAccess.rename_absolute(tmp, Net.status_file)
 
@@ -1271,7 +1584,7 @@ func _drop(id: int, item: String, n: int) -> void:
 	if b:
 		q.exclude = [b.get_rid()]
 	elif aboard(id):
-		q.exclude = [big.get_rid()]
+		q.exclude = [ship_of(id).get_rid()]
 	var wall := get_world_3d().direct_space_state.intersect_ray(q)
 	var at := chest + dir * (1.3 if wall.is_empty() else maxf(chest.distance_to(wall.position) - 0.25, 0.0))
 	at.y = maxf(_surface(at), Terrain.WATER - 1.2)   # im tiefen Wasser treibt es in Reichweite
@@ -1349,9 +1662,12 @@ func _held(id: int, sel: int) -> String:
 func srv_hit(tid: int, sel: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
-	if id == 0 or not _reach(id, t) or t.def.kind != "node" or stats[id].hit_t > 0.0:
+	if id == 0 or not _reach(id, t) or stats[id].hit_t > 0.0 or not (t.def.kind == "node" or (t.def.kind == "build" and foreign(t, stats[id].crew))):
 		return
 	stats[id].hit_t = 0.3
+	if t.def.kind == "build":
+		_raid(id, Building.target(self, t), sel)
+		return
 	var pick := _held(id, sel) == "pick"
 	match t.type:
 		"tuft": _give(id, "grass", 2)
@@ -1379,6 +1695,37 @@ func srv_hit(tid: int, sel: int) -> void:
 		_all("cl_gone", [tid, true])
 	else:
 		_all("cl_hp", [tid, t.hp - 1.0])
+
+## Fremde Bauteile einschlagen: Holz hält 8 Schläge, eine Steinwand 24. Die Hälfte der Rohstoffe ist Beute.
+func _raid(id: int, t: Thing, sel: int) -> void:
+	if _held(id, sel) != "pick":
+		_tell(id, "Fremde Bauteile schlägst du mit der Spitzhacke ein.")
+		return
+	raids[t.id] = raids.get(t.id, 0) + 1
+	_alarm(t.crew)
+	_all("cl_thud", [t.id])
+	if raids[t.id] < RAID["stone" if t.type in Catalog.STONES else "wood"]:
+		return
+	raids.erase(t.id)
+	var back := _tear(t.id)
+	for k in back.keys():
+		back[k] /= 2
+		if back[k] == 0:
+			back.erase(k)
+		else:
+			_give(id, k, back[k])
+	if not back.is_empty():
+		_tell(id, "Eingeschlagen, deine Beute: %s." % Catalog.cost_text(back))
+
+@rpc("authority", "reliable")
+func cl_thud(id: int) -> void:
+	_fetch(id)
+	var t: Thing = things.get(id)
+	if t:
+		var stone := t.type in Catalog.STONES
+		t.punch()
+		fx.sound("stone" if stone else "hack", t.position + Vector3.UP)
+		fx.puff(t.position + Vector3.UP * 1.2, Color(0.55, 0.52, 0.48) if stone else Color(0.5, 0.36, 0.2), 8)
 
 ## Ohne Werkzeug an der Palme rütteln: nach drei Schlägen fällt eine Kokosnuss, einmal je Palme
 func _shake(id: int, t: Thing) -> void:
@@ -1417,7 +1764,7 @@ func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
 	if dead:
 		_give(id, f.kind + "_raw", 1)
 	elif f.kind == "shark" and f.tired > 100.0:
-		_say("%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
+		_say_crew(stats[id].crew, "%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
 
 func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
 	c.hurt(dmg, by)
@@ -1497,7 +1844,9 @@ func srv_use(tid: int, sel: int) -> void:
 			_all("cl_gone", [tid, false])
 			_give(id, t.def.item, int(t.hp))
 		"build":
-			if t.def.has("door"):
+			if t.def.has("door") and foreign(t, s.crew):
+				_tell(id, "Abgeschlossen. Mit der Spitzhacke kommst du hinein.")
+			elif t.def.has("door"):
 				_set_data(tid, t.data != true)
 				_all("cl_sound", ["build", t.position])
 		"spring":
@@ -1550,15 +1899,15 @@ func _use_desk(id: int, t: Thing) -> void:
 			return
 		_set_data(t.id, true)
 		_all("cl_sound", ["rustle", t.position])
-		_say("%s hat die Blaupause ausgebreitet. Jetzt könnt ihr am Strand das Schiff bauen." % roster[id].name, Color(0.7, 1, 0.8))
+		_say_crew(stats[id].crew, "%s hat die Blaupause ausgebreitet. Jetzt könnt ihr am Strand das Schiff bauen." % roster[id].name, Color(0.7, 1, 0.8))
 		return
-	var n := ship_stage()
+	var n := ship_stage(stats[id].crew)
 	if n < Catalog.SHIP.size():
 		_tell(id, "Als Nächstes: %s (%s)" % [Catalog.SHIP[n].name, Catalog.cost_text(Catalog.SHIP[n].cost)], Color(0.7, 0.9, 1))
 
-func has_plan() -> bool:
+func has_plan(crew := 0) -> bool:
 	for t in things.values():
-		if t.type == "desk" and t.data == true:
+		if t.type == "desk" and t.data == true and not foreign(t, crew):
 			return true
 	return false
 
@@ -1587,11 +1936,12 @@ func _use_fire(id: int, t: Thing, sel: int, item: String) -> void:
 
 # --- Schiff ---------------------------------------------------------------------
 
+## Der Einmaster des eigenen Bündnisses
 func ship() -> Thing:
-	return big
+	return crew_ship(crew_of(me))
 
-func ship_stage() -> int:
-	var s := ship()
+func ship_stage(crew := 0) -> int:
+	var s := crew_ship(crew if crew != 0 else crew_of(me))
 	return s.data.stage if s and s.data is Dictionary else 0
 
 ## Liegeplatz am Ufer in der Richtung, in der der Spieler steht: Bug zum Meer
@@ -1601,16 +1951,18 @@ func ship_spot(p: Vector3) -> Dictionary:
 	var d := isle.coast_at(a, 3.5)
 	return {"pos": Vector3(d.x, Terrain.WATER - 0.75, d.z), "yaw": PI / 2 - a, "parent": 0}
 
-func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3) -> String:
+func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0) -> String:
+	if things.has(parent) and foreign(things[parent], crew):
+		return "Das gehört „%s“." % crews[things[parent].crew].name
 	if type == "ship":
-		if not has_plan():
+		if not has_plan(crew):
 			return "Stellt zuerst einen Tisch auf und breitet die Blaupause darauf aus."
-		if ship():
+		if crew_ship(crew if crew != 0 else crew_of(me)):
 			return "Ihr habt schon einen Einmaster."
 		if pos.distance_to(who) > 22.0:
 			return "Geh zum Strand, dort kannst du das Schiff bauen."
 		for t in things.values():
-			if t.def.kind in ["build", "fire", "desk", "spring"] and t.position.distance_to(pos) < 8.0:
+			if t.def.kind in ["build", "fire", "desk", "spring", "ship"] and t.position.distance_to(pos) < 8.0:
 				return "%s steht im Weg." % t.def.name
 		return ""
 	if type == "hammock":
@@ -1653,7 +2005,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	elif Catalog.THINGS[type].kind == "build" and not inv.has_all(Catalog.THINGS[type].cost):
 		why = "Dir fehlt %s." % Catalog.stuff(type)
 	if why == "":
-		why = check_place(type, pos, yaw, parent, players[id].net_pos)
+		why = check_place(type, pos, yaw, parent, players[id].net_pos, stats[id].crew)
 	if why != "":
 		_tell(id, why)
 		return
@@ -1681,7 +2033,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	if type == "h_floor":
 		_unearth()
 	if type == "ship":
-		_say("%s hat den Bauplatz für den Einmaster abgesteckt." % roster[id].name, Color(0.7, 1, 0.8))
+		_say_crew(stats[id].crew, "%s hat den Bauplatz für den Einmaster abgesteckt." % roster[id].name, Color(0.7, 1, 0.8))
 
 @rpc("any_peer", "call_local", "reliable")
 func srv_demolish(tid: int) -> void:
@@ -1692,7 +2044,11 @@ func srv_demolish(tid: int) -> void:
 	if t.type == "boat" and not t.data.is_empty():
 		_tell(id, "Es sitzt noch jemand im Boot.")
 		return
-	if t.def.kind != "build":
+	if t.def.kind == "build" and foreign(t, stats[id].crew):
+		_tell(id, "Fremde Bauteile schlägst du mit der Spitzhacke ein.")
+	elif t.def.kind != "build":
+		if foreign(t, stats[id].crew):
+			_alarm(t.crew)
 		for e in _pack_up(t):
 			_give(id, e, 1)
 	else:
@@ -1738,10 +2094,13 @@ func _pack_up(t: Thing) -> Array:
 
 func _use_ship(id: int, t: Thing) -> void:
 	var d: Dictionary = t.data.duplicate(true)
-	if d.stage >= Catalog.SHIP.size():
-		_board(id)
+	if foreign(t, stats[id].crew):
+		_tell(id, "Dieser Einmaster gehört „%s“." % crews[t.crew].name)
 		return
-	if not has_plan():
+	if d.stage >= Catalog.SHIP.size():
+		_board(id, t)
+		return
+	if not has_plan(stats[id].crew):
 		_tell(id, "Ohne ausgebreitete Blaupause auf dem Tisch geht es nicht weiter.")
 		return
 	var inv: Inv = stats[id].inv
@@ -1758,12 +2117,12 @@ func _use_ship(id: int, t: Thing) -> void:
 			full = full and d.have.get(k, 0) >= cost[k]
 		if not full:
 			break
-		_say("%s fertig!" % Catalog.SHIP[d.stage].name, Color(0.7, 1, 0.8))
+		_say_crew(stats[id].crew, "%s fertig!" % Catalog.SHIP[d.stage].name, Color(0.7, 1, 0.8))
 		_all("cl_sound", ["stage", t.position])
 		d.stage += 1
 		d.have = {}
 		if d.stage == Catalog.SHIP.size():
-			_say("Das Schiff ist fertig! Geht an Bord und segelt los, das Radar zeigt euch die anderen Inseln.", Color(1, 0.9, 0.5))
+			_say_crew(stats[id].crew, "Das Schiff ist fertig! Geht an Bord und segelt los, das Radar zeigt euch die anderen Inseln.", Color(1, 0.9, 0.5))
 	if gave.is_empty():
 		_tell(id, "Es fehlt noch: %s" % Catalog.cost_text(Catalog.SHIP[d.stage].cost, {"": 0} if d.have.is_empty() else d.have))
 		return

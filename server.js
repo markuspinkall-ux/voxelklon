@@ -167,8 +167,8 @@ if (!fs.existsSync(CFG)) fs.writeFileSync(CFG, `; Einstellungen des Spielservers
 name="Hijacked Ship"
 ; Leer lassen für einen offenen Server
 password=""
-; Ein Bündnis hat höchstens 6 Spieler
-max_players=6
+; Spieler insgesamt, höchstens 48. Je Bündnis sind es bis zu 6
+max_players=24
 `, { mode: 0o600 });
 starteSpiel();
 aktualisiere();

@@ -50,6 +50,8 @@ jobs:
         run: sh tests/netz.sh
       - name: Zu zweit auf See
         run: sh tests/schiff.sh
+      - name: Zwei Bündnisse
+        run: sh tests/buendnis.sh
 
       - name: Pakete bauen
         run: ./tools/paket.sh

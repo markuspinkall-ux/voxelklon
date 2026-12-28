@@ -23,6 +23,7 @@ var heard_at := 0             # Server: wann sie kam
 var spray := []
 var reef := 0.0               # aufgeholte Segel, unten und oben
 var furl := 0.0
+var cloth: ShaderMaterial
 var roll := 0.0
 var shake := 0.0
 var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
@@ -136,7 +137,7 @@ func _visual() -> void:
 	elif def.kind == "fire":
 		_flames()
 	elif def.kind == "ship":
-		ShipLook.apply(model)
+		cloth = ShipLook.apply(model)
 	door = model.find_child("Door", true, false)
 	if type == "chest":   # der Deckel klappt um die hintere Kante
 		var top: Node3D = model.find_child("lid", true, false)
@@ -298,7 +299,7 @@ func _sail(dt: float) -> void:
 	var manned: bool = not data.get("aboard", []).is_empty()
 	reef = move_toward(reef, 1.0 if manned else 0.0, dt * 0.6)
 	furl = move_toward(furl, 1.0 - clampf(absf(net_speed) / 5.0, 0.0, 1.0) if manned else 0.0, dt * 0.5)
-	ShipLook.trim(smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
+	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
 	var afloat := clampf((-0.75 - position.y) / 0.5, 0.0, 1.0)
 	roll += dt
 	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 - net_speed * 0.0016) * afloat, minf(1, dt * 3))
