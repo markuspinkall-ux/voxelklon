@@ -476,7 +476,7 @@ E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
-B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Platz 9 reißt ab und gibt alle Rohstoffe zurück
+B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht, Steinwände macht R halb oder ganz hoch. Platz 9 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -486,8 +486,9 @@ F1   Hilfe,   Esc   Pause
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
-8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab.
-Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
+8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
+9. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
+Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr mit der Spitzhacke auf, Steinwände halten dreimal so lange.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
@@ -655,6 +656,9 @@ func _process(_dt: float) -> void:
 	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
 	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
 	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
+	var sky := Weather.kind(game.world, game.clock)
+	if sky != Weather.CLEAR:
+		top.text += ", " + Weather.NAMES[sky]
 	bars.hp.value = maxf(p.hp, 0)
 	bars.hunger.value = p.hunger
 	bars.thirst.value = p.thirst

@@ -424,9 +424,10 @@ func _sail(dt: float) -> void:
 	line.scale.y = 4.4 - hook.position.y - 0.6
 	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
 	var afloat := clampf((Catalog.SHIP_LAND - position.y) / 0.5, 0.0, 1.0)
-	roll += dt
-	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 - net_speed * 0.0016) * afloat, minf(1, dt * 3))
-	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
+	var rough: float = 1.0 + game.weather.storm * 2.0 + game.weather.rain * 0.5   # im Gewitter schlingert es
+	roll += dt * lerpf(1.0, 1.25, game.weather.storm)
+	model.rotation.x = lerpf(model.rotation.x, (sin(roll * 0.8) * 0.014 * rough - net_speed * 0.0016) * afloat, minf(1, dt * 3))
+	model.rotation.z = lerpf(model.rotation.z, (sin(roll * 0.6) * 0.02 * rough + net_turn * net_speed * 0.006) * afloat, minf(1, dt * 2))
 	if drown > 0.0:   # der Bug geht zuerst unter
 		model.rotation.x = 0.22 * smoothstep(0.0, 6.0, drown)
 		model.rotation.z = 0.12 * smoothstep(1.0, 7.0, drown)

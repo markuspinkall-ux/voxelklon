@@ -35,6 +35,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | E | aufheben, benutzen, braten, schlafen, am Schiff bauen, an und von Bord gehen |
 | W, S, A, D am Steuer | Segel setzen, einholen und rückwärts, lenken |
 | F an Bord | Steuer übernehmen oder loslassen |
+| G am Steuer | Breitseite, wenn man allein an Bord ist |
 | M | Seekarte, sobald der Einmaster fertig ist |
 | Tab oder I | Rucksack und Handwerk |
 | 1 bis 9, Mausrad | Schnellleiste |
@@ -60,11 +61,15 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
 - **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Delfine und der Blauwal sind friedlich.
 - **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe.
-- **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein. Steinwände verstärken fertige Holzwände: Sie kosten gesammelte Steine, und die Holzwand dahinter lässt sich erst abreißen, wenn der Stein weg ist.
+- **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein. Steinwände verstärken fertige Holzwände: Sie kosten gesammelte Steine, und die Holzwand dahinter lässt sich erst abreißen, wenn der Stein weg ist. R wechselt zwischen voller und halber Höhe.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
 - **Schatztruhen:** enthalten Gold, Holz und Seile, manchmal weiteres Baumaterial und ganz selten ein Fernglas. Später tauchen neue auf.
 - **Einmaster:** das erste große Schiff, zusammen 104 Holz, 36 Seile und 30 Palmblätter. Tisch aufstellen, Blaupause darauf ausbreiten, am Strand den Bauplatz abstecken und Material bringen. Wer als Erster an Bord geht, steht am Steuer, alle anderen fahren mit und können sich an Deck bewegen.
 - **An Bord:** Auf dem Achterdeck übernimmt E das Steuer, nochmal E lässt es los. Das Schiff hält dann Kurs, und alle laufen frei umher: unter Deck, in die Koje des Kapitäns und die Wanten hinauf in den Ausguck. Vorn am Bug wirft E den Anker und holt ihn ein, im Ausguck holt F die Segel ein. An der Reling geht es von Bord.
+- **Gefecht:** Unter Deck stehen sechs Kanonenplätze (je 4 Schwarzpulver, 2 Feuerstein, 10 Stein), eine Werkbank (1 Pulver, 1 Feuerstein, 2 Stein, 1 Seil ergeben 3 Kugeln) und eine Vorratskiste. E feuert die Kanone vor dir, allein am Steuer feuert G die ganze Seite. Auf offener See greifen Piraten mit schwarzen Segeln Schiffe an, die mindestens eine Kanone haben. Ein Treffer schlägt ein Leck, 2 Holz dichten es ab. Läuft der Laderaum voll, sinkt das Schiff mit Kanonen und Ladung, wer an Bord ist, wacht an der Hängematte auf. Die Blaupause bleibt.
+- **Stollen:** Auf jeder Heimatinsel und manchen anderen führt ein Gang in den Hügel. Mit fünf Schlägen der Spitzhacke löst man dort Schwarzpulver aus der Wand, es liegt auch in jeder zweiten Truhe.
+- **Muscheln:** wachsen im flachen Wasser, E sammelt sie, auf dem Feuer werden sie gar.
+- **Wetter:** Klar, bewölkt, Regen und Gewitter wechseln sich ab, für alle Mitspieler gleich.
 - **Tiere:** Auf jeder Insel leben Schlangen (zwei Schläge, ein Biss kostet ein Drittel des Lebens), auf 45 % der Inseln ein Krokodil (sieben Speerhiebe). Im Haus ist man vor ihnen sicher.
 - **Seefahrt:** 30 unbewohnte Inseln liegen rund um die Heimat, jede mit eigenem Namen, Bewuchs, Truhen und Tieren. Ein Radar zeigt sie, sobald der Einmaster fertig ist. Die Heimatinsel und alle besuchten Inseln bleiben, wie ihr sie verlassen habt.
 
@@ -117,7 +122,10 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --bot=res://tests/ru
 sh tests/netz.sh                                 # Server und Mitspieler
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/an_bord.gd   # zu Fuß durch den Einmaster
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/tiere.gd   # Schlangen und Krokodile
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/gefecht.gd   # Kanonen, Lecks, feindliches Schiff
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd   # Stollen und alte Spielstände
 sh tests/schiff.sh                               # zu zweit auf dem Einmaster zur nächsten Insel
+sh tests/gefecht.sh                              # zu zweit im Gefecht
 sh tests/buendnis.sh                             # drei Mitspieler in zwei Bündnissen
 sh tests/update.sh                               # Update im Spiel, nach tools/paket.sh
 ./tools/paket.sh                                 # Pakete nach build/paket/

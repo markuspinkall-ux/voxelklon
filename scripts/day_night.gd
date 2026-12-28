@@ -7,6 +7,7 @@ var we := WorldEnvironment.new()
 var sky := ShaderMaterial.new()
 var night := 0.0
 var diving := false
+var gloom := 0.0  # Wolkendecke, von Weather
 var cave := 0.0   # 1: im Stollen, dort leuchten nur die Lampen
 
 ## Das Himmelsfoto umspannt die halbe Runde und wird für die andere Hälfte gespiegelt, so gibt es keine Naht.
@@ -18,6 +19,14 @@ uniform vec3 top : source_color;
 uniform vec3 horizon : source_color;
 uniform float dusk = 0.0;
 uniform float dark = 0.0;
+uniform float gloom = 0.0;
+uniform float flash = 0.0;
+float vnoise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0), vec2(127.1, 311.7)))) * 43758.5453);
+	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void sky() {
 	float h = max(EYEDIR.y, 0.0);
@@ -32,13 +41,20 @@ void sky() {
 	c = mix(c, mix(top, p, edge), dusk);
 	if (LIGHT0_ENABLED) {
 		float d = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
-		float disc = smoothstep(0.99955, 0.9997, d) * (1.0 - cloud * 0.6) + pow(d, 400.0) * 0.35 * (1.0 - dark) + pow(d, 24.0) * 0.12;
+		float disc = (1.0 - gloom) * smoothstep(0.99955, 0.9997, d) * (1.0 - cloud * 0.6) + pow(d, 400.0) * 0.35 * (1.0 - dark) + pow(d, 24.0) * 0.12;
 		c += LIGHT0_COLOR * disc * mix(1.0, 0.8, dark);
 	}
 	if (dark > 0.0 && !AT_CUBEMAP_PASS) {
 		vec3 g = EYEDIR * 160.0, cell = floor(g);
 		float s = step(0.9965, hash(cell)) * smoothstep(0.5, 0.1, length(fract(g) - 0.5));
-		c += s * dark * dark * smoothstep(0.02, 0.25, h) * (1.0 - cloud);
+		c += (1.0 - gloom) * s * dark * dark * smoothstep(0.02, 0.25, h) * (1.0 - cloud);
+	}
+	if (gloom > 0.0) {   // geschlossene Wolkendecke, zieht langsam vorbei
+		vec2 q = EYEDIR.xz / (h + 0.18) * 1.4 + TIME * 0.012;
+		float n = vnoise(q) * 0.5 + vnoise(q * 2.1 + 3.0) * 0.28 + vnoise(q * 4.3 - TIME * 0.02) * 0.15 + vnoise(q * 9.0) * 0.07;
+		vec3 deck = mix(vec3(0.30, 0.34, 0.39), vec3(0.66, 0.70, 0.74), n) * mix(1.0, 0.62, gloom * gloom);
+		deck = mix(vec3(0.55, 0.60, 0.64), deck, smoothstep(0.0, 0.25, h)) * mix(1.0, 0.07, dark) * mix(1.0, 0.75, dusk);
+		c = mix(c, deck + flash * vec3(0.24, 0.27, 0.36) * (0.3 + n), smoothstep(0.0, 0.75, gloom));
 	}
 	COLOR = c;
 }
@@ -76,7 +92,13 @@ func update(g: Game) -> void:
 	var under := cam != null and cam.global_position.y < Terrain.WATER - 0.05
 	var deep := cam != null and g.isle_of(cam.global_position).inside_mine(cam.global_position)
 	cave = move_toward(cave, float(deep), get_process_delta_time() * 1.5)
-	we.environment.ambient_light_energy = lerpf(0.85, 0.22, cave)
+	var w := g.weather
+	we.environment.ambient_light_energy = lerpf(0.85 * lerpf(1.0, 0.8, w.cloud), 0.22, cave) + w.flash * 0.7 * (1.0 - cave)
+	sky.set_shader_parameter("flash", w.flash)
+	if absf(gloom - w.cloud) > 0.004 or (gloom != w.cloud and w.cloud in [0.0, 1.0]):
+		gloom = w.cloud
+		_apply(n)
+		_dive()
 	if absf(night - n) > 0.0005 or under != diving:
 		night = n
 		_apply(n)
@@ -89,20 +111,22 @@ func _apply(n: float) -> void:
 	var dark := smoothstep(0.72, 1.0, n)
 	sun.rotation_degrees = Vector3(lerpf(-52, -7, minf(n / 0.85, 1.0)) if dark < 0.5 else -48.0, -35 + n * 40, 0)
 	sun.light_color = Color(1, 0.95, 0.86).lerp(Color(1, 0.7, 0.52), dusk).lerp(Color(0.55, 0.68, 1.0), dark)
-	sun.light_energy = lerpf(1.0, 0.85, dusk) * absf(1.0 - dark * 2.0) * lerpf(1.0, 0.38, dark)
+	sun.light_energy = lerpf(1.0, 0.12, gloom) * lerpf(1.0, 0.85, dusk) * absf(1.0 - dark * 2.0) * lerpf(1.0, 0.38, dark)
 	var e := we.environment
 	e.ambient_light_color = Color(0.62, 0.7, 0.82).lerp(Color(0.62, 0.48, 0.5), dusk).lerp(Color(0.34, 0.42, 0.6), dark)
+	e.ambient_light_color = e.ambient_light_color.lerp(Color(0.62, 0.66, 0.7) * lerpf(1.0, 0.55, dark), gloom * 0.7)
 	var top := Color(0.08, 0.34, 0.76).lerp(Color(0.33, 0.5, 0.72), dusk).lerp(Color(0.012, 0.02, 0.06), dark)
 	var horizon := Color(0.5, 0.74, 0.92).lerp(Color(0.62, 0.52, 0.68), dusk).lerp(Color(0.05, 0.08, 0.15), dark)
 	for e_ in [["top", top], ["horizon", horizon], ["dusk", dusk], ["dark", dark]]:
 		sky.set_shader_parameter(e_[0], e_[1])
-	e.fog_light_color = horizon
+	sky.set_shader_parameter("gloom", gloom)
+	e.fog_light_color = horizon.lerp(Color(0.5, 0.55, 0.6) * lerpf(lerpf(1.0, 0.75, dusk), 0.08, dark), gloom)
 
 ## Unter Wasser: blauer Dunst, gedämpfter Ton
 func _dive() -> void:
 	var e := we.environment
 	var day := lerpf(1.0, 0.16, smoothstep(0.5, 1.0, night))
-	e.fog_density = 0.055 if diving else 0.0011
+	e.fog_density = 0.055 if diving else lerpf(0.0011, 0.0042, gloom * gloom)
 	e.fog_sky_affect = 1.0 if diving else 0.0
 	if diving:
 		e.fog_light_color = Color(0.03, 0.3, 0.42) * day

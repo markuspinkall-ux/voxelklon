@@ -69,9 +69,9 @@ func _gear() -> void:
 func _fight() -> void:
 	# aufs offene Meer
 	var a := Vector2(s.position.x, s.position.z).angle()
-	for r in range(100, 600, 10):
+	for r in range(100, 900, 10):
 		var q := Vector3(cos(a) * r, Catalog.SHIP_Y, sin(a) * r)
-		if b.open_sea(q):
+		if b.open_sea(q) and b.open_sea(q + Vector3(100, 0, 0)) and b.open_sea(q - Vector3(100, 0, 0)):   # auch dort, wo der Feind liegen wird
 			g.cl_halt(s.id, q, 0.0)
 			break
 	await wait(0.3)

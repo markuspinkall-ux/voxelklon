@@ -90,6 +90,7 @@ Lizenztext: creativecommons.org/licenses/by/4.0
 Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown Planks“ (Dimitrios Savva, Rico Cilliers),
 „Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
 Sand (CC0), ebenfalls Poly Haven: „Sand 02“, für das Spiel umgefärbt.
+Felsen der Quelle (CC0), ebenfalls Poly Haven: „Rock Moss Set 01“ (Kless Gyzen), vereinfacht.
 Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
 
 Modelle von Sketchfab, CC BY-NC 4.0, nur für nicht kommerzielle Nutzung (creativecommons.org/licenses/by-nc/4.0):
@@ -108,6 +109,9 @@ Papageien (CC0): „Macaw Parrot screaming in a park“ von felix.blume, freesou
 Kanone (CC0): „Cannon Shot“ von qubodup, freesound.org/s/187767. Treffer im Holz (CC0): „Wood Crash“ von benjaminpotter,
 freesound.org/s/343164, „Destroying Wood Frame“ von decadylan, freesound.org/s/825800. Kugel im Wasser (CC0):
 „rock splash“ von 13GPanska_Kubinova_Karolina, freesound.org/s/378262.
+Regen (CC0): „Rain (loopable)“ von Ylmir, opengameart.org/content/rain-loopable. Donner (CC0): „Thunder Clap And Rumble #7“ von Kinoton,
+freesound.org/s/760214, „Thunder, close crack light rain“ von TRP, freesound.org/s/717909, „Distant Thunder 4“ und „Thunderclap“
+von Fission9, freesound.org/s/581125 und freesound.org/s/534023.
 Holz, Bambus, Gras und Feuer (CC0) von opengameart.org: „Tree chop fall thud“, „100 CC0 metal and wood SFX“,
 „Fantozzi's Footsteps“, „Fireplace Sound loop“ (StarNinjas), für das Spiel gemischt.
 

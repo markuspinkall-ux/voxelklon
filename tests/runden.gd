@@ -204,6 +204,17 @@ func _ready() -> void:
 	g.srv_use(fire.id, 8)
 	g.srv_use(fire.id, 8)
 	check(inv().count("crab_cooked") == 1 and inv().count("fish_cooked") == 1, "Nach 10 Sekunden sind Krabbe und Fisch gebraten")
+	# Muscheln aus dem flachen Wasser
+	var bank := all(func(t): return t.type == "p_mussel_raw")
+	check(bank.size() >= 8 and bank.all(func(t): return t.position.y < -0.25 and t.position.y > -1.6), "%d Muschelbänke im flachen Wasser" % bank.size())
+	collect("mussel_raw", 1)
+	put(fire.position + Vector3(1.2, 0.2, 0))
+	g.srv_use(fire.id, hold("mussel_raw"))
+	await wait(10.5)
+	g.srv_use(fire.id, 8)
+	g.stats[1].hunger = 20.0
+	g.srv_eat(hold("mussel_cooked"))
+	check(g.stats[1].hunger > 35.0, "Muscheln gesammelt, gebraten und gegessen")
 	g.stats[1].hunger = 20.0
 	g.stats[1].thirst = 20.0
 	g.srv_eat(hold("crab_cooked"))

@@ -345,6 +345,7 @@ func _net() -> Array:
 const GROUND := """
 shader_type spatial;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform float soaked = 0.0;
 uniform sampler2D sand : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 at;
@@ -364,12 +365,13 @@ void fragment() {
 	s = mix(s, s * vec3(0.52, 0.5, 0.5), wet);
 	float edge = clamp(COLOR.a + (rough - 0.5) * 0.5 * (1.0 - abs(COLOR.a * 2.0 - 1.0)), 0.0, 1.0);
 	edge = smoothstep(0.25, 0.75, edge);
-	ALBEDO = mix(grass, s, edge);
+	ALBEDO = mix(grass, s, edge) * mix(1.0, 0.7, soaked);
 	vec3 n = mix(texture(sand_n, a).xyz, texture(sand_n, b).xyz, m);
 	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n, edge);
 	NORMAL_MAP_DEPTH = 0.9;
 	ROUGHNESS = mix(1.0, 0.45, wet * edge);
-	SPECULAR = mix(0.1, 0.4, wet * edge);
+	ROUGHNESS *= mix(1.0, 0.7, soaked);
+	SPECULAR = mix(0.1, 0.4, max(wet * edge, soaked * 0.5));
 }
 """
 static var ground_mat: ShaderMaterial

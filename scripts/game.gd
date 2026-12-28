@@ -23,6 +23,7 @@ var isles: Array[Terrain] = []   # alle Inseln, vorn die Heimatinsel
 var world := 0            # Zahl, aus der die Karte entsteht
 var sea: Sea
 var env: DayNight
+var weather: Weather
 var fx: Fx
 var battle: Battle
 ## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
@@ -88,6 +89,9 @@ func _ready() -> void:
 	battle.game = self
 	add_child(battle)
 	if visual:
+		weather = Weather.new()
+		weather.game = self
+		add_child(weather)
 		env = DayNight.new()
 		add_child(env)
 		sea = Sea.new()

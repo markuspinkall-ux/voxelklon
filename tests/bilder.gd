@@ -184,6 +184,28 @@ func v_muscheln() -> void:
 	free_cam(t.position + Vector3(0.45, 0.42, 0.45), t.position)
 func v_h_muscheln() -> void: _hand("mussel_raw")
 func v_h_muscheln_gar() -> void: _hand("mussel_cooked")
+func _wet(kind: int, from: Vector3, to: Vector3) -> void:
+	Net.args["wetter"] = str(kind)
+	g.clock = Catalog.DAY * 0.2
+	free_cam(from, to)
+	await frames(60)
+	g.weather.soaked = 1.0 if kind > 1 else 0.0
+	RenderingServer.render_loop_enabled = true
+	await frames(3)
+func v_regen() -> void: await _wet(2, shore(0.5, 12.0) + Vector3.UP * 1.8, shore(1.2, 4.0) + Vector3.UP * 1.5)
+func v_gewitter() -> void:
+	await _wet(3, shore(0.5, 8.0) + Vector3.UP * 1.8, shore(0.6, -90.0) + Vector3.UP * 28.0)
+	var a := 0.62
+	g.weather.strike(cam.global_position, a, 330.0)
+	g.weather.set_process(false)
+	g.weather.bolt.visible = true
+	g.weather.flash = 0.8
+func v_regen_haus() -> void:
+	var at := shore(2.0, 26.0)
+	house(at)
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_window")[0].position
+	await _wet(2, o + Vector3(1.6, 1.7, 1.2), o + Vector3(-3, 1.4, 0))
+func v_bewoelkt() -> void: await _wet(1, shore(0.5, 12.0) + Vector3.UP * 1.8, shore(1.2, 4.0) + Vector3.UP * 1.5)
 func _spring(from: Vector3, to: Vector3) -> void:
 	g.clock = Catalog.DAY * 0.2
 	var s: Thing = g.things.values().filter(func(t): return t.type == "spring")[0]
