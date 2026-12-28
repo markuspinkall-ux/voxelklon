@@ -5,3 +5,5 @@ build/
 # Musik aus Pixabay darf nur im Spiel weitergegeben werden, nicht als einzelne Datei. Im Repository liegt sie verschlüsselt, siehe tools/musik.sh
 ui/spielmusik.ogg
 ui/spielmusik.ogg.import
+ui/musik.mp3
+ui/musik.mp3.import
