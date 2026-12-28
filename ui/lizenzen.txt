@@ -4,6 +4,8 @@ Modelle von Sketchfab, alle CC BY 4.0, für das Spiel bearbeitet (vereinfacht, z
 sketchfab.com/3d-models/bambu-kuning-ddbef665e1a54f68a32d60da7a00f2df
 „Blue Whale - Textured“ von Bohdan Lvov
 sketchfab.com/3d-models/blue-whale-textured-d24d19021c724c3a9134eebcb76b0e0f
+„Bottle of "Brazilian Rum" - J. Haberfeld Factory“ von Virtual Museums of Małopolska, ohne Etikett, vereinfacht
+sketchfab.com/3d-models/bottle-of-brazilian-rum-j-haberfeld-factory-f755e3f9e9e64c8db5ba49b0c821bf36
 „Brain Coral“ von The Watt Institution
 sketchfab.com/3d-models/brain-coral-ec4b103c02c541998246dc30d4e45139
 „Bucket“ von Melon Polygons
@@ -54,6 +56,8 @@ sketchfab.com/3d-models/ink-bottle-107029c71573471e8cfae9467e889ecc
 sketchfab.com/3d-models/lurker-rigged-and-animated-28b3e1a216904de7ad212368fb9d8f59
 „Medieval Study Setup“ von arnart204
 sketchfab.com/3d-models/medieval-study-setup-7b487a82c34841e288e397bbe4377790
+„Musket Ball number 29 EOA:2022.87.3“ von Portland Museum (Credit: Portland Museum Trust), vereinfacht
+sketchfab.com/3d-models/musket-ball-number-29-905552e0aa134c8c889c0a41b250eff6
 „Nile Crocodile (Crocodylus niloticus) Animated“ von Animal Animator
 sketchfab.com/3d-models/nile-crocodile-crocodylus-niloticus-animated-e1c06a4e9d7044a1a72f4e5933b1a5a2
 „Ocean's Blossom“ von aguamyst
@@ -78,6 +82,8 @@ sketchfab.com/3d-models/pirate-ship-assets-8942520c4ea94574bb1eb024f4b9ebbf
 sketchfab.com/3d-models/pirate-ship-58dc459da0f6454abcc2b9a13eb00954
 „Pirate Skull“ von PeterEriksson
 sketchfab.com/3d-models/pirate-skull-ed0e7a1aa2f048d8b14bba98f64a0a58
+„Pirate Saber“ von Peter Primini (Planetrix23)
+sketchfab.com/3d-models/pirate-saber-430987884e60458bad1704c70955752d
 „Pirate Spyglass“ von TheNerdForum
 sketchfab.com/3d-models/pirate-spyglass-abe9d8f4eedb4f85b0a80d3405556af9
 „Pirate“ von skartemka
@@ -113,13 +119,10 @@ Texturen des Einmasters (CC0) von Poly Haven, polyhaven.com: „Weathered Brown 
 „Raw Plank Wall“ (Dimitrios Savva), „Rough Wood“ (Rob Tuytel), „Rough Linen“.
 Sand (CC0), ebenfalls Poly Haven: „Sand 02“, für das Spiel umgefärbt.
 Felsen der Quelle (CC0), ebenfalls Poly Haven: „Rock Moss Set 01“ (Kless Gyzen), vereinfacht.
+Schwarzpulver-Felsen (CC0), ebenfalls Poly Haven: „Boulder 01“, vereinfacht und abgedunkelt.
 Textur der Steinwände (CC0), ebenfalls Poly Haven: „Stone Wall“ (Dario Barresi, Charlotte Baglioni).
 Grasboden (CC0): „Grass 004“ von ambientCG, ambientcg.com.
 Lehm und Erde (CC0), ebenfalls Poly Haven: „Clay Plaster“ (Amal Kumar).
-
-Modelle von Sketchfab, CC BY-NC 4.0, nur für nicht kommerzielle Nutzung (creativecommons.org/licenses/by-nc/4.0):
-„Rock Stone 09 .::RAWscan::.“ von Andrea Spognetta (Spogna), vereinfacht
-sketchfab.com/3d-models/rock-stone-09-rawscan-571f06d551da489aba6302e3906a5529
 
 Möwen (CC BY-SA 3.0, creativecommons.org/licenses/by-sa/3.0): Aufnahme von Jonathon Jongsma, xeno-canto.org/75111,
 bearbeitet als „Gull Sounds“, opengameart.org/content/gull-sounds, hier gekürzt und in der Lautstärke angepasst.

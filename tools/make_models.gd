@@ -145,7 +145,7 @@ func vary(c: Color, a := 0.08) -> Color:
 
 func _init() -> void:
 	var only := OS.get_cmdline_user_args()
-	for f in ["log", "spear", "stone", "flint", "leaf", "bamboo_pole", "powder", "ball", "mussel", "mussel_open", "shovel", "earth", "clay"]:
+	for f in ["log", "spear", "stone", "flint", "leaf", "bamboo_pole", "powder", "ball", "mussel", "mussel_open", "shovel", "earth", "clay", "paper", "cartridge"]:
 		if not only.is_empty() and not f in only:
 			continue
 		rng.seed = hash(f)
@@ -208,6 +208,22 @@ func m_powder(b: Builder) -> void:   # Beutel aus Leinen, oben zugebunden, etwas
 
 func m_ball(b: Builder) -> void:
 	b.ball(Vector3(0, 0.11, 0), Vector3(0.11, 0.11, 0.11), Color(0.1, 0.1, 0.11), "matt", 0.0, 18, 12)
+
+func m_paper(b: Builder) -> void:   # ein paar Bogen aus Palmblattfasern
+	for i in 4:
+		b.box(Vector3(0, 0.008 + i * 0.008, 0), Vector3(0.26, 0.005, 0.34), vary(Color(0.8, 0.71, 0.52), 0.07), "matt", Vector3(0, i * 7.0 - 9.0, 0), 0.006)
+
+func m_cartridge(b: Builder) -> void:   # Papierpatrone: gerollte Hülse mit Pulver, hinten zugedreht. Die Kugel setzt Catalog.item_model vorn hinein
+	var paper := Color(0.84, 0.76, 0.58)
+	var twine := Color(0.5, 0.36, 0.2)
+	b.smooth = 2
+	b.cyl(Vector3(0, 0.155, 0), 0.036, 0.037, 0.2, paper, "matt", Vector3.ZERO, 16)
+	b.cyl(Vector3(0, 0.042, 0), 0.011, 0.036, 0.026, paper * 0.95, "matt", Vector3.ZERO, 16)
+	b.smooth = -1
+	b.cyl(Vector3(0, 0.015, 0), 0.032, 0.011, 0.03, paper * 0.9, "matt", Vector3.ZERO, 9, 0.2)
+	b.box(Vector3(0.0345, 0.155, 0.008), Vector3(0.006, 0.19, 0.03), paper * 0.9)   # Kante der Rolle
+	for y in [0.03, 0.225, 0.234]:
+		b.cyl(Vector3(0, y, 0), 0.0145 if y < 0.1 else 0.0385, 0.0145 if y < 0.1 else 0.0385, 0.007, twine, "matt", Vector3.ZERO, 14)
 
 func m_shovel(b: Builder) -> void:   # Blatt oben wie bei der Spitzhacke, Ursprung am unteren Ende
 	cane(b, 0.024, 0.0, 1.05)

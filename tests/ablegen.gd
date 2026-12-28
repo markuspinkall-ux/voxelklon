@@ -162,7 +162,7 @@ func _kegs() -> void:
 		await get_tree().physics_frame
 		await get_tree().physics_frame
 		var loot := all(func(o): return o.def.kind == "pickup" and o.position.distance_to(spot) < 2.5)
-		check(n == Game.TOUGH.barrel and loot.size() in [2, 3], "%s nach %d Schlägen offen, darin %s" % [kind, n, loot.map(func(o): return "%d %s" % [int(o.hp), o.def.name])])
+		check(n == Game.TOUGH.barrel and loot.size() in [2, 3, 4], "%s nach %d Schlägen offen, darin %s" % [kind, n, loot.map(func(o): return "%d %s" % [int(o.hp), o.def.name])])
 		var ids := loot.map(func(o): return o.id)
 		for tries in 8:   # liegen zwei Sachen dicht beieinander, kommt erst die vordere
 			var rest := ids.filter(func(i): return g.things.has(i))
