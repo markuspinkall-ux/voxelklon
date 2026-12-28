@@ -14,9 +14,14 @@ release() { # Version, Datei
   U="http://127.0.0.1:$PORT"
   echo "{\"tag_name\":\"$1\",\"assets\":[{\"name\":\"$N\",\"browser_download_url\":\"$U/$N\"},{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"$U/SHA256SUMS\"}]}" > "$T/web/neu.json"
 }
-lauf() { "$X" --headless -- "--update-jetzt=$1" "--update-api=http://127.0.0.1:$PORT/neu.json" > "$T/aus" 2>&1; }
+# Das Windows-Programm schreibt nichts in die Konsole, deshalb über eine Protokolldatei
+lauf() { rm -f "$T/aus"; "$X" --headless --log-file "$T/aus" -- "--update-jetzt=$1" "--update-api=http://127.0.0.1:$PORT/neu.json" >/dev/null 2>&1; }
 (cd "$T/web" && exec $PY -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & S=$!
 sleep 2
+if [ "$CI" ]; then   # nur dort gibt es sicher Internet
+  lauf verbindung; c=$?
+  pruefe "Verbindung zu GitHub: $(grep antwortet "$T/aus")" '[ $c = 0 ] && grep -q antwortet "$T/aus"'
+fi
 release v0.0.1 "$P/$N"; lauf
 pruefe "Eine ältere Version wird nicht angeboten" 'grep -q "nichts Neues" "$T/aus" && [ ! -e "$X.alt" ]'
 release v9.9.9 "$P/$N"; echo "0000000000000000000000000000000000000000000000000000000000000000  $N" > "$T/web/SHA256SUMS"; lauf
@@ -30,10 +35,6 @@ if [ ! $win ]; then
   tar czf "$T/klein.tar.gz" -C "$T/falsch" .
   release v9.9.9 "$T/klein.tar.gz"; lauf neustart; sleep 2
   pruefe "Das Spiel startet danach von selbst neu" '[ -f "$T/lief" ]'
-fi
-if [ "$CI" ]; then   # nur dort gibt es sicher Internet
-  "$X" --headless -- --update-jetzt=verbindung > "$T/aus" 2>&1; c=$?
-  pruefe "Verbindung zu GitHub: $(grep antwortet "$T/aus")" '[ $c = 0 ]'
 fi
 kill $S
 rm -rf "$T" 2>/dev/null
