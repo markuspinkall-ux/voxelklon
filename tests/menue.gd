@@ -3,8 +3,8 @@ extends Node
 func _ready() -> void:
 	var pop: String = Net.args.get("pop", "")
 	if pop != "":
-		for b in get_node("/root/Main").menu.find_children("*", "Button", true, false):
-			if b.text == pop:
+		for b in get_node("/root/Main").menu.find_children("*", "TextureButton", true, false):
+			if b.name == pop.to_lower():
 				b.pressed.emit()
 	for i in 6:
 		await get_tree().process_frame
@@ -17,7 +17,7 @@ func _ready() -> void:
 func _click() -> void:
 	var main := get_node("/root/Main")
 	var signs: Array = main.menu.find_children("*", "TextureButton", true, false)
-	print("%s  vier Schilder bei gespeicherter Insel" % ("ok    " if signs.size() == 4 else "FEHLER"))
+	print("%s  sechs Schilder bei gespeicherter Insel" % ("ok    " if signs.size() == 6 else "FEHLER"))
 	for i in [2, 1]:
 		var at: Vector2 = get_window().get_screen_transform() * signs[i].get_global_rect().get_center()
 		for down in [true, false]:

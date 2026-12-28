@@ -92,22 +92,20 @@ func _ready() -> void:
 	_popup(root)
 	var links := HBoxContainer.new()
 	links.alignment = BoxContainer.ALIGNMENT_CENTER
-	links.add_theme_constant_override("separation", 10)
+	links.add_theme_constant_override("separation", 8)
 	v.add_child(links)
 	var set_box := _settings()
 	var cred := Style.label(FileAccess.get_file_as_string("res://ui/lizenzen.txt"), 13, Style.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for e in [["Einstellungen", set_box], ["Lizenzen", cred]]:
+	for e in [["einstellungen", set_box], ["lizenzen", cred]]:
 		e[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		e[1].visible = false
 		pop_box.add_child(e[1])
-		var b := _btn(links, e[0], func():
+		_sign(links, e[0], func():
 			var on: bool = not e[1].visible
 			for c in pop_box.get_children():
 				c.visible = on and c == e[1]
-			pop.visible = on)
-		b.custom_minimum_size.y = 34
-		b.add_theme_font_size_override("font_size", 15)
+			pop.visible = on, Vector2(178, 50))
 	foot = _line(v, "", 13, Style.MUTED)
 
 ## Zeile direkt auf dem Bild, mittig unter dem Schild
@@ -119,12 +117,14 @@ func _line(v: Control, text: String, size: int, color := Style.INK) -> Label:
 	return l
 
 ## Holzschild als Knopf
-func _sign(v: Control, picture: String, f: Callable) -> TextureButton:
+func _sign(v: Control, picture: String, f: Callable, size := Vector2(SIDE - 36, 96)) -> TextureButton:
 	var b := TextureButton.new()
+	b.name = picture
 	b.texture_normal = load("res://ui/schild_%s.png" % picture)
 	b.ignore_texture_size = true
 	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	b.custom_minimum_size = Vector2(SIDE - 36, 96)
+	b.custom_minimum_size = size
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # kleine Schilder bleiben lesbar
 	b.pivot_offset = b.custom_minimum_size / 2.0
 	var show := func():
 		var on := b.is_hovered() or b.has_focus()
