@@ -103,6 +103,11 @@ main p a:not(.btn, .knopf) { text-decoration: underline; text-underline-offset: 
 .card-band h1, .card-band h2 { font-size: 30px; }
 .pill, .chip { border-radius: 6px; font-size: 15px; font-weight: 700; letter-spacing: 0; vertical-align: 3px; }
 .pill { background: var(--lagune); color: #fff; padding: 1px 8px; }
+.pill-stand.is-behoben { background: #2c5a1d; }
+.pill-stand.is-in_arbeit { background: var(--gold); color: var(--dunkel); }
+.pill-stand.is-abgelehnt { background: #5b5a48; }
+.spielbild { display: block; margin-top: 16px; }
+.spielbild img { display: block; max-width: min(100%, 720px); border-radius: 6px; }
 .pill-muted { background: var(--soft); color: var(--tinte); }
 .forum-table th { font-size: 16px; font-weight: 400; text-transform: none; letter-spacing: 0; }
 .forum-table td { padding-top: 16px; padding-bottom: 16px; }

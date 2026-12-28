@@ -13,7 +13,7 @@ function account_blocked(array $u): ?string
     return match (true) {
         $u['status'] === 'pending_email' => 'Bitte bestätige zuerst deine E-Mail-Adresse über den Link, den wir dir geschickt haben.',
         $u['status'] === 'pending_admin' => 'Dein Konto wartet noch auf die Freischaltung durch das Team.',
-        $u['status'] === 'banned' || (bool)$u['is_banned'] => 'Dieses Konto ist gesperrt.',
+        $u['status'] === 'banned' || (bool)$u['is_banned'] => ban_text((int)$u['id']),
         default => null,
     };
 }
@@ -92,6 +92,7 @@ function page_login(): void
                 unset($_SESSION['login_tries'], $_SESSION['login_lock']);
             }
         } else {
+            bans_expire();
             $u = q('SELECT u.*, g.is_banned FROM users u JOIN usergroups g ON g.id = u.group_id WHERE u.username = ? OR u.email = ?', [$name, $name])->fetch();
             if (!$u || !password_verify((string)($_POST['password'] ?? ''), $u['password_hash'])) {
                 $errors[] = 'Benutzername oder Passwort ist falsch.';

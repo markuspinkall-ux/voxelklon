@@ -961,6 +961,7 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 				_turn_away(id, why)
 				return
 			pid = _claim(int(d.konto.id), pid)
+			ranks[id] = str(d.konto.get("rolle", ""))
 			if known.has(pid):
 				known[pid].name = pname
 			for other in stats.keys():   # auch nach einem Absturz, wenn die alte Verbindung noch hängt
@@ -979,6 +980,63 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 			_turn_away(id, "Alle Inseln sind bewohnt. Versuch es später noch einmal.")
 			return
 	_enter(id, pname, pid, crew, look)
+
+# --- Verwaltung ---
+
+signal staff_changed
+const WATCH := 10.0        # so oft fragt der Server nach Sperren und Rängen
+var ranks := {}            # Server: Verbindung → Rang im Forum
+var staff_list := {}       # Client: Konto → [Charakter, spielt gerade], nur für Admin und Moderatoren
+var watch_t := WATCH
+
+func _account_of(id: int) -> int:
+	return int(stats[id].pid.trim_prefix("konto:")) if stats.has(id) and stats[id].pid.begins_with("konto:") else 0
+
+## Wirft hinaus, wer inzwischen gesperrt ist, und übernimmt neue Ränge
+func _check_accounts() -> void:
+	watch_t = INF   # erst die Antwort abwarten
+	var now := await Account.states(stats.keys().map(_account_of).filter(func(a): return a > 0))
+	watch_t = WATCH
+	for id in stats.keys():
+		var s: Dictionary = now.get(_account_of(id), {})
+		if s.is_empty():
+			continue
+		ranks[id] = s.rolle
+		if s.gesperrt:
+			_peer_left(id)
+			_turn_away(id, "Dein Konto ist gesperrt. Tritt noch einmal bei, dann siehst du, wie lange und warum.")
+
+@rpc("any_peer", "reliable")
+func srv_who() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_server or not ranks.get(id, "") in ["admin", "moderator"]:
+		return
+	var list := {}
+	for pid in known:
+		if pid.begins_with("konto:"):
+			list[int(pid.trim_prefix("konto:"))] = [known[pid].get("name", ""), false]
+	for other in stats:
+		if _account_of(other) > 0:
+			list[_account_of(other)] = [roster[other].name, true]
+	cl_who.rpc_id(id, list)
+
+@rpc("authority", "reliable")
+func cl_who(list: Dictionary) -> void:
+	staff_list = list
+	staff_changed.emit()
+
+@rpc("any_peer", "reliable")
+func srv_kick(account: int) -> void:
+	var by := multiplayer.get_remote_sender_id()
+	if not is_server or not ranks.get(by, "") in ["admin", "moderator"]:
+		return
+	for id in stats.keys():
+		var role: String = ranks.get(id, "")
+		if _account_of(id) != account or id == by or role == "admin" or role == "moderator" and ranks[by] != "admin":
+			continue
+		print("Rausgeworfen: Konto %d von Konto %d" % [account, _account_of(by)])
+		_peer_left(id)
+		_turn_away(id, "Du wurdest von der Verwaltung aus dem Spiel geworfen.")
 
 func _turn_away(id: int, why: String) -> void:
 	cl_denied.rpc_id(id, why)
@@ -1097,6 +1155,7 @@ func _peer_left(id: int) -> void:
 	var n: String = roster[id].name
 	roster.erase(id)
 	stats.erase(id)
+	ranks.erase(id)
 	_all("cl_roster", [roster])
 	_share_crews()
 	_tidy_invites()
@@ -1549,6 +1608,9 @@ func cl_say(text: String, col: Color) -> void:
 func _process(dt: float) -> void:
 	if not roster.is_empty():
 		clock += dt
+		watch_t -= dt
+		if watch_t <= 0.0 and Net.dedicated and Account.needed:
+			_check_accounts()
 	if terrain:
 		_tend()
 	if env:

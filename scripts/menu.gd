@@ -22,6 +22,8 @@ var foot: Label
 var enter_box: Control        # Einloggen und Registrieren
 var join_box: Control
 var guest_signs: HBoxContainer
+var member_signs: HBoxContainer   # Forum, für Moderatoren auch die Verwaltung
+var staff_sign: TextureButton
 const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 
@@ -94,6 +96,9 @@ func _ready() -> void:
 				sure[0] = true
 				ask.visible = true)
 	guest_signs = _pair(v)
+	member_signs = _pair(v)
+	_sign(member_signs, "forum", func(): _cover(ForumPanel.new()), Vector2(178, 50))
+	staff_sign = _sign(member_signs, "verwaltung", func(): _cover(StaffPanel.new()), Vector2(178, 50))
 	var pair := _pair(v)
 	_sign(pair, "charakter", _character, Vector2(178, 50))
 	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(178, 50))
@@ -132,6 +137,8 @@ func _open(page: Control) -> void:
 
 func _account_changed() -> void:
 	guest_signs.visible = not Account.on() and Account.address() != ""
+	member_signs.visible = Account.on()
+	staff_sign.visible = Account.staff()
 	if Account.on() and (enter_box.visible or join_box.visible):
 		_open(null)
 	_show_who()
@@ -246,10 +253,15 @@ func _show_who() -> void:
 		_sign(h, "abmelden", Account.logout, Vector2(96, 30))
 
 func _character() -> void:
-	var c := CharPanel.new()
+	_cover(CharPanel.new())
+
+## Forum, Verwaltung oder Charakter über dem ganzen Menü
+func _cover(c: Control) -> void:
 	root.visible = false
 	c.closed.connect(func():
 		root.visible = true
+		if c is Board:
+			c.queue_free()
 		_show_who())
 	add_child(c)
 

@@ -176,6 +176,7 @@ function page_forum(): void
         'crumbs' => forum_breadcrumbs($forum),
         'subforums' => $subforums,
         'threads' => $threads,
+        'states' => thread_states(array_column($threads, 'id')),
         'pg' => $pg,
         'mods' => $mods,
     ]);
@@ -228,6 +229,8 @@ function page_thread(): void
         'posts' => $posts,
         'pg' => $pg,
         'quote' => $quote,
+        'state' => thread_states([$thread['id']])[$thread['id']] ?? '',
+        'images' => posts_with_image(array_column($posts, 'id')),
         'allForums' => $allForums,
     ]);
 }
@@ -241,6 +244,57 @@ function validate_post_body(string $body): ?string
         return 'Der Beitrag ist zu lang (höchstens 50.000 Zeichen).';
     }
     return null;
+}
+
+function thread_title_error(string $title): ?string
+{
+    return mb_strlen($title) < 3 || mb_strlen($title) > 160 ? 'Der Titel muss zwischen 3 und 160 Zeichen lang sein.' : null;
+}
+
+/** Legt ein geprüftes Thema an und gibt [Thema, Beitrag, sichtbar] zurück. */
+function create_thread(array $forum, array $u, string $title, string $body): array
+{
+    $approved = (!$forum['moderate_posts'] || can_moderate((int)$forum['id'], 'approve_posts')) ? 1 : 0;
+    db()->beginTransaction();
+    q('INSERT INTO threads (forum_id, user_id, title, last_post_user_id) VALUES (?, ?, ?, ?)', [$forum['id'], $u['id'], $title, $u['id']]);
+    $tid = (int)db()->lastInsertId();
+    q('INSERT INTO posts (thread_id, user_id, body, ip, is_approved) VALUES (?, ?, ?, ?, ?)', [$tid, $u['id'], $body, client_ip(), $approved]);
+    $pid = (int)db()->lastInsertId();
+    db()->commit();
+    recount_thread($tid);
+    recount_forum((int)$forum['id']);
+    recount_user((int)$u['id']);
+    return [$tid, $pid, (bool)$approved];
+}
+
+/** Hängt eine geprüfte Antwort an und gibt [Beitrag, sichtbar] zurück. */
+function create_reply(array $thread, array $forum, array $u, string $body): array
+{
+    $approved = (!$forum['moderate_posts'] || can_moderate((int)$forum['id'], 'approve_posts')) ? 1 : 0;
+    q('INSERT INTO posts (thread_id, user_id, body, ip, is_approved) VALUES (?, ?, ?, ?, ?)', [$thread['id'], $u['id'], $body, client_ip(), $approved]);
+    $pid = (int)db()->lastInsertId();
+    recount_thread((int)$thread['id']);
+    recount_forum((int)$forum['id']);
+    recount_user((int)$u['id']);
+    return [$pid, (bool)$approved];
+}
+
+/** Löscht einen Beitrag, beim ersten das ganze Thema. Sagt, ob es das ganze Thema war. */
+function delete_post(array $post, array $thread, array $forum): bool
+{
+    $whole = (int)q('SELECT MIN(id) FROM posts WHERE thread_id = ?', [$thread['id']])->fetchColumn() === (int)$post['id'];
+    $authors = $whole ? q('SELECT DISTINCT user_id FROM posts WHERE thread_id = ?', [$thread['id']])->fetchAll(PDO::FETCH_COLUMN) : [$post['user_id']];
+    if ($whole) {
+        q('DELETE FROM threads WHERE id = ?', [$thread['id']]);
+    } else {
+        q('DELETE FROM posts WHERE id = ?', [$post['id']]);
+        recount_thread((int)$thread['id']);
+    }
+    recount_forum((int)$forum['id']);
+    foreach ($authors as $a) {
+        recount_user((int)$a);
+    }
+    return $whole;
 }
 
 function page_new_thread(): void
@@ -271,22 +325,9 @@ function page_new_thread(): void
     $body = input('body');
     if (is_post()) {
         require_post();
-        if (mb_strlen($titleIn) < 3 || mb_strlen($titleIn) > 160) {
-            $errors[] = 'Der Titel muss zwischen 3 und 160 Zeichen lang sein.';
-        }
-        if ($err = validate_post_body($body)) {
-            $errors[] = $err;
-        }
+        $errors = array_filter([thread_title_error($titleIn), validate_post_body($body)]);
         if (!$errors) {
-            $approved = (!$forum['moderate_posts'] || can_moderate((int)$forum['id'], 'approve_posts')) ? 1 : 0;
-            db()->beginTransaction();
-            q('INSERT INTO threads (forum_id, user_id, title, last_post_user_id) VALUES (?, ?, ?, ?)', [$forum['id'], $u['id'], $titleIn, $u['id']]);
-            $tid = (int)db()->lastInsertId();
-            q('INSERT INTO posts (thread_id, user_id, body, ip, is_approved) VALUES (?, ?, ?, ?, ?)', [$tid, $u['id'], $body, client_ip(), $approved]);
-            db()->commit();
-            recount_thread($tid);
-            recount_forum((int)$forum['id']);
-            recount_user((int)$u['id']);
+            [$tid, , $approved] = create_thread($forum, $u, $titleIn, $body);
             flash('success', $approved ? 'Dein Thema wurde erstellt.' : 'Dein Thema wurde erstellt und wird nach Prüfung durch das Team sichtbar.');
             redirect(url('thread', ['id' => $tid]));
         }
@@ -321,12 +362,7 @@ function action_reply(): void
         flash('error', $err);
         redirect(url('thread', ['id' => $thread['id'], 'page' => 'last']) . '#reply');
     }
-    $approved = (!$forum['moderate_posts'] || can_moderate((int)$forum['id'], 'approve_posts')) ? 1 : 0;
-    q('INSERT INTO posts (thread_id, user_id, body, ip, is_approved) VALUES (?, ?, ?, ?, ?)', [$thread['id'], $u['id'], $body, client_ip(), $approved]);
-    $pid = (int)db()->lastInsertId();
-    recount_thread((int)$thread['id']);
-    recount_forum((int)$forum['id']);
-    recount_user((int)$u['id']);
+    [$pid, $approved] = create_reply($thread, $forum, $u, $body);
     if (!$approved) {
         flash('info', 'Deine Antwort wird nach Prüfung durch das Team sichtbar.');
     }
@@ -391,21 +427,12 @@ function action_delete_post(): void
     if (!can_moderate((int)$forum['id'], 'delete_posts')) {
         forbidden();
     }
-    $isFirst = (int)q('SELECT MIN(id) FROM posts WHERE thread_id = ?', [$thread['id']])->fetchColumn() === (int)$post['id'];
-    if ($isFirst) {
-        $authors = q('SELECT DISTINCT user_id FROM posts WHERE thread_id = ?', [$thread['id']])->fetchAll(PDO::FETCH_COLUMN);
-        q('DELETE FROM threads WHERE id = ?', [$thread['id']]);
-        recount_forum((int)$forum['id']);
-        foreach ($authors as $a) {
-            recount_user((int)$a);
-        }
+    if (delete_post($post, $thread, $forum)) {
+        mod_log('Thema gelöscht: „' . $thread['title'] . '“');
         flash('success', 'Das Thema wurde gelöscht.');
         redirect(url('forum', ['id' => $forum['id']]));
     }
-    q('DELETE FROM posts WHERE id = ?', [$post['id']]);
-    recount_thread((int)$thread['id']);
-    recount_forum((int)$forum['id']);
-    recount_user((int)$post['user_id']);
+    mod_log('Beitrag gelöscht in „' . $thread['title'] . '“');
     flash('success', 'Der Beitrag wurde gelöscht.');
     redirect(url('thread', ['id' => $thread['id']]));
 }
@@ -433,7 +460,7 @@ function action_mod_thread(): void
     $thread = get_thread(input_int('id')) ?? not_found();
     $fid = (int)$thread['forum_id'];
     $do = input('do');
-    $need = ['pin' => 'close_pin', 'unpin' => 'close_pin', 'close' => 'close_pin', 'open' => 'close_pin', 'move' => 'move_threads', 'delete' => 'delete_posts'][$do] ?? null;
+    $need = ['pin' => 'close_pin', 'unpin' => 'close_pin', 'close' => 'close_pin', 'open' => 'close_pin', 'state' => 'close_pin', 'move' => 'move_threads', 'delete' => 'delete_posts'][$do] ?? null;
     if ($need === null || !can_moderate($fid, $need)) {
         forbidden();
     }
@@ -447,6 +474,10 @@ function action_mod_thread(): void
         case 'open':
             q('UPDATE threads SET is_closed = ? WHERE id = ?', [$do === 'close' ? 1 : 0, $thread['id']]);
             flash('success', $do === 'close' ? 'Thema geschlossen.' : 'Thema wieder geöffnet.');
+            break;
+        case 'state':
+            set_thread_state((int)$thread['id'], input('state'));
+            flash('success', 'Bearbeitungsstand gespeichert.');
             break;
         case 'move':
             $target = get_forum(input_int('target')) ?? not_found('Zielforum nicht gefunden.');
@@ -463,6 +494,7 @@ function action_mod_thread(): void
                 recount_user((int)$a);
             }
             flash('success', 'Thema gelöscht.');
+            mod_log('Thema gelöscht: „' . $thread['title'] . '“');
             redirect(url('forum', ['id' => $fid]));
     }
     redirect(url('thread', ['id' => $thread['id']]));

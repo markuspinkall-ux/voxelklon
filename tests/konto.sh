@@ -17,7 +17,11 @@ i=0; while ! grep -q "SCHRITT drin" "$T/neu" 2>/dev/null && [ $i -lt 80 ]; do sl
 spieler C doppelt || r=1
 spieler B umzug || r=1
 wait $a || r=1
+spieler C stoerer & c=$!
+spieler B chef || r=1
+wait $c || r=1
 kill "$S" $F
 [ -f "$(find "$T/server.d" -name 'insel_server.dat')" ] || { echo "FEHLER  kein Spielstand"; r=1; }
-grep -hE "^ok|^FEHLER|^ERGEBNIS|SCRIPT ERROR" "$T/gast" "$T/falsch" "$T/neu" "$T/doppelt" "$T/umzug" "$T/server"
-! grep -q "SCRIPT ERROR" "$T/gast" "$T/falsch" "$T/neu" "$T/doppelt" "$T/umzug" "$T/server" && [ $r -eq 0 ]
+set -- "$T/gast" "$T/falsch" "$T/neu" "$T/doppelt" "$T/umzug" "$T/chef" "$T/stoerer" "$T/server"
+grep -hE "^ok|^FEHLER|^ERGEBNIS|SCRIPT ERROR" "$@"
+! grep -q "SCRIPT ERROR" "$@" && [ $r -eq 0 ]
