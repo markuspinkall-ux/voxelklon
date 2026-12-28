@@ -35,6 +35,7 @@ var cursor_icon: TextureRect
 var cursor_n: Label
 var tip: Label
 var recipe_btns: Array = []
+var recipes: ScrollContainer
 var press_slot := -1
 var press_at := 0
 static var icons := {}
@@ -282,7 +283,8 @@ func _bag() -> void:
 	cols.add_child(left)
 	store_box = VBoxContainer.new()   # nur an der Vorratskiste zu sehen
 	store_box.add_theme_constant_override("separation", 8)
-	store_box.add_child(Style.label("Vorratskiste", 20, Style.GLOW))
+	store_title = Style.label("Vorratskiste", 20, Style.GLOW)
+	store_box.add_child(store_title)
 	var g := GridContainer.new()
 	g.columns = 9
 	for i in Battle.STORE:
@@ -312,8 +314,15 @@ func _bag() -> void:
 	right.add_theme_constant_override("separation", 6)
 	cols.add_child(right)
 	right.add_child(Style.label("Herstellen", 20, Style.GLOW))
+	recipes = ScrollContainer.new()
+	recipes.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	recipes.custom_minimum_size = Vector2(486, 520)
+	right.add_child(recipes)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	recipes.add_child(rows)
 	for i in Catalog.RECIPES.size():
-		right.add_child(_recipe(i))
+		rows.add_child(_recipe(i))
 	right.add_child(Style.label("Klick: einmal herstellen, Umschalt und Klick: so viele wie möglich", 14, Style.MUTED))
 	cursor = Control.new()
 	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -335,33 +344,33 @@ func _bag() -> void:
 func _recipe(i: int) -> Button:
 	var r: Dictionary = Catalog.RECIPES[i]
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(430, 66)
+	b.custom_minimum_size = Vector2(470, 58)
 	b.focus_mode = Control.FOCUS_NONE
 	b.gui_input.connect(func(e):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			game.srv_inv.rpc_id(1, "craftall" if e.shift_pressed else "craft", i))
 	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
 	row.add_theme_constant_override("separation", 12)
 	b.add_child(row)
-	row.add_child(_pic(r.out, 50))
+	row.add_child(_pic(r.out, 44))
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 0)
 	row.add_child(col)
-	col.add_child(Style.label(Catalog.ITEMS[r.out].name, 18))
+	col.add_child(Style.label(Catalog.ITEMS[r.out].name + (" (%d)" % r.n if r.has("n") else "") + (", am %s" % Catalog.THINGS[r.at].name if r.has("at") else ""), 18))
 	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 5)
+	line.add_theme_constant_override("separation", 3)
 	col.add_child(line)
 	var nums := {}
 	for k in r.need:
 		line.add_child(_pic(k, 24))
-		var l := Style.label("", 15)
+		var l := Style.label("", 14)
 		line.add_child(l)
 		nums[k] = l
 	for c in b.find_children("*", "Control", true, false):
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	recipe_btns.append([b, r.need, nums])
+	recipe_btns.append([b, r.need, nums, r.get("at", "")])
 	return b
 
 func _pic(item: String, side: float) -> TextureRect:
@@ -394,13 +403,43 @@ func _tip(item: String) -> void:
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
 
 var store_box: VBoxContainer
+var store_title: Label
+var store_nr := 0        # welche Kiste offen ist, siehe Player.opened
+
+## Etwas in die offene Kiste legen oder herausnehmen
+func _store(op: String, i: int) -> void:
+	if store_nr == 0:
+		game.battle.srv_store.rpc_id(1, op, i)
+	else:
+		game.srv_box.rpc_id(1, store_nr, op, i)
+
+## Fächer der offenen Kiste, null: sie ist weg oder zu weit entfernt
+func _store_slots(p: Player):
+	if store_nr > 0:
+		var t: Thing = game.things.get(store_nr)
+		return t.data if t and not game.aboard(p.peer) and p.position.distance_to(t.position) < 4.5 else null
+	if not game.aboard(p.peer):
+		return null
+	if store_nr == 0:
+		return game.big.data.get("store", [])
+	var k := Crate.find(game.big, -store_nr)
+	return game.big.data.boxes[k][3] if k >= 0 else null
+
 var store_cells: Array[Slot] = []
 
 func _store_input(e: InputEvent, i: int) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		game.battle.srv_store.rpc_id(1, "out" if e.shift_pressed else "swap", i)
+		_store("out" if e.shift_pressed else "swap", i)
 
-func open_store() -> void:
+## Am Schmelzofen beginnt die Liste mit dem, was nur dort geht
+func open_furnace() -> void:
+	open_bag(true)
+	await get_tree().process_frame
+	recipes.ensure_control_visible(recipe_btns.back()[0])
+
+func open_store(nr := 0) -> void:
+	store_nr = nr
+	store_title.text = "Vorratskiste" if nr == 0 else "Holzkiste"
 	store_box.visible = true
 	open_bag(true)
 
@@ -410,7 +449,7 @@ func _slot_input(e: InputEvent, i: int) -> void:
 	if e.pressed:
 		if e.shift_pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			if store_box.visible:
-				game.battle.srv_store.rpc_id(1, "in", i)
+				_store("in", i)
 			else:
 				game.srv_inv.rpc_id(1, "quick", i)
 			return
@@ -444,7 +483,7 @@ func refresh() -> void:
 			var have := b.count(k)
 			e[2][k].text = "%d/%d %s  " % [have, e[1][k], Catalog.ITEMS[k].name]
 			e[2][k].add_theme_color_override("font_color", Color(0.62, 0.9, 0.5) if have >= e[1][k] else Color(1, 0.55, 0.42))
-		var can := b.has_all(e[1])
+		var can: bool = b.has_all(e[1]) and (e[3] == "" or game.beside(game.me, e[3]))
 		e[0].modulate.a = 1.0 if can else 0.62
 		if can:
 			e[0].add_theme_stylebox_override("normal", Style.edged(Color(0.27, 0.19, 0.09), Style.GLOW))
@@ -476,7 +515,7 @@ E   aufheben, benutzen, braten, am Schiff bauen
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
-B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht, Steinwände macht R halb oder ganz hoch. Platz 9 reißt ab und gibt alle Rohstoffe zurück
+B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht, Steinwände macht R halb oder ganz hoch. Taste 0 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -488,9 +527,11 @@ F1   Hilfe,   Esc   Pause
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
 8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
 9. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
-Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie.
+10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, der Eimer holt Wasser von der Quelle. Wasser und 4 Erde ergeben Lehm. Er verkleidet Holzwände und schließt offene Stellen am Haus (B, Platz 9).
+Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
+Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
-Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr mit der Spitzhacke auf, Steinwände halten dreimal so lange.
+Auf dem Server hat jedes Bündnis seine eigene Insel, siehe Esc, Bündnis. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
@@ -685,7 +726,7 @@ func _process(_dt: float) -> void:
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
-		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type in Catalog.STONES else Catalog.BUILD_BAR[p.piece])
+		var type: String = "" if p.tearing() else (p.ghost_type if p.ghost_type in Catalog.STONES + Catalog.CLAYS else Catalog.BUILD_BAR[p.piece])
 		var d: Dictionary = Catalog.THINGS[type] if type != "" else {}
 		var why: String = p.spot.get("why", "")
 		build_info.text = _tear_text(p) if type == "" else "%s, %s (du hast %d)%s" % [d.name, Catalog.cost_text(d.cost), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else "\nLinks: bauen, R: %s, X: abreißen, B: fertig" % (("volle Höhe" if p.low else "halbe Höhe") if type in Catalog.STONES else "drehen")]
@@ -694,14 +735,15 @@ func _process(_dt: float) -> void:
 	prompt.text = _prompt(p) if not bag.visible and not map.visible else ""
 	prompt.visible = true
 	if store_box.visible:
-		if not game.aboard(p.peer):
+		var store = _store_slots(p)
+		if store == null:
 			open_bag(false)
 		else:
-			var store: Array = game.big.data.get("store", [])
 			for i in store_cells.size():
 				store_cells[i].put(store[i] if i < store.size() else null)
 	if not p.opened.is_connected(open_store):
 		p.opened.connect(open_store)
+		p.smelting.connect(open_furnace)
 	if bag.visible:
 		cursor.global_position = root.get_global_mouse_position()
 	if not p.alive():
@@ -801,6 +843,10 @@ func _prompt(p: Player) -> String:
 			return "W  hinauf, S  hinunter"
 		if Battle.leak_at(ship, p.deck) >= 0:
 			return "E  Leck mit %d Holz abdichten (du hast %d)" % [Battle.PATCH, game.bag.count("wood")]
+		if p.ghost_type == "box":
+			return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Holzkiste abstellen, R: drehen"
+		if p.near_box() > 0:
+			return "E  Holzkiste öffnen, X  einpacken"
 		match ShipDeck.spot(p.deck):
 			"gun":
 				var i := ShipDeck.gun_at(p.deck)
@@ -830,7 +876,7 @@ func _prompt(p: Player) -> String:
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
 		if game.foreign(t) and t.def.kind == "build":
-			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke einschlagen")
+			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke geht es am schnellsten")
 		if game.foreign(t) and t.def.kind == "ship":
 			return "Einmaster von „%s“" % game.crews[t.crew].name
 		match t.def.kind:
@@ -842,8 +888,12 @@ func _prompt(p: Player) -> String:
 					return "Links klicken: Steine und Feuerstein" if it == "pick" else "Steinhaufen: Spitzhacke nötig"
 				if t.type == "powder":
 					return "Links klicken: Schwarzpulver abbauen, noch %d %s" % [ceili(t.hp), "Schlag" if t.hp <= 1.0 else "Schläge"] if it == "pick" else "Schwarzpulver: Spitzhacke nötig"
+				if t.type == "ore_pile":
+					return "Links klicken: Erz abbauen" if it == "pick" else "Erz: Spitzhacke nötig"
 				return "Links klicken: %s ernten" % ("Gras" if t.type == "tuft" else "Bambus")
-			"spring": return "E  Krug füllen" if it == "pitcher" else "E  trinken"
+			"spring": return "E  %s füllen" % ("Krug" if it == "pitcher" else "Eimer") if it in ["pitcher", "bucket"] else "E  trinken"
+			"box": return "E  Holzkiste öffnen, X  einpacken"
+			"furnace": return "E  Spaten oder Eimer herstellen"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
@@ -860,6 +910,8 @@ func _prompt(p: Player) -> String:
 				if not t.crabs.is_empty():
 					return "Brät noch %d s" % ceili(t.crabs[0][1])
 				return "Rohe Krabbe oder Fisch in die Hand nehmen und E drücken"
+	if it == "shovel":
+		return "Links klicken: Erde stechen" if p.position.y > Catalog.DIRT else "Erde gibt es weiter oben, wo Gras wächst"
 	if it == "spyglass" and p.scope == 0.0:
 		return "Rechte Maustaste halten: durchs Fernglas schauen"
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):

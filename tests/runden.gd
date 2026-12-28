@@ -108,7 +108,7 @@ func _ready() -> void:
 			var s := g.ship_spot(Vector3(d.x, 0, d.y))
 			if g.terrain.height(s.pos.x, s.pos.z) < s.pos.y + 1.2:
 				spots += 1
-		check(n.get("palm", 0) >= 50 and n.get("bamboo", 0) >= 15 and n.get("pile", 0) >= 8 and n.get("tuft", 0) >= 40 and n.get("spring", 0) == 1 and n.get("p_stone", 0) >= 20 and g.crabs.size() >= 8 and g.fishes.size() == 39 and n.get("skull", 0) + n.get("hoard", 0) + n.get("p_gold", 0) == 0 and spots >= 12,
+		check(n.get("palm", 0) >= 50 and n.get("bamboo", 0) >= 15 and n.get("pile", 0) >= 8 and n.get("tuft", 0) >= 40 and n.get("spring", 0) == 1 and n.get("p_stone", 0) >= 20 and g.crabs.size() >= 8 and g.fishes.size() == 40 and n.get("skull", 0) + n.get("hoard", 0) + n.get("p_gold", 0) == 0 and spots >= 12,
 			"Insel %d: %d Palmen, %d Bambus, %d Steinhaufen, %d Gras, %d Krabben, %d von 24 Uferstellen für das Schiff" % [i + 1, n.get("palm", 0), n.get("bamboo", 0), n.get("pile", 0), n.get("tuft", 0), g.crabs.size(), spots])
 	g._put(1, g.spawn_point(1))
 	await wait(0.5)

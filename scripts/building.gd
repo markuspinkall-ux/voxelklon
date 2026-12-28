@@ -26,6 +26,9 @@ static func places(things: Dictionary, type: String, near: Vector3) -> Array:
 				if t.type == Catalog.THINGS[type].on:
 					for k in 2:
 						put.call(Vector3.ZERO, k * PI)
+			["gable", "stone"]:
+				if t.type == Catalog.THINGS[type].get("on", ""):
+					put.call(Vector3.ZERO, 0.0)
 			["wall", "gable"]:
 				for k in 2:
 					put.call(Vector3(0, Catalog.WALL_H - 0.1, 0), k * PI)
@@ -91,6 +94,24 @@ static func stone(game: Game, from: Vector3, dir: Vector3, look: Node, low: bool
 				out = t
 	return out
 
+## Der Lehm zum Blick: Putz für die anvisierte Holzwand, sonst Wand oder Giebel für die nächste offene Stelle
+static func clay(game: Game, from: Vector3, dir: Vector3, look: Node) -> String:
+	if is_instance_valid(look) and look is Thing and look.def.kind == "build":
+		for t in Catalog.CLAYS:
+			if look.type == Catalog.THINGS[t].get("on", "") or look.type == t:
+				return t
+	var best := 1.7
+	var out := "h_clay_fill"
+	for t in ["h_clay_fill", "h_clay_gable"]:
+		var a := aim(game, t, from, dir, Vector3.ZERO, 0.0)
+		if a.parent != 0:
+			var m: Vector3 = a.pos + Vector3.UP * float(Catalog.THINGS[t].mid)
+			var d := (from + dir * (m - from).dot(dir)).distance_to(m)
+			if d < best:
+				best = d
+				out = t
+	return out
+
 ## Was fällt, wenn man ein Teil abreisst: [Nummern der Teile, neuer Halt der übrigen Teile].
 ## Was noch an einem anderen Teil Halt findet, bleibt stehen und hängt sich dort an.
 static func fall(game: Game, tid: int) -> Array:
@@ -136,11 +157,11 @@ static func refund(game: Game, list: Array) -> Dictionary:
 			out[k] = out.get(k, 0) + cost[k]
 	return out
 
-## Eine verstärkte Holzwand ist geschützt: Zuerst fällt die Steinwand davor.
+## Eine verstärkte Holzwand ist geschützt: Zuerst fällt der Stein oder Lehm davor.
 static func target(game: Game, t: Thing) -> Thing:
-	if t.def.get("slot", "") == "wall":
+	if t.def.get("slot", "") in ["wall", "gable"]:
 		for k in game.things.values():
-			if k.parent_id == t.id and k.type in Catalog.STONES:
+			if k.parent_id == t.id and k.def.slot == "stone":
 				return k
 	return t
 
@@ -175,7 +196,7 @@ static func hang(game: Game, near: Vector3, yaw: float) -> Dictionary:
 	if out.why == "":
 		for t in game.things.values():
 			var q: Vector3 = t.position - out.pos
-			if Vector2(q.x, q.z).length() < 1.3 and absf(q.y + 0.6) < 1.0 and (t.def.kind in ["fire", "desk", "hammock"] or t.type == "h_stairs"):
+			if Vector2(q.x, q.z).length() < 1.3 and absf(q.y + 0.6) < 1.0 and (t.def.kind in ["fire", "desk", "furnace", "hammock"] or t.type == "h_stairs"):
 				out.why = "%s ist im Weg." % t.def.name
 	return out
 
@@ -202,6 +223,8 @@ static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: in
 				fits = true
 		if not fits:
 			return "Das Teil passt hier nicht."
+	elif Catalog.THINGS[type].has("clay"):
+		return "Lehm hält an Holzwänden oder schließt eine offene Stelle im Haus."
 	elif type != "h_floor":
 		return {"stairs": "Eine Treppe braucht einen Boden.", "wall": "Eine Wand braucht einen Boden.", "stone": "Eine Steinwand braucht eine Holzwand, an der sie lehnt."}.get(Catalog.THINGS[type].slot, "Das braucht eine Wand darunter.")
 	if type == "h_floor":
@@ -214,7 +237,7 @@ static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: in
 			return "Zu nah am Wasser."
 		if pos.y - g[0] < 2.0:
 			for t in game.things.values():
-				if t.def.kind in ["node", "spring", "fire", "ship", "chest"] and not t.def.has("soft"):
+				if t.def.kind in ["node", "spring", "fire", "furnace", "ship", "chest"] and not t.def.has("soft"):
 					var d: Vector3 = (t.position - pos).rotated(Vector3.UP, -yaw)
 					if t.def.kind == "ship":
 						if ShipDeck.gap(t.position, t.rotation.y, pos) < 2.2:

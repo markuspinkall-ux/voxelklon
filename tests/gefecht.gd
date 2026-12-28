@@ -62,6 +62,15 @@ func _gear() -> void:
 	check(g.bag.count("fish_cooked") == 5 and s.data.store[7] == null, "In den Rucksack geholt")
 	b.srv_store("out", 99)
 	b.srv_store("in", -4)
+	var own: Inv = g.stats[1].inv
+	own.add("finger", 1)
+	for i in Inv.PACK:
+		if own.item_at(i) == "finger":
+			b.srv_store("in", i)
+			own.click(i, false)
+	b.srv_store("swap", 3)
+	check(own.item_at(Inv.HAND) == "finger" and not s.data.store.any(func(e): return e != null and e[0] == "finger"), "Arnis Wurstfinger geht nicht in die Kiste")
+	own.close()
 	var d: Dictionary = s.data.duplicate(true)
 	d.guns = {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}
 	g._set_data(s.id, d)

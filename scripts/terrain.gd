@@ -346,6 +346,8 @@ const GROUND := """
 shader_type spatial;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float soaked = 0.0;
+uniform sampler2D lawn : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lawn_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 at;
@@ -354,10 +356,14 @@ void vertex() {
 }
 void fragment() {
 	float rough = texture(noise, UV).r;
-	vec3 grass = COLOR.rgb * mix(0.33, 1.0, rough);
 	vec2 a = at.xz * 0.42;
 	vec2 b = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * at.xz * 0.27 + 0.37;
 	float m = smoothstep(0.35, 0.65, texture(noise, at.xz * 0.021).r);
+	// Die Farbe der Ecken färbt die Rasentextur, das Rauschen macht hellere und dunklere Flecken
+	vec3 g = mix(texture(lawn, a * 1.2).rgb, texture(lawn, b * 1.2).rgb, m);
+	float light = dot(g, vec3(0.3, 0.6, 0.1)) / 0.145;
+	float patch_ = texture(noise, at.xz * 0.037 + 0.2).r;
+	vec3 grass = mix(COLOR.rgb * light * 0.5, g, 0.6) * mix(0.55, 1.1, rough * 0.4 + patch_ * 0.6);
 	vec3 s = mix(texture(sand, a).rgb, texture(sand, b).rgb, m);
 	float dune = texture(noise, at.xz * 0.05).r * 0.6 + texture(noise, at.xz * 0.23).r * 0.4;
 	s *= vec3(0.80, 0.72, 0.58) * mix(0.72, 1.12, dune);
@@ -367,7 +373,7 @@ void fragment() {
 	edge = smoothstep(0.25, 0.75, edge);
 	ALBEDO = mix(grass, s, edge) * mix(1.0, 0.7, soaked);
 	vec3 n = mix(texture(sand_n, a).xyz, texture(sand_n, b).xyz, m);
-	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n, edge);
+	NORMAL_MAP = mix(mix(texture(lawn_n, a * 1.2).xyz, texture(lawn_n, b * 1.2).xyz, m), n, edge);
 	NORMAL_MAP_DEPTH = 0.9;
 	ROUGHNESS = mix(1.0, 0.45, wet * edge);
 	ROUGHNESS *= mix(1.0, 0.7, soaked);
@@ -391,6 +397,8 @@ func _show(arrays: Array) -> MeshInstance3D:
 		ground_mat.shader = Shader.new()
 		ground_mat.shader.code = GROUND
 		ground_mat.set_shader_parameter("noise", nt)
+		ground_mat.set_shader_parameter("lawn", load("res://textures/ground_grass.jpg"))
+		ground_mat.set_shader_parameter("lawn_n", load("res://textures/ground_grass_n.jpg"))
 		ground_mat.set_shader_parameter("sand", load("res://textures/sand.jpg"))
 		ground_mat.set_shader_parameter("sand_n", load("res://textures/sand_n.jpg"))
 	var mesh := ArrayMesh.new()
@@ -507,7 +515,7 @@ func _cover(calm: bool) -> void:
 			if not await _breathe(calm):
 				return
 			var xf := []
-			for i in [10, 34, 60][Cfg.quality]:
+			for i in [24, 70, 130][Cfg.quality]:
 				var x := (tx + rng.randf()) * 12.0
 				var z := (tz + rng.randf()) * 12.0
 				var y := _h(x, z)
@@ -524,7 +532,7 @@ func _cover(calm: bool) -> void:
 			mm.instance_count = xf.size()
 			for i in xf.size():
 				mm.set_instance_transform(i, xf[i])
-				mm.set_instance_color(i, (LOOKS[look][0].lerp(LOOKS[look][1], rng.randf()) * 2.1).srgb_to_linear())
+				mm.set_instance_color(i, (LOOKS[look][0].lerp(LOOKS[look][1], rng.randf()) * 1.75).srgb_to_linear())
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			mi.material_override = mat
@@ -532,51 +540,144 @@ func _cover(calm: bool) -> void:
 			mi.visibility_range_end = [30.0, 45.0, 60.0][Cfg.quality]
 			add_child(mi)
 
-## Farne und Wildgras in Gruppen, nur zur Zierde. Wo etwas gebaut wird, verschwinden sie.
-var plants: Array[MeshInstance3D] = []
+## Sträucher, Farne und Wildgras, nur zur Zierde. Sie stehen in Dickichten mit Lichtungen dazwischen und wachsen in
+## Kacheln, jede ein einziger Zeichenaufruf je Sorte. Ferne Kacheln zeigen einfachere Sträucher.
+## Wo etwas gebaut wird, verschwinden die Pflanzen.
+var plants := []          # [Stelle in der Kachel, Ort, MultiMeshes]
+const TILE := 12.0
+var taken := {}           # Feld von 4 m → [Ort, Abstand]: Steinhaufen, Truhen und alles, was man sehen soll
+const BUSH_LOD := [0.0, 20.0, 46.0]
+
+const LEAVES := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+varying float hue;
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float bend = max(VERTEX.y - 0.6, 0.0);
+	float gust = 0.6 + 0.4 * sin(TIME * 0.5 + w.x * 0.05);
+	VERTEX.xz += vec2(sin(TIME * 1.3 + w.x * 0.8 + w.y), cos(TIME * 1.1 + w.z * 0.9 + w.y)) * bend * 0.028 * gust;
+	VERTEX.y += sin(TIME * 2.3 + w.x * 3.0 + w.z * 2.0) * 0.015 * bend;
+}
+void fragment() {
+	vec4 c = texture(tex, UV);
+	ALBEDO = c.rgb * COLOR.rgb * 0.86;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.35;
+	ROUGHNESS = 0.75;
+	SPECULAR = 0.25;
+	BACKLIGHT = c.rgb * COLOR.rgb * 0.35;
+	if (!FRONT_FACING) { NORMAL = -NORMAL; }
+}
+"""
+
+func keep_free(at: Vector3, r: float) -> void:
+	var c := Vector2i(floori(at.x / 4.0), floori(at.z / 4.0))
+	if not taken.has(c):
+		taken[c] = []
+	taken[c].append([Vector2(at.x, at.z), r])
+
+func _free(p: Vector2, wide: float) -> bool:
+	p += mid
+	var c := Vector2i((p / 4.0).floor())
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			for e in taken.get(c + Vector2i(x, z), []):
+				if e[0].distance_to(p) < e[1] + wide:
+					return false
+	return true
 
 func _flora(calm: bool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed() + 1
-	for e in [["fern", [70, 120, 180][Cfg.quality], 0.7, 1.5, Vector3(0.36, 0.44, 0.24)], ["wildgrass", [60, 110, 170][Cfg.quality], 0.55, 1.1, Vector3(0.6, 0.64, 0.42)]]:
-		var src := Catalog.scene(e[0])
-		var mesh: Mesh = src.find_children("*", "MeshInstance3D", true, false)[0].mesh
-		src.free()
+	var wood := FastNoiseLite.new()   # wo es dicht wächst
+	wood.seed = _seed() + 3
+	wood.frequency = 0.035
+	var q: int = Cfg.quality
+	# Sorte, Versuche, kleinste und größte Größe, Farbe, Sichtweite, ab welcher Dichte
+	for e in [["bush", [950, 1900, 2800][q], 0.32, 0.64, Vector3.ONE, [80.0, 120.0, 170.0][q], 0.43],
+			["fern", [800, 1700, 2800][q], 0.7, 1.6, Vector3(0.36, 0.44, 0.24), [35.0, 50.0, 70.0][q], 0.25],
+			["wildgrass", [400, 800, 1300][q], 0.55, 1.1, Vector3(0.42, 0.5, 0.27), [35.0, 50.0, 70.0][q], 0.0]]:
+		var looks := []   # Netz je Entfernung
 		var mats := []
-		for i in mesh.get_surface_count():
+		var src := Catalog.scene(e[0])
+		for mi in src.find_children("*", "MeshInstance3D", true, false):
+			if e[0] != "bush" and not looks.is_empty():
+				break
+			looks.append(mi.mesh)
+		src.free()
+		for i in looks[0].get_surface_count():
 			var m := ShaderMaterial.new()
 			m.shader = Shader.new()
-			m.shader.code = GRASS
-			m.set_shader_parameter("tex", mesh.surface_get_material(i).albedo_texture)
-			m.set_shader_parameter("tint", e[4])
+			m.shader.code = LEAVES if e[0] == "bush" else GRASS
+			m.set_shader_parameter("tex", looks[0].surface_get_material(i).albedo_texture)
+			if e[0] != "bush":
+				m.set_shader_parameter("tint", e[4])
 			mats.append(m)
-		for group in e[1]:
+		for k in looks.size():   # eigene Netze, damit das Material je Fläche gilt
+			looks[k] = looks[k].duplicate()
+			for i in mats.size():
+				looks[k].surface_set_material(i, mats[i])
+		var tiles := {}
+		for n in e[1]:
+			if n % 40 == 0 and not await _breathe(calm):
+				return
+			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
+			var s := rng.randf_range(e[2], e[3])
+			var turn := rng.randf() * TAU
+			var pale := rng.randf()
+			var y := _h(p.x, p.y)
+			if y < (1.95 if e[0] == "bush" else 1.75) or absf(_h(p.x + 1, p.y) - y) > 0.95 or absf(_h(p.x, p.y + 1) - y) > 0.95:
+				continue
+			if at_mouth(p.x + mid.x, p.y + mid.y, 2.0 if e[0] == "bush" else 0.0):
+				continue
+			if wood.get_noise_2d(p.x, p.y) * 0.5 + 0.5 < e[6]:
+				continue
+			if not _free(p, 1.6 * s if e[0] == "bush" else 0.0):
+				continue
+			var t := Vector2i((p / TILE).floor())
+			if not tiles.has(t):
+				tiles[t] = []
+			var tilt := Basis(Vector3.UP, turn) * Basis(Vector3.RIGHT, rng.randf_range(-0.09, 0.09))
+			tiles[t].append([Transform3D(tilt.scaled(Vector3(s, s * rng.randf_range(0.85, 1.15), s)), Vector3(p.x, y - 0.06 * s - 0.03, p.y)), Color(0.82, 0.92, 0.72).lerp(Color(1.12, 1.05, 0.85), pale)])
+		for t in tiles:
 			if not await _breathe(calm):
 				return
-			var heart := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
-			for i in rng.randi_range(2, 5):
-				var p := heart + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.5, 2.6)
-				var y := _h(p.x, p.y)
-				if y < 1.75 or at_mouth(p.x + mid.x, p.y + mid.y) or absf(_h(p.x + 1, p.y) - y) > 0.8 or absf(_h(p.x, p.y + 1) - y) > 0.8:
-					continue
-				var c := MeshInstance3D.new()
-				c.mesh = mesh
-				for k in mats.size():
-					c.set_surface_override_material(k, mats[k])
-				c.transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(e[2], e[3])), Vector3(p.x, y - 0.04, p.y))
-				c.visibility_range_end = [35.0, 55.0, 80.0][Cfg.quality]
-				c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				add_child(c)
-				plants.append(c)
+			var home := Vector3((t.x + 0.5) * TILE, 0, (t.y + 0.5) * TILE)
+			home.y = _h(home.x, home.z)
+			var made := []
+			for k in looks.size():
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.use_colors = true
+				mm.mesh = looks[k]
+				mm.instance_count = tiles[t].size()
+				for i in tiles[t].size():
+					mm.set_instance_transform(i, tiles[t][i][0].translated(-home))
+					mm.set_instance_color(i, tiles[t][i][1])
+				var mi := MultiMeshInstance3D.new()
+				mi.multimesh = mm
+				mi.position = home
+				mi.visibility_range_begin = BUSH_LOD[k]
+				mi.visibility_range_end = BUSH_LOD[k + 1] if k + 1 < looks.size() else e[5]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if e[0] == "bush" and k <= q - 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(mi)
+				made.append(mm)
+			for i in tiles[t].size():
+				plants.append([i, tiles[t][i][0].origin, made, 1.6 * tiles[t][i][0].basis.x.length() if e[0] == "bush" else 0.0])
 
 func _h(x: float, z: float) -> float:
 	return height(x + mid.x, z + mid.y)
 
+## Macht einen Platz frei. Sträucher ragen über ihren Stamm hinaus und weichen deshalb etwas weiter.
 func clear(at: Vector3, r: float) -> void:
 	at -= position
 	for i in range(plants.size() - 1, -1, -1):
-		if Vector2(plants[i].position.x - at.x, plants[i].position.z - at.z).length() < r:
-			plants[i].queue_free()
+		var p: Array = plants[i]
+		if Vector2(p[1].x - at.x, p[1].z - at.z).length() < r + p[3]:
+			for mm in p[2]:
+				mm.set_instance_transform(p[0], Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3.ZERO))
 			plants.remove_at(i)
 
 const SEAHORSE := """

@@ -4,9 +4,9 @@ extends Node3D
 ## die Clients zeigen an und melden Bewegung und Wünsche.
 
 const SAVE_FORMAT := 1
-const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone"}
-const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble"}
-const PLACED := ["fire", "desk", "hammock", "boat"]   # wird aus der Hand aufgestellt
+const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone", "ore_pile": "stone"}
+const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble", "ore_pile": "crumble"}
+const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
@@ -29,7 +29,10 @@ var battle: Battle
 ## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
 ## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
-const RAID := {"wood": 8, "stone": 24}   # Schläge mit der Spitzhacke, bis ein fremdes Bauteil bricht
+## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8}
+const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
+const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
 var crews := {}     # Nummer → {name, isle, camp}, auf dem Server dazu seen, beim Client count und on
 var lobby := false  # Client: noch ohne Bündnis, der Server wartet auf die Wahl
 var asks := {}      # wer in das eigene Bündnis möchte: Peer-Nummer → Name
@@ -49,7 +52,7 @@ var roster := {}    # Peer-Nummer → {name, skin}
 var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
 var ready_to_play := false
 var dead_crabs := {}
-var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde
+var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde, unter -1 minus Nummer der Krake
 
 # Eigenes Inventar, wie es der Server meldet
 var bag := Inv.new()
@@ -74,7 +77,7 @@ var home: Terrain:   # die Insel des eigenen Bündnisses
 var next_crew := 1
 var choosing := {}  # Peer-Nummer → {name, pid}: verbunden, aber noch ohne Bündnis
 var asking := {}    # Peer-Nummer → Bündnis, in das jemand möchte
-var raids := {}     # Bauteil → Schläge, die es schon abbekommen hat
+var raids := {}     # Bauteil oder Kiste an Bord → [Schläge, die es schon abbekommen hat, Uhrzeit des letzten]
 var alarm := {}     # Bündnis → Zeit der letzten Warnung
 var save_path := ""
 
@@ -297,10 +300,18 @@ func _tend() -> void:
 		if t.state == Terrain.AWAKE and not t.decorated and t.from_mid(cam.global_position) < Isles.DOZE:
 			_plant(t)
 
+## So viel Platz lassen die Pflanzen: Rohstoffe und Truhen bleiben sichtbar
+const ROOM := {"build": 2.4, "ship": 11.0, "fire": 2.4, "desk": 2.4, "furnace": 2.4, "box": 1.4, "spring": 3.0, "chest": 1.6, "deco": 1.2, "pickup": 0.3,
+	"pile": 1.4, "ore_pile": 1.4, "powder": 1.4, "bamboo": 0.4, "tuft": 0.3}
+
 func _plant(t: Terrain) -> void:
+	t.taken.clear()
+	for o in things.values():
+		if isle_of(o.position) == t:
+			t.keep_free(o.position, ROOM.get(o.type, ROOM.get(o.def.kind, 0.0)))
 	await t.decorate(true)
 	for o in things.values():
-		if o.def.kind in ["build", "fire", "desk", "spring"]:
+		if o.def.kind in ["build", "fire", "desk", "furnace", "box", "spring"]:
 			t.clear(o.position, 2.4)
 
 func _fetch(id: int) -> void:
@@ -370,10 +381,13 @@ func _populate() -> void:
 	place.call("palm", 46, 1.7, 30.0, 4.5)
 	place.call("bamboo", 26, 1.5, 30.0, 4.0)
 	place.call("pile", 14, 1.0, 30.0, 6.0)
+	place.call("ore_pile", Catalog.ORES, 1.4, 30.0, 6.0)
 	place.call("tuft", 80, 1.7, 30.0, 2.4)
 	place.call("p_stone", 40, 0.5, 30.0, 2.4)
 	place.call("p_wood", 22, 0.3, 1.2, 2.6)
 	place.call("p_coconut", 16, 0.5, 5.0, 2.4)
+	for e in Isles.bones(terrain, rng, things.values().map(func(t): return [t.type, t.position]) + [["camp", landing]]):
+		_spawn(e[0], e[1], e[2])
 	for i in 11:
 		_spawn_crab(terrain)
 	_stock(terrain)
@@ -397,9 +411,11 @@ func _sow(isle: Terrain, most := 99) -> void:
 		_spawn("p_mussel_raw", p, rng.randf() * TAU, 0, rng.randi_range(1, 3))
 		lack -= 1
 
-## Fische und Haie auffüllen
+## Fische, Haie und Kraken auffüllen. Auch ein erlegter Krake kommt erst nach zwei Tagen wieder.
 func _stock(isle: Terrain) -> void:
 	var n := (Fish.COUNT if _is_home(isle) else Fish.ABROAD).duplicate()
+	if clock - slain.get(-1 - isles.find(isle), -1e9) < Catalog.DAY * 2.0:
+		n.kraken = 0
 	for f in fishes.values():
 		if f.isle == isle:
 			n[f.kind] -= 1
@@ -475,6 +491,16 @@ func shark_bites(f: Fish, id: int) -> void:
 func cl_shark_bite(fid: int) -> void:
 	if fishes.has(fid):
 		fishes[fid].bite()
+
+func warn_kraken(id: int) -> void:
+	_tell(id, "Ein Krake! Schwimm ins flache Wasser oder wehr dich mit dem Speer.", Color(1, 0.45, 0.35))
+	_one(id, "cl_sound", ["shark", players[id].net_pos])
+
+func kraken_strikes(f: Fish) -> void:
+	_all("cl_shark_bite", [f.id])
+
+func kraken_grabs(f: Fish, id: int) -> void:
+	hurt_player(id, Fish.GRAB, f.position, "wurde von einem Kraken in die Tiefe gezogen")
 
 func _make_fish(id: int, kind: String, p: Vector3) -> Fish:
 	var f := Fish.new()
@@ -555,7 +581,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "camp": landing, "tidy": true, "wide": true, "slain": slain})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "camp": landing, "tidy": true, "wide": true, "ore": true, "slain": slain})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -624,6 +650,9 @@ func _load() -> bool:
 		cl_thing(t)
 	for e in mines:
 		_spawn(e[0], e[1], e[2])
+	if not d.has("ore"):   # bis 0.4.0 gab es weder Erz noch Skelette
+		for t in isles:
+			_add_finds(t)
 	regrow = d.regrow
 	clock = d.clock
 	known = d.known
@@ -635,6 +664,24 @@ func _load() -> bool:
 	_sow(terrain)
 	quiet = false
 	return true
+
+## Erzhaufen und Skelett für eine Insel aus einem alten Spielstand, mit Abstand zu allem, was dort steht
+func _add_finds(t: Terrain) -> void:
+	var here: bool = t == terrain or t.state == Terrain.AWAKE
+	if not here and not t.known:
+		return   # bekommt es beim ersten Besuch
+	if t.heights.is_empty():
+		t.generate(t.form.seed)
+	var there: Array = things.values().filter(func(o): return isle_of(o.position) == t).map(func(o): return [o.type, o.position]) if here else t.stored.map(func(o): return [o[1], o[2]])
+	for c in crews.values():
+		there.append(["camp", c.camp])
+	var finds := Isles.spread(t, rng, there.map(func(o): return o[1]), "ore_pile", Catalog.ORES if _is_home(t) else 3, 1.4, 30.0, 4.0, t.form.get("radius", 64.0) + 10.0)
+	for e in finds + Isles.bones(t, rng, there + finds):
+		if here:
+			_spawn(e[0], e[1], e[2])
+		else:
+			t.stored.append([next_id, e[0], e[1], e[2], float(Catalog.thing(e[0]).get("hp", 1)), 0, null, 0])
+			next_id += 1
 
 ## Bis 0.3.1 gab es keine Stollen. Der neue Hügel kommt dorthin, wo nichts gebaut ist, und was darauf wächst oder liegt, wandert mit nach oben.
 ## Gibt zurück, was dort jetzt steht: [Art, Ort, Drehung]
@@ -713,7 +760,7 @@ func _gift() -> void:
 	for turn in 24:
 		var a := isle.angle_of(crews[c].camp) + (turn + 1) / 2 * (0.26 if turn % 2 else -0.26)
 		var s := ship_spot(isle.coast_at(a, 0.0))
-		if things.values().all(func(t): return not t.def.kind in ["build", "fire", "desk", "spring"] or ShipDeck.gap(s.pos, s.yaw, t.position) > 1.5):
+		if things.values().all(func(t): return not t.def.kind in ["build", "fire", "desk", "furnace", "box", "spring"] or ShipDeck.gap(s.pos, s.yaw, t.position) > 1.5):
 			for t in things.values():
 				if t.def.kind in ["node", "deco"] and ShipDeck.gap(s.pos, s.yaw, t.position) < 1.0:
 					cl_gone(t.id, false)
@@ -750,7 +797,7 @@ func _one(id: int, method: String, args: Array) -> void:
 func cl_thing(d: Array) -> void:
 	_add(d)
 	var t: Thing = things[d[0]]
-	if ready_to_play and t.def.kind in ["build", "fire", "desk", "ship"]:
+	if ready_to_play and t.def.kind in ["build", "fire", "desk", "furnace", "box", "ship"]:
 		fx.sound("build", t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
 
@@ -782,8 +829,8 @@ func cl_gone(id: int, broken: bool) -> void:
 	_fetch(id)
 	var t: Thing = things.get(id)
 	if t and broken and ready_to_play:
-		fx.sound(BREAK.get(t.type, "crumble" if t.type in Catalog.STONES else "break"), t.position)
-		fx.puff(t.position + Vector3.UP * 0.6, Color(0.45, 0.5, 0.25) if t.def.kind == "node" and not t.type in ["pile", "powder"] else Color(0.5, 0.45, 0.4), 20)
+		fx.sound(BREAK.get(t.type, "crumble" if t.type in Catalog.STONES + Catalog.CLAYS else "break"), t.position)
+		fx.puff(t.position + Vector3.UP * 0.6, Color(0.45, 0.5, 0.25) if t.def.kind == "node" and not t.type in ["pile", "powder", "ore_pile"] else Color(0.5, 0.45, 0.4), 20)
 	_free_thing(id)
 
 @rpc("authority", "reliable")
@@ -794,7 +841,7 @@ func cl_hp(id: int, hp: float) -> void:
 		if hp < t.hp:
 			t.punch()
 			fx.sound("rustle" if fmod(hp, 1.0) > 0.0 else HIT.get(t.type, "chop"), t.position)   # mit blossen Händen wird nur gerüttelt
-			fx.puff(t.position + Vector3.UP * 0.8, Color(0.55, 0.52, 0.48) if t.type == "pile" else (Color(0.16, 0.15, 0.15) if t.type == "powder" else Color(0.5, 0.36, 0.2)), 6)
+			fx.puff(t.position + Vector3.UP * 0.8, Color(0.55, 0.52, 0.48) if t.type == "pile" else (Color(0.16, 0.15, 0.15) if t.type == "powder" else Color(0.4, 0.3, 0.22) if t.type == "ore_pile" else Color(0.5, 0.36, 0.2)), 6)
 		t.hp = hp
 
 @rpc("authority", "reliable")
@@ -1344,7 +1391,7 @@ func _grow() -> void:
 		for p in players.values():
 			free = free and p.net_pos.distance_to(r[2]) > 6.0
 		for t in things.values():
-			if t.def.kind in ["build", "ship", "fire", "desk"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
+			if t.def.kind in ["build", "ship", "fire", "desk", "furnace", "box"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
 				free = false
 		regrow.remove_at(i)
 		if free:
@@ -1784,7 +1831,7 @@ func _creatures(near: Vector3) -> PackedByteArray:
 		buf.encode_s16(o + 6, int(c.position.y * 100))
 		buf.encode_s32(o + 8, int(c.position.z * 100))
 		buf.encode_u8(o + 12, int(fposmod(c.rotation.y, TAU) / TAU * 255))
-		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else (Beast.KINDS.find(c.kind) + 4 if c is Beast else 0))
+		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else (Beast.KINDS.find(c.kind) + 10 if c is Beast else 0))
 		o += 14
 	return buf
 
@@ -1816,10 +1863,10 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 		seen[id] = true
 		var pos := Vector3(buf.decode_s32(o + 2), buf.decode_s16(o + 6), buf.decode_s32(o + 8)) / 100.0
 		var k := buf.decode_u8(o + 13)
-		var all := fishes if k > 0 and k < 4 else crabs
+		var all := fishes if k > 0 and k < 10 else crabs   # ab 10 Schlange und Krokodil
 		if not all.has(id):
-			if k > 3:
-				_make_beast(id, Beast.KINDS[mini(k - 4, Beast.KINDS.size() - 1)], pos)
+			if k >= 10:
+				_make_beast(id, Beast.KINDS[mini(k - 10, Beast.KINDS.size() - 1)], pos)
 			elif k > 0:
 				_make_fish(id, Fish.KINDS[k - 1], pos)
 			else:
@@ -1943,6 +1990,10 @@ func srv_inv(op: String, i: int) -> void:
 		"craft", "craftall":
 			if i < 0 or i >= Catalog.RECIPES.size():
 				return
+			var place: String = Catalog.RECIPES[i].get("at", "")
+			if place != "" and not beside(id, place):
+				_tell(id, "Das geht nur neben einem %s." % Catalog.THINGS[place].name)
+				return
 			var lack := inv.missing(i)
 			var made := inv.craft(i, op == "craftall")
 			if made > 0:
@@ -1955,10 +2006,42 @@ func srv_inv(op: String, i: int) -> void:
 		"drop", "dropall":
 			if i >= 0 and i < Inv.SIZE and inv.slots[i] != null:
 				var s = inv.slots[i]
+				if Inv.stuck(s[0]):
+					_tell(id, "%s wirst du nicht mehr los." % Catalog.ITEMS[s[0]].name)
+					return
 				var n: int = s[1] if op == "dropall" else 1
 				_drop(id, s[0], n)
 				inv.use_slot(i, n)
 	_send_inv(id)
+
+## Steht jemand neben so einem Ding?
+func beside(id: int, type: String) -> bool:
+	return players.has(id) and things.values().any(func(t): return t.type == type and t.position.distance_to(players[id].position if id == me else players[id].net_pos) < 4.5)
+
+## Mit dem Spaten Erde aus dem Grasboden stechen
+@rpc("any_peer", "call_local", "reliable")
+func srv_dig(pos: Vector3, sel: int) -> void:
+	var id := _acting()
+	if id == 0 or not pos.is_finite() or stats[id].hit_t > 0.0 or _held(id, sel) != "shovel" or players[id].net_pos.distance_to(pos) > 5.0 or aboard(id):
+		return
+	stats[id].hit_t = 0.45
+	var why := no_dirt(pos)
+	if why != "":
+		_tell(id, why)
+		return
+	_give(id, "earth", 1)
+	_all("cl_dug", [pos])
+
+## Leer, wenn man hier Erde stechen kann, sonst der Grund
+func no_dirt(p: Vector3) -> String:
+	if absf(p.y - height(p.x, p.z)) > 0.5 or isle_of(p).inside_mine(p):
+		return "Hier kannst du nicht graben."
+	return "Hier ist nur Sand. Erde gibt es weiter oben, wo Gras wächst." if p.y < Catalog.DIRT else ""
+
+@rpc("authority", "unreliable")
+func cl_dug(p: Vector3) -> void:
+	fx.sound("grass", p)
+	fx.puff(p + Vector3.UP * 0.1, Color(0.24, 0.15, 0.08), 14)
 
 @rpc("authority", "reliable")
 func cl_made(item: String) -> void:
@@ -1977,11 +2060,11 @@ func _held(id: int, sel: int) -> String:
 func srv_hit(tid: int, sel: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
-	if id == 0 or not _reach(id, t) or stats[id].hit_t > 0.0 or not (t.def.kind == "node" or (t.def.kind == "build" and foreign(t, stats[id].crew))):
+	if id == 0 or not _reach(id, t) or stats[id].hit_t > 0.0 or not (t.def.kind in ["node", "build"] or t.type in PLACED):
 		return
 	stats[id].hit_t = 0.3
-	if t.def.kind == "build":
-		_raid(id, Building.target(self, t), sel)
+	if t.def.kind != "node":
+		_raid(id, Building.target(self, t) if t.def.kind == "build" else t, sel)
 		return
 	var pick := _held(id, sel) == "pick"
 	match t.type:
@@ -2010,6 +2093,12 @@ func srv_hit(tid: int, sel: int) -> void:
 				return
 			if t.hp <= 1.0:
 				_give(id, "powder", Catalog.POWDER_ORE)
+		"ore_pile":   # jeder dritte Schlag löst einen Brocken
+			if not pick:
+				_tell(id, "Dafür brauchst du eine Spitzhacke.")
+				return
+			if ceili(t.hp) % (6 / Catalog.ORE) == 1:
+				_give(id, "ore", 1)
 	if t.hp <= 1.0:
 		if t.def.has("regrow"):
 			regrow.append([clock + t.def.regrow * rng.randf_range(0.9, 1.3), t.type, t.position, t.rotation.y])
@@ -2017,36 +2106,191 @@ func srv_hit(tid: int, sel: int) -> void:
 	else:
 		_all("cl_hp", [tid, t.hp - 1.0])
 
-## Fremde Bauteile einschlagen: Holz hält 8 Schläge, eine Steinwand 24. Die Hälfte der Rohstoffe ist Beute.
+## Auf etwas Gebautes einschlagen, ob eigen oder fremd, siehe TOUGH. Die Hälfte der Rohstoffe bleibt übrig.
 func _raid(id: int, t: Thing, sel: int) -> void:
-	if _held(id, sel) != "pick":
-		_tell(id, "Fremde Bauteile schlägst du mit der Spitzhacke ein.")
+	var soft := "stone" if t.type in Catalog.STONES else ("clay" if t.def.has("clay") else ("wood" if t.def.kind == "build" else t.type))
+	if soft in HARD and _held(id, sel) != "pick":
+		_tell(id, "Dagegen hilft nur die Spitzhacke.")
 		return
-	raids[t.id] = raids.get(t.id, 0) + 1
-	_alarm(t.crew)
-	_all("cl_thud", [t.id])
-	if raids[t.id] < RAID["stone" if t.type in Catalog.STONES else "wood"]:
+	if t.type == "boat" and not t.data.is_empty():
+		_tell(id, "Es sitzt noch jemand im Boot.")
+		return
+	if foreign(t, stats[id].crew):
+		_alarm(t.crew)
+	var worn := _wear(t.id, soft, _held(id, sel))
+	_all("cl_thud", [t.id, worn])
+	if worn < 1.0:
 		return
 	raids.erase(t.id)
-	var back := _tear(t.id)
+	var back := {}
+	if t.def.kind == "build":
+		back = _tear(t.id)
+	else:
+		if t.type == "box":
+			_spill(t.data, t.position)
+		var item: String = Catalog.PLACE.find_key(t.type)
+		back = _cost(item)
+		for e in _pack_up(t):
+			if e != item:   # was über dem Feuer hing
+				_give(id, e, 1)
+	_loot(id, back)
+
+func _cost(item: String) -> Dictionary:
+	for r in Catalog.RECIPES:
+		if r.out == item:
+			return r.need.duplicate()
+	return {}
+
+func _loot(id: int, back: Dictionary) -> void:
 	for k in back.keys():
 		back[k] /= 2
 		if back[k] == 0:
 			back.erase(k)
 		else:
 			_give(id, k, back[k])
-	if not back.is_empty():
-		_tell(id, "Eingeschlagen, deine Beute: %s." % Catalog.cost_text(back))
+	_tell(id, "Kaputt." if back.is_empty() else "Kaputt, übrig bleiben: %s." % Catalog.cost_text(back))
+
+## Zählt einen Schlag und liefert, wie weit es schon kaputt ist, 1 heißt ganz
+func _wear(key, soft: String, tool: String) -> float:
+	var had: Array = raids.get(key, [0.0, clock])
+	if clock - had[1] > HEAL:
+		had = [0.0, clock]
+	raids[key] = [had[0] + (1.0 if tool == "pick" else 0.334), clock]
+	return minf(raids[key][0] / TOUGH[soft], 1.0) if raids[key][0] < TOUGH[soft] - 0.01 else 1.0
+
+## Der Inhalt einer Kiste fällt ringsum zu Boden
+func _spill(slots, pos: Vector3) -> void:
+	if not slots is Array:
+		return
+	for s in slots:
+		if s != null:
+			var p := pos + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(0.3, 1.1)
+			var ground := at(p.x, p.z)
+			_spawn("p_" + s[0], Vector3(p.x, maxf(ground.y, pos.y + 0.02), p.z), rng.randf() * TAU, 0, float(s[1]))
 
 @rpc("authority", "reliable")
-func cl_thud(id: int) -> void:
+func cl_thud(id: int, worn: float) -> void:
 	_fetch(id)
 	var t: Thing = things.get(id)
 	if t:
-		var stone := t.type in Catalog.STONES
+		var stone := t.type in Catalog.STONES + Catalog.CLAYS + ["furnace"]
 		t.punch()
-		fx.sound("stone" if stone else "hack", t.position + Vector3.UP)
-		fx.puff(t.position + Vector3.UP * 1.2, Color(0.55, 0.52, 0.48) if stone else Color(0.5, 0.36, 0.2), 8)
+		t.crack(worn)
+		fx.sound("stone" if stone else ("rustle" if t.type == "hammock" else "hack"), t.position + Vector3.UP)
+		fx.puff(t.position + Vector3.UP * (1.2 if t.def.kind == "build" else 0.5), Color(0.55, 0.52, 0.48) if stone else Color(0.5, 0.36, 0.2), 8)
+
+# --- Holzkiste -----------------------------------------------------------------------
+
+## Holzkiste füllen und leeren. nr: an Land die Nummer des Dings, unter Deck die der Kiste mit Minus davor
+@rpc("any_peer", "call_local", "reliable")
+func srv_box(nr: int, op: String, i: int) -> void:
+	var id := _acting()
+	if id == 0:
+		return
+	var inv: Inv = stats[id].inv
+	var mine_: String = inv.item_at(Inv.HAND if op == "swap" else i) if op in ["swap", "in"] else ""
+	if mine_ != "" and Inv.stuck(mine_):
+		_tell(id, "%s wirst du nicht mehr los." % Catalog.ITEMS[mine_].name)
+		return
+	if nr > 0:
+		var t: Thing = things.get(nr)
+		if not _reach(id, t) or t.type != "box" or aboard(id):
+			return
+		var slots: Array = t.data.duplicate(true)
+		slots.resize(Crate.SLOTS)
+		if Crate.move(inv, slots, op, i):
+			_set_data(nr, slots)
+			_send_inv(id)
+		return
+	var s := ship_of(id)
+	var k := Crate.find(s, -nr) if s else -1
+	if k < 0 or players[id].deck.distance_to(s.data.boxes[k][1]) > 2.6:
+		return
+	var boxes: Array = s.data.boxes.duplicate(true)
+	boxes[k][3].resize(Crate.SLOTS)
+	if Crate.move(inv, boxes[k][3], op, i):
+		battle._change(s, {"boxes": boxes})
+		_send_inv(id)
+
+## Holzkiste unter Deck abstellen
+@rpc("any_peer", "call_local", "reliable")
+func srv_box_down(pos: Vector3, yaw: float, sel: int) -> void:
+	var id := _acting()
+	var s := ship_of(id) if id != 0 else null
+	if s == null or not pos.is_finite() or not is_finite(yaw) or _held(id, sel) != "box" or players[id].deck.distance_to(pos) > 3.0 or players[id].deck.y > 3.0:
+		return
+	pos.y = ShipDeck.HOLD
+	yaw = snappedf(yaw, PI / 2)
+	var why := Crate.room(s, pos, yaw)
+	if why != "":
+		_tell(id, why)
+		return
+	stats[id].inv.use_slot(sel)
+	_send_inv(id)
+	var boxes: Array = s.data.get("boxes", []).duplicate(true)
+	var nr := 1
+	for b in boxes:
+		nr = maxi(nr, b[0] + 1)
+	boxes.append([nr, pos, yaw, []])
+	battle._change(s, {"boxes": boxes})
+	_all("cl_sound", ["build", s.to_global(pos)])
+
+## Kiste unter Deck einpacken oder darauf einschlagen
+@rpc("any_peer", "call_local", "reliable")
+func srv_box_up(nr: int, smash: bool, sel: int) -> void:
+	var id := _acting()
+	var s := ship_of(id) if id != 0 else null
+	var k := Crate.find(s, nr) if s else -1
+	if k < 0 or players[id].deck.distance_to(s.data.boxes[k][1]) > 2.6 or (smash and stats[id].hit_t > 0.0):
+		return
+	var boxes: Array = s.data.boxes.duplicate(true)
+	var pos: Vector3 = boxes[k][1]
+	if not smash:
+		if not Crate.empty(boxes[k][3]):
+			_tell(id, "Räum die Kiste zuerst aus.")
+			return
+		boxes.remove_at(k)
+		battle._change(s, {"boxes": boxes})
+		_give(id, "box", 1)
+		return
+	stats[id].hit_t = 0.3
+	var key := "%d/%d" % [s.id, nr]
+	var worn := _wear(key, "box", _held(id, sel))
+	_all("cl_box_thud", [s.id, nr, worn])
+	if worn < 1.0:
+		return
+	raids.erase(key)
+	# Der Inhalt wandert in den Rucksack und in die Vorratskiste. Was nirgends passt, bleibt in der Kiste
+	var store: Array = s.data.get("store", []).duplicate(true)
+	store.resize(Battle.STORE)
+	var left := false
+	for i in boxes[k][3].size():
+		var e = boxes[k][3][i]
+		if e != null:
+			var rest: int = Crate.put(store, e[0], stats[id].inv.add(e[0], e[1]))
+			boxes[k][3][i] = [e[0], rest] if rest > 0 else null
+			left = left or rest > 0
+	if not left:
+		boxes.remove_at(k)
+	battle._change(s, {"boxes": boxes, "store": store})
+	_send_inv(id)
+	if left:
+		_tell(id, "Rucksack und Vorratskiste sind voll, der Rest bleibt in der Kiste.")
+	else:
+		_all("cl_sound", ["break", s.to_global(pos)])
+		_loot(id, _cost("box"))
+
+@rpc("authority", "reliable")
+func cl_box_thud(ship_id: int, nr: int, worn: float) -> void:
+	var s: Thing = things.get(ship_id)
+	var k := Crate.find(s, nr) if s else -1
+	if k < 0:
+		return
+	var p := s.to_global(s.data.boxes[k][1] + Vector3.UP * 0.4)
+	fx.sound("hack", p)
+	fx.puff(p, Color(0.5, 0.36, 0.2), 8)
+	if s.inside:
+		Thing.wear(s.inside.get_node_or_null("Box%d" % nr), worn)
 
 ## Ohne Werkzeug an der Palme rütteln: nach drei Schlägen fällt eine Kokosnuss, einmal je Palme
 func _shake(id: int, t: Thing) -> void:
@@ -2082,7 +2326,11 @@ func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
 	f.hurt(dmg, players[id].net_pos)
 	var dead := f.hp <= 0.0
 	_all("cl_crab_hit", [f.id, f.position, dead])
-	if dead:
+	if dead and f.kind == "kraken":
+		slain[-1 - isles.find(f.isle)] = clock
+		_give(id, "ink", 1)
+		_say_crew(stats[id].crew, "%s hat einen Kraken erlegt und Tinte gewonnen." % roster[id].name, Color(0.7, 1, 0.8))
+	elif dead:
 		_give(id, f.kind + "_raw", 1)
 	elif f.kind == "shark" and f.tired > 100.0:
 		_say_crew(stats[id].crew, "%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
@@ -2107,7 +2355,7 @@ func cl_crab_hit(cid: int, p: Vector3, dead: bool) -> void:
 			dead_crabs[cid] = true
 			crabs.erase(cid)
 			fishes.erase(cid)
-			if c is Beast:
+			if c is Beast or (c is Fish and c.kind == "kraken"):
 				c.die()
 			else:
 				c.queue_free()
@@ -2179,8 +2427,8 @@ func srv_use(tid: int, sel: int) -> void:
 				_set_data(tid, t.data != true)
 				_all("cl_sound", ["build", t.position])
 		"spring":
-			if item == "pitcher":
-				s.inv.slots[sel] = ["pitcher_full", 1]
+			if item in ["pitcher", "bucket"]:
+				s.inv.slots[sel] = [item + "_full", 1]
 				_send_inv(id)
 			else:
 				s.thirst = minf(100.0, s.thirst + 25.0)
@@ -2201,6 +2449,10 @@ func srv_use(tid: int, sel: int) -> void:
 					var n := rng.randi_range(l[1], l[2])
 					_give(id, l[0], n)
 					found.append("%d %s" % [n, Catalog.ITEMS[l[0]].name])
+				if not s.inv.owns("finger") and rng.randf() < Catalog.FINGER_CHANCE and s.inv.add("finger", 1) == 0:   # bei vollem Rucksack wartet er in der nächsten Truhe
+					_send_inv(id)
+					_one(id, "cl_got", ["finger", 1])
+					found.append(Catalog.ITEMS.finger.name)
 				_tell(id, "In der Truhe: " + ", ".join(found), Color(1, 0.85, 0.45))
 		"boat":
 			if boat_of(id) == null and t.data.size() < Catalog.SEATS.size():
@@ -2296,7 +2548,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 		if pos.distance_to(who) > 30.0:
 			return "Geh zum Strand, dort kannst du das Schiff bauen."
 		for t in things.values():
-			if t.def.kind in ["build", "fire", "desk", "spring", "ship"] and ShipDeck.gap(pos, yaw, t.position) < 2.0:
+			if t.def.kind in ["build", "fire", "desk", "furnace", "box", "spring", "ship"] and ShipDeck.gap(pos, yaw, t.position) < 2.0:
 				return "%s steht im Weg." % t.def.name
 		return ""
 	if type == "hammock":
@@ -2316,7 +2568,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 		if pos.y < Terrain.WATER + 0.15:
 			return "Nicht im Wasser."
 		for t in things.values():
-			if t.def.kind in ["node", "fire", "desk", "chest", "spring"] and not t.def.has("soft") and t.position.distance_to(pos) < 1.4:
+			if t.def.kind in ["node", "fire", "desk", "furnace", "box", "chest", "spring"] and not t.def.has("soft") and t.position.distance_to(pos) < (0.75 if type == "box" and t.def.kind == "box" else 1.4):
 				return "%s steht im Weg." % t.def.name
 		return ""
 	return Building.check(self, type, pos, yaw, parent, who)
@@ -2324,7 +2576,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 @rpc("any_peer", "call_local", "reliable")
 func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) -> void:
 	var id := _acting()
-	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES or type in PLACED + ["ship"]):
+	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES + Catalog.CLAYS or type in PLACED + ["ship"]):
 		return
 	var inv: Inv = stats[id].inv
 	var why := ""
@@ -2343,7 +2595,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int) ->
 	if why != "":
 		_tell(id, why)
 		return
-	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0} if type == "ship" else ([] if type in ["fire", "boat"] else null)
+	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0} if type == "ship" else ([] if type in ["fire", "boat", "box"] else null)
 	if type == "hammock":
 		var h := Building.hang(self, pos, yaw)
 		pos = h.pos
@@ -2377,6 +2629,9 @@ func srv_demolish(tid: int) -> void:
 		return
 	if t.type == "boat" and not t.data.is_empty():
 		_tell(id, "Es sitzt noch jemand im Boot.")
+		return
+	if t.type == "box" and not Crate.empty(t.data):
+		_tell(id, "Räum die Kiste zuerst aus.")
 		return
 	if t.def.kind == "build" and foreign(t, stats[id].crew):
 		_tell(id, "Fremde Bauteile schlägst du mit der Spitzhacke ein.")
@@ -2412,7 +2667,8 @@ func _shed(t: Thing) -> void:
 					_spawn("p_" + e, k.position + Vector3.DOWN * (Catalog.HANG_H - 0.05), k.rotation.y)
 	if t.type == "h_floor":
 		for k in things.values():
-			if k.def.kind in ["fire", "desk"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
+			if k.def.kind in ["fire", "desk", "furnace", "box"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
+				_spill(k.data if k.type == "box" else [], at(k.position.x, k.position.z))
 				for e in _pack_up(k):
 					_spawn("p_" + e, at(k.position.x, k.position.z), k.rotation.y)
 		for k in _on_floor(t, 0.05, 0.5):

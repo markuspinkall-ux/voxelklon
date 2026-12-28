@@ -1,7 +1,7 @@
 extends Node
 ## Zeichnet die Symbole für Inventar und Bauleiste aus den Modellen nach ui/icons/.
 ## xvfb-run godot --path . --rendering-method gl_compatibility -- --bot=res://tools/make_icons.gd
-const TURN := {"spear": Vector3(0, 0, -45), "pick": Vector3(0, 90, -30), "blueprint": Vector3(0, 15, 35), "pistol": Vector3(0, 90, 0), "bamboo": Vector3(0, 0, -40),
+const TURN := {"spear": Vector3(0, 0, -45), "pick": Vector3(0, 90, -30), "blueprint": Vector3(0, 15, 35), "pistol": Vector3(0, 90, 0), "shovel": Vector3(0, 25, -40), "bamboo": Vector3(0, 0, -40),
 	"boat": Vector3(20, 60, 0), "spyglass": Vector3(0, 70, 25), "hammock": Vector3(0, 20, 0), "fish_raw": Vector3(0, 90, 15), "fish_cooked": Vector3(0, 90, 15), "tuna_raw": Vector3(0, 90, 15), "tuna_cooked": Vector3(0, 90, 15)}
 
 func _ready() -> void:

@@ -23,7 +23,7 @@ func _ready() -> void:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [out, v], 0.9)
 		RenderingServer.render_loop_enabled = false
-		print("Bild ", v)
+		print("Bild ", v, ", Dreiecke ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), ", Aufrufe ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 	get_tree().quit()
 
 func frames(n: int) -> void:
@@ -125,7 +125,7 @@ func v_inventar() -> void:
 	own_cam()
 	give({"wood": 22, "grass": 7, "stone": 5, "bamboo": 3, "rope": 4, "flint": 2, "coconut": 3, "crab_raw": 2, "leaf": 6})
 	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
-	get_node("/root/Main").hud.open_bag(true)
+	get_node("/root/Main").hud.open_furnace()
 
 func v_feuer() -> void:
 	get_node("/root/Main").hud.open_bag(false)
@@ -729,7 +729,7 @@ func v_tiere() -> void:
 	clear(at, 8.0)
 	put_away(at)
 	var side := Vector3(at.z, 0, -at.x).normalized()
-	for e in [["crocodile", 0.0], ["snake", 3.0], ["crab", -2.4]]:
+	for e in [["snake", 3.0], ["crab", -2.4]]:
 		var q: Vector3 = g.terrain.at(at.x + side.x * e[1], at.z + side.z * e[1])
 		var c: Crab = g._make_crab(9000 + int(e[1] * 10), q) if e[0] == "crab" else g._make_beast(9000 + int(e[1] * 10), e[0], q)
 		c.rotation.y = 0.0
@@ -802,3 +802,170 @@ func v_araweit() -> void:
 	await frames(60)
 	var c: Vector3 = g.parrots.birds[0].node.position
 	free_cam(Vector3(c.x * 1.2, 0, c.z * 1.2) + Vector3.UP * (c.y - 3.0) + Vector3(5, 0, 5), c)
+
+func _base(at: Vector3) -> Thing:
+	g._spawn("h_floor", at, 0.0, 0, 1.0, null, 1)
+	return g.things.values().filter(func(t): return t.type == "h_floor").back()
+
+func _dry_spot() -> Vector3:
+	g.clock = Catalog.DAY * 0.22
+	for i in 400:
+		var q: Vector3 = g.terrain.coast_at(i * 0.37, -13.0 - (i % 13))
+		if q.y > 1.9 and g.terrain.slope(q.x, q.z, 4.0) < 0.6 and not g.terrain.at_mouth(q.x, q.z, 9.0):
+			clear(q, 8.0)
+			put_away(q)
+			return q
+	return g.terrain.coast_at(0.0, -15.0)
+
+## Schmelzofen mit Erzhaufen
+func v_ofen() -> void:
+	var at := _dry_spot()
+	g._spawn("furnace", at, 0.5, 0, 1.0, null, 1)
+	g._spawn("ore_pile", g.terrain.at(at.x + 2.6, at.z - 0.6), 0.4)
+	var b := Catalog.item_model("bucket_full")
+	g.add_child(b)
+	b.position = g.terrain.at(at.x - 1.5, at.z + 1.0)
+	free_cam(at + Vector3(2.2, 1.9, 5.2), at + Vector3(0.4, 0.6, 0.4))
+
+## Haus: Holzwand mit Lehm, Tür mit Lehm, offene Seite und Giebel mit Lehm geschlossen, eine Wand noch aus Holz
+func v_lehm() -> void:
+	var at := _dry_spot()
+	at.y = Building._ground(g, at, 0.0)[1] + 0.05
+	var f := _base(at)
+	for e in [["h_wall", 0.0], ["h_doorway", PI / 2], ["h_clay_fill", PI], ["h_wall", -PI / 2]]:
+		g._spawn(e[0], at + Vector3(0, 0.1, 1.5).rotated(Vector3.UP, e[1]), e[1], f.id, 1.0, null, 1)
+	for t in g.things.values():
+		if t.type == "h_doorway":
+			g._spawn("h_clay_door", t.position, t.rotation.y, t.id, 1.0, null, 1)
+			g._spawn("h_clay_gable", t.position + Vector3.UP * (Catalog.WALL_H - 0.1), t.rotation.y, t.id, 1.0, null, 1)
+	free_cam(at + Vector3(5.6, 2.8, 5.0), at + Vector3(0, 1.4, 0))
+
+## Skelett auf dem Strand und an der Palme
+func v_knochen() -> void:
+	_bones("bones")
+
+func v_knochen_baum() -> void:
+	_bones("bones_tree")
+
+func _bones(type: String) -> void:
+	g.clock = Catalog.DAY * 0.22
+	for t in g.things.values():
+		if t.def.has("lean"):
+			t.queue_free()
+			g.things.erase(t.id)
+	var list: Array = g.things.values().map(func(t): return [t.type, t.position])
+	var rng := RandomNumberGenerator.new()
+	for i in 40:
+		rng.seed = i
+		var e: Array = Isles.bones(g.terrain, rng, list)
+		if not e.is_empty() and e[0][0] == type:
+			g._spawn(type, e[0][1], e[0][2])
+			free_cam(e[0][1] + Vector3(1.4, 1.3, 2.4).rotated(Vector3.UP, e[0][2]), e[0][1] + Vector3(0, 0.3, 0.2).rotated(Vector3.UP, e[0][2]))
+			return
+
+## Arnis Wurstfinger in der Hand
+func v_finger() -> void:
+	_dry_spot()
+	hold("finger")
+
+## Rucksack mit der Rezeptliste
+func v_rezepte() -> void:
+	var at := _dry_spot()
+	g._spawn("furnace", at, 0.0, 0, 1.0, null, 1)
+	own_cam()
+	stand(at + Vector3(0, 0, 3.0), at + Vector3(0, 0.8, 0))
+	give({"stone": 9, "bamboo": 3, "ore": 5, "earth": 9, "bucket_full": 1, "clay": 7, "shovel": 1, "finger": 1})
+	g._send_inv(1)
+	get_node("/root/Main").hud.open_furnace()
+	await frames(20)
+
+## Fester Ort auf der Insel, unabhängig vom Lager
+func _inland(a: float, way: float) -> Vector3:
+	var d: Vector2 = Vector2.from_angle(a) * (g.terrain.shore(a) - way)
+	return g.terrain.at(d.x, d.y)
+
+## Der Bewuchs im Inneren der Insel, auf Augenhöhe und von oben
+func v_wald() -> void:
+	free_cam(_inland(1.2, 16.0) + Vector3.UP * 1.65, _inland(1.9, 40.0) + Vector3.UP * 1.4)
+
+func v_lichtung() -> void:
+	free_cam(_inland(4.0, 20.0) + Vector3.UP * 1.65, _inland(4.9, 24.0) + Vector3.UP * 0.8)
+
+func v_huegel() -> void:
+	free_cam(_inland(2.6, 10.0) + Vector3.UP * 7.0, g.terrain.at(0, 0) + Vector3.UP * 1.0)
+
+## Holzkiste zum Selberbauen, davor ein angeschlagenes Haus
+func v_holzkiste() -> void:
+	own_cam()
+	var at := _inland(4.6, 30.0)
+	clear(at, 6.0)
+	g._spawn("box", at, 0.4, 0, 1.0, [["wood", 40], ["coconut", 6]], 1)
+	g.terrain.clear(at, 3.0)
+	give({"pick": 1})
+	hold("pick")
+	stand(at + Vector3(0.9, 0, 1.9), at + Vector3.UP * 0.2)
+
+func v_risse() -> void:
+	var at := _inland(4.6, 30.0) + Vector3.UP * 0.6
+	clear(at, 7.0)
+	var f := g._spawn("h_floor", at, 0.0, 0, 1.0, null, 1)
+	var a := g._spawn("h_wall", at + Vector3(0, 0.1, 1.5), 0.0, f, 1.0, null, 1)
+	var f2 := g._spawn("h_floor", at + Vector3(3, 0, 0), 0.0, 0, 1.0, null, 1)
+	var b := g._spawn("h_doorway", at + Vector3(3, 0.1, 1.5), 0.0, f2, 1.0, null, 1)
+	g.things[a].crack(0.4)
+	g.things[b].crack(0.9)
+	if Crate.cells.get_image() == null:
+		await Crate.cells.changed   # das Muster entsteht nebenher
+	free_cam(at + Vector3(1.5, 1.6, 5.0), at + Vector3(1.5, 1.3, 0))
+
+func v_kiste_deck() -> void:
+	await _deck(Vector3(0.2, 3.1, 6.2), Vector3(0.9, 1.6, 2.2))
+	var d: Dictionary = g.big.data.duplicate(true)
+	d["boxes"] = [[1, Vector3(1.9, ShipDeck.HOLD, 3.2), -PI / 2, []], [2, Vector3(-1.9, ShipDeck.HOLD, 3.2), PI / 2, []], [3, Vector3(1.0, ShipDeck.HOLD, 6.6), 0.0, []]]
+	g._set_data(g.big.id, d)
+
+## Der Krake im tiefen Wasser, beim Lauern und beim Schlag
+func _kraken(clip: String, t: float) -> Fish:
+	g.clock = Catalog.DAY * 0.15
+	var q: Vector3 = g.terrain.coast_at(0.9, 34.0)
+	var f := g._make_fish(9200, "kraken", Vector3(q.x, q.y + 1.6, q.z))
+	g.fishes.erase(9200)
+	f.set_process(false)
+	f.rotation.y = 0.4
+	f.anim.play(clip)
+	f.anim.seek(t, true)
+	f.anim.pause()
+	return f
+
+func v_krake() -> void:
+	var f := _kraken("swim", 1.0)
+	free_cam(f.position + Vector3(-3.4, 0.2, -4.4).rotated(Vector3.UP, 0.4), f.position + Vector3.UP * 0.6)
+
+func v_krake_schlag() -> void:
+	var f := _kraken("attack", 2.4)
+	free_cam(f.position + Vector3(-2.4, 0.5, -4.2).rotated(Vector3.UP, 0.4), f.position)
+
+func v_tinte() -> void:
+	own_cam()
+	stand(g.camp, shore(-0.4, 9.0) + Vector3.UP * 1.0)
+	give({"ink": 2, "box": 1, "wood": 31, "ore": 4})
+	hold("ink")
+	get_node("/root/Main").hud.open_bag(true)
+
+func v_h_tinte() -> void:
+	get_node("/root/Main").hud.open_bag(false)
+	_hand("ink")
+func v_h_kiste() -> void: _hand("box")
+
+func v_kiste_offen() -> void:
+	v_holzkiste()
+	await frames(5)
+	for t in g.things.values():
+		if t.type == "box":
+			get_node("/root/Main").hud.open_store(t.id)
+
+func v_pfad() -> void:
+	free_cam(_inland(5.4, 24.0) + Vector3.UP * 3.0, _inland(6.1, 34.0) + Vector3.UP * 0.6)
+
+func v_hang() -> void:
+	free_cam(_inland(0.4, 8.0) + Vector3.UP * 4.0, _inland(0.9, 40.0) + Vector3.UP * 1.0)
