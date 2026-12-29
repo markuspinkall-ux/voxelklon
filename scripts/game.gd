@@ -2552,6 +2552,11 @@ func rooted(p: Vector3) -> Array:
 		for e in [c] + c.get("also", {}).values():
 			if e.has("camp") and isle_of(e.camp) == isle:
 				out.append([Vector2(e.camp.x - isle.mid.x, e.camp.z - isle.mid.y), Vector2.ZERO, 0.0, 4.2, "der Landeplatz"])
+	return out + shaft(isle)
+
+## Der Stollen samt Vorplatz, darüber und daneben wird nicht gegraben
+static func shaft(isle: Terrain) -> Array:
+	var out := []
 	if not isle.mine.is_empty():
 		var at_ := Vector2(isle.mine.at.x, isle.mine.at.z)
 		for r in Mine.TUNNEL + [Rect2(-3.4, -2.6, 6.8, Mine.PAD + 3.6)]:

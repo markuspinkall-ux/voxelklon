@@ -84,8 +84,8 @@ func _treasure() -> void:
 		if g.no_dirt(spot) == "" and t.slope(spot.x, spot.z, 1.6) < 0.6 and g.rooted(spot).all(func(k): return Pits.gap(k, Vector2(spot.x, spot.z) - t.mid) > 1.6):
 			side = spot
 			break
-	for o in g.things.values():   # hohes Gras davor fängt den Blick ab
-		if o.type == "tuft" and o.position.distance_to(side) < 4.0:
+	for o in g.things.values():   # hohes Gras und lose Steine davor fangen den Blick ab
+		if (o.type == "tuft" or o.def.kind == "pickup") and o.position.distance_to(side) < 4.0:
 			g.cl_gone(o.id, false)
 	await dig_at(side)
 	await mouse(MOUSE_BUTTON_LEFT)
