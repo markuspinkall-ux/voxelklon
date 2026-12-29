@@ -14,6 +14,9 @@ var undo: Button
 var rows := {}                # "ground", "ink", "paint" → Knöpfe der Farbreihe
 var signs: Array[Button] = []
 var named: CheckBox
+var title: LineEdit            # Name des Bündnisses, gilt überall und kostet nichts
+var rename: Button
+var title_was := ""
 var design := {}
 var dots := PackedByteArray()
 var tex: ImageTexture
@@ -84,6 +87,15 @@ func _ready() -> void:
 	named.focus_mode = Control.FOCUS_NONE
 	named.toggled.connect(func(on): _choose("named", on))
 	side.add_child(named)
+	title = LineEdit.new()
+	title.placeholder_text = "Name des Bündnisses"
+	title.max_length = 24
+	title.text_changed.connect(func(_t): _show())
+	title.text_submitted.connect(func(_t): _rename())
+	side.add_child(title)
+	rename = Style.button("Bündnis umbenennen", _rename)
+	rename.add_theme_stylebox_override("disabled", Style.box(Color(0.15, 0.12, 0.09), 9))
+	side.add_child(rename)
 	left.add_child(Style.label("Pinsel: mit der Maus auf die Flagge malen", 17, Style.GLOW))
 	left.add_child(_colors("paint", 13))
 	var tools := HBoxContainer.new()
@@ -148,6 +160,8 @@ func open() -> void:
 		dots.resize(FlagFace.W * FlagFace.H)
 	past.clear()
 	painting = false
+	title_was = c.get("name", "")
+	title.text = title_was
 	_show()
 
 func _choose(key: String, v) -> void:
@@ -161,7 +175,7 @@ func _choose(key: String, v) -> void:
 func _show() -> void:
 	var was: PackedByteArray = design.paint
 	design.paint = PackedByteArray()   # das Gemalte liegt als Bild darüber und wächst mit jedem Strich
-	face.show_design(design, game.crew_list().get(game.crew_of(game.me), {}).get("name", ""))
+	face.show_design(design, title.text.strip_edges() if title.text.strip_edges() != "" else title_was)
 	design.paint = was
 	tex = ImageTexture.create_from_image(FlagFace.picture(dots, FlagFace.COLORS[design.ground]))
 	face.art = tex
@@ -190,9 +204,18 @@ func _process(_dt: float) -> void:
 		tex.update(FlagFace.picture(dots, FlagFace.COLORS[design.ground]))
 		face.queue_redraw()
 	var rich := game.bag.count("ink") > 0
-	hoist.disabled = not rich
+	var now: String = game.crew_list().get(game.crew_of(game.me), {}).get("name", "")
+	if now != title_was:   # umbenannt, von hier oder von jemand anderem
+		if title.text.strip_edges() == title_was:
+			title.text = now
+			_show()
+		title_was = now
+	var free := not game.name_taken(title.text.strip_edges(), game.crew_of(game.me))
+	rename.disabled = not _retitled() or not free
+	hoist.disabled = not rich or not free
 	undo.disabled = past.is_empty()
-	note.text = "Alle auf dem Server sehen eure Flagge, auf eurer Insel und auf der Seekarte." if rich and Net.online \
+	note.text = "So heißt schon ein anderes Bündnis. Such dir einen anderen Namen aus." if not free else "Der neue Name gilt überall und kostet nichts. Er wird mit „Bündnis umbenennen“ oder beim Hissen übernommen." if _retitled() \
+		else "Alle auf dem Server sehen eure Flagge, auf eurer Insel und auf der Seekarte." if rich and Net.online \
 		else "Sie weht auf deiner Insel und auf der Seekarte." if rich else "Zum Hissen fehlt dir Tinte. Ein Krake im tiefen Wasser gibt welche. Ausprobieren kannst du schon."
 
 func _paint(e: InputEvent) -> void:
@@ -237,12 +260,22 @@ func _wipe() -> void:
 		dots.fill(0)
 		stale = true
 
+func _retitled() -> bool:
+	return not title.text.strip_edges() in ["", title_was]
+
+func _rename() -> void:
+	if not rename.disabled:
+		game.srv_rename.rpc_id(1, title.text)
+		title.release_focus()
+
 func _save() -> void:
 	var out := design.duplicate()
 	out.paint = FlagFace.pack(dots)
 	if out.paint.size() > FlagFace.HEAVY:
 		note.text = "Das ist zu fein gemalt. Nimm einen dickeren Pinsel."
 		return
+	if _retitled():
+		game.srv_rename.rpc_id(1, title.text)
 	if out == game.crew_list().get(game.crew_of(game.me), {}).get("flag", {}):
 		hud.show_flag(false)
 		return

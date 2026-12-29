@@ -13,6 +13,10 @@ for n in A B; do
 done
 r=0
 for i in $w; do wait "$i" || r=1; done
+kill "$S"; wait "$S" 2>/dev/null
+godot --headless --path . -- --server --port="$P" --seed=7 >> "$T/server" 2>&1 & S=$!   # Neustart, A kommt wieder
+sleep 3
+XDG_DATA_HOME="$T/A.d" timeout 80 godot --headless --path . -- --join="127.0.0.1:$P" --name=A --wieder --bot=res://tests/flagge.gd >> "$T/A" 2>&1 || r=1
 kill "$S"
 grep -hE "^ok|^FEHLER|^ERGEBNIS|SCRIPT ERROR" "$T"/A "$T"/B "$T"/server
 ! grep -q "SCRIPT ERROR" "$T"/A "$T"/B "$T"/server && [ $r -eq 0 ]

@@ -690,7 +690,7 @@ func v_seicht() -> void:   # im flachen Wasser stehen und nach Fischen schauen
 	stand(g.terrain.at(d.x, d.y), f.position)
 
 func _foes() -> int:
-	for n in ["Die Rumpiraten", "Schwarze Möwen"]:
+	for n in ["Die Haifische", "Schwarze Möwen"]:
 		g._found(n)
 	return 2
 
@@ -770,6 +770,24 @@ func v_eigene_flagge() -> void:
 	g.crews[1].flag = _design()
 	v_flagge()
 
+func v_flagge_basis() -> void:   # neben Haus und Hängematte
+	g.clock = Catalog.DAY * 0.2
+	g.crews[1].flag = _design()
+	_allies()
+	var at := shore(0.5, 20.0)
+	house(at)
+	var h := Building.hang(g, g.things.values().filter(func(t): return t.type == "h_floor")[0].position, 0.0)
+	if h.get("why", "") == "":
+		g._spawn("hammock", h.pos, h.yaw, 0, 1.0, h.data, 1)
+	g._hoist()
+	var f: Flag = g.flags[0]
+	var mid := (f.position + at + Vector3(1.5, 0, 1.5)) / 2
+	var side := (f.position - at) * Vector3(1, 0, 1)
+	side = side.normalized().rotated(Vector3.UP, PI / 2)
+	if (mid + side).length() < mid.length():   # von der Seeseite
+		side = -side
+	free_cam(mid + side * 13.0 + Vector3.UP * 3.6, mid + Vector3.UP * 2.8)
+
 func v_flagge_gestalten() -> void:
 	own_cam()
 	_allies()
@@ -777,6 +795,34 @@ func v_flagge_gestalten() -> void:
 	stand(g.camp, shore(0.5, 6.0) + Vector3.UP * 2.0)
 	give({"ink": 2})
 	get_node("/root/Main").hud.show_flag(true)
+
+func v_flagge_umbenennen() -> void:   # mitten im Tippen
+	await v_flagge_gestalten()
+	var f: FlagPanel = get_node("/root/Main").hud.flag
+	await frames(4)
+	f.title.text = "Schrecken der Meere"
+	f.title.grab_focus()
+	f.title.caret_column = 19
+	f.title.text_changed.emit(f.title.text)
+
+func v_allein_karte() -> void:   # allein und selbst benannt
+	get_node("/root/Main").hud.show_flag(false)
+	g.srv_rename("Schrecken der Meere")
+	v_karte_fremd()
+
+func v_radar_flagge() -> void:   # ohne Schiff, nur mit Haus und Hängematte
+	await v_flagge_basis()
+	own_cam()
+	var h: Array = g.things.values().filter(func(t): return t.type == "hammock")
+	g.base = h[0].position if h else g.things.values().filter(func(t): return t.type == "h_floor")[0].position
+	var f: Flag = g.flags[0]
+	var way := (g.camp - f.position) * Vector3(1, 0, 1)
+	var at := f.position + way.normalized() * 11.0
+	stand(g.at(at.x, at.z), f.position + Vector3.UP * 3.0)
+	var hud_: Hud = get_node("/root/Main").hud
+	await frames(4)
+	hud_.set_process(false)   # das Radar gibt es erst mit einem Schiff
+	hud_.radar.visible = true
 
 func v_hilfe() -> void:
 	own_cam()
