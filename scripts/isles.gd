@@ -58,6 +58,21 @@ static func plan(world: int) -> Array:
 		homes.append(p)
 		out.append({"nr": out.size() + 1, "mid": p.round() * WIDE, "seed": int(rng.randi() % 1000000), "name": HOME_NAMES[homes.size() - 2],
 			"radius": rng.randf_range(58.0, 63.0), "tall": rng.randf_range(9.0, 13.0), "look": int(rng.randi() % 2), "kind": -1})
+	# Append without changing any existing island ID or position in old saves.
+	for n in 2:
+		var best := Vector2.ZERO
+		var distance := -1.0
+		for i in 720:
+			var candidate := Vector2.from_angle(i * TAU / 720.0) * (edge - 95.0)
+			var nearest := INF
+			for q in spots:
+				nearest = minf(nearest, q.distance_squared_to(candidate))
+			if nearest > distance:
+				distance = nearest
+				best = candidate
+		spots.append(best)
+		out.append({"nr": out.size()+1, "mid": best.round()*WIDE, "seed": int(rng.randi()%1000000),
+			"name": ["Fort Crown", "Port Royal Navy"][n], "radius": 72.0, "tall": 8.0, "look": 3, "kind": 4, "navy": n})
 	return out
 
 ## Strand, an dem ein Bündnis aufwacht
@@ -135,13 +150,16 @@ static func stock(t: Terrain) -> Array:
 		return _home(t, rng)
 	var k: Dictionary = KINDS[t.form.kind]
 	var size: float = pow(t.form.radius / 60.0, 2.0)
-	var taken := []
+	var taken := NavyOutpost.reserved(t) if t.form.has("navy") else []
 	var out := mine(t)
 	var put := func(type: String, count: float, lo: float, hi: float, gap: float) -> void:
 		out.append_array(spread(t, rng, taken, type, roundi(count), lo, hi, gap, t.form.radius + 14.0))
 	if t.form.radius > 40.0:
 		put.call("spring", 1, 1.9, 8.0, 5.0)
-	put.call("chest", 3 if t.form.kind == 3 else rng.randi_range(1, 3), 1.1, 30.0, 9.0)
+	if t.form.has("navy"):
+		out.append_array(NavyOutpost.loot_spots(t))
+	else:
+		put.call("chest", 3 if t.form.kind == 3 else rng.randi_range(1, 3), 1.1, 30.0, 9.0)
 	put.call("palm", 26 * size * k.palm + 3, 0.9, 1.7, 4.5)
 	put.call("palm", 34 * size * k.palm, 1.7, 30.0, 4.5)
 	put.call("bamboo", 20 * size * k.bamboo, 1.5, 30.0, 3.4)
@@ -152,7 +170,7 @@ static func stock(t: Terrain) -> Array:
 	put.call("p_wood", 14 * size, 0.3, 1.2, 2.6)
 	put.call("p_coconut", 12 * size * k.palm, 0.5, 5.0, 2.4)
 	put.call(["barrel", "crate", "anchor"][rng.randi() % 3], rng.randi_range(1, 3), 0.4, 1.4, 3.0)
-	return out + bones(t, rng, out)
+	return out if t.form.has("navy") else out + bones(t, rng, out)
 
 ## Heimatinsel: Angeschwemmtes am Strand und so viel von allem wie auf der Insel in der Mitte
 static func _home(t: Terrain, rng: RandomNumberGenerator) -> Array:

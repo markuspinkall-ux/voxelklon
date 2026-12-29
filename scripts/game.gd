@@ -244,7 +244,10 @@ func _awake(nr: int) -> void:
 	elif clock - t.left > Catalog.DAY:   # nach einem Tag hat das Meer etwas Neues gebracht
 		var rng_ := RandomNumberGenerator.new()
 		rng_.randomize()
-		for e in Isles.spread(t, rng_, list.map(func(o): return o[2]), "chest", 1, 1.1, 30.0, 5.0, t.form.radius):
+		if t.form.has("navy"):
+			list = list.filter(func(o): return o[1] != "navy_chest" or o[6] == null or clock - float(o[6]) < 150.0)
+		var finds := NavyOutpost.loot_spots(t).filter(func(e): return not list.any(func(o): return o[1] == "navy_chest" and o[2].distance_to(e[1]) < 1.0)) if t.form.has("navy") else Isles.spread(t, rng_, list.map(func(o): return o[2]), "chest", 1, 1.1, 30.0, 5.0, t.form.radius)
+		for e in finds:
 			list.append([next_id, e[0], e[1], e[2], 1.0, 0, null, 0])
 			next_id += 1
 	t.known = true
@@ -347,6 +350,9 @@ const ROOM := {"build": 2.4, "ship": 11.0, "fire": 2.4, "desk": 2.4, "furnace": 
 
 func _plant(t: Terrain) -> void:
 	t.taken.clear()
+	if t.form.has("navy"):
+		for p in NavyOutpost.reserved(t):
+			t.keep_free(p, 2.2)
 	for o in things.values():
 		if isle_of(o.position) == t:
 			t.keep_free(o.position, ROOM.get(o.type, ROOM.get(o.def.kind, 0.0)))
@@ -1643,7 +1649,7 @@ func cl_chart(list: Array) -> void:
 ## der unbewohnten Inseln, zuletzt die eines Abwesenden, der nie etwas gebaut hat. 0, wenn gar nichts frei ist
 func _found(cname: String) -> int:
 	var best := -1
-	for nr in [0] + range(Isles.COUNT + 1, isles.size()):
+	for nr in [0] + range(Isles.COUNT + 1, Isles.COUNT + Isles.HOMES + 1):
 		if owner_of(nr) == 0 and (best < 0 or (isles[best].known and not isles[nr].known)):
 			best = nr
 	if best < 0:
@@ -3427,10 +3433,18 @@ func srv_use(tid: int, sel: int) -> void:
 				s.thirst = minf(100.0, s.thirst + 25.0)
 			_all("cl_sound", ["drink", t.position])
 		"chest":
+			if t.type == "navy_chest":
+				var feet: Vector3 = players[id].net_pos
+				if feet.distance_to(t.position) > 3.3 or absf(feet.y-t.position.y) > 1.6:
+					return
+				var ray := PhysicsRayQueryParameters3D.create(feet + Vector3.UP*1.35, t.position + Vector3.UP*.4, Catalog.SOLID)
+				var obstruction := get_world_3d().direct_space_state.intersect_ray(ray)
+				if not obstruction.is_empty() and obstruction.collider != t:
+					return
 			if t.data == null:
 				_set_data(tid, clock)
 				_all("cl_sound", ["build", t.position])
-				var loot := _hoard(s.inv) if t.type == "treasure" else _finds(s.inv)
+				var loot := _hoard(s.inv) if t.type == "treasure" else _navy_loot() if t.type == "navy_chest" else _finds(s.inv)
 				var found := []
 				for l in loot:
 					var n := rng.randi_range(l[1], l[2])
@@ -3466,6 +3480,11 @@ func srv_use(tid: int, sel: int) -> void:
 			_use_desk(id, t)
 		"ship":
 			_use_ship(id, t)
+
+func _navy_loot() -> Array:
+	var loot := [["gold", 8, 24], ["powder", 3, 8]]
+	loot.append([["ball", 2, 5], ["rope", 3, 7], ["cartridge", 2, 4], ["rum", 1, 2]][rng.randi_range(0,3)])
+	return loot
 
 ## Inhalt einer gewöhnlichen Schatztruhe: [Gegenstand, von, bis]
 func _finds(inv: Inv) -> Array:

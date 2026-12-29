@@ -57,6 +57,9 @@ jobs:
       - name: Navy-Giebel und Texturen prüfen
         run: timeout 60 godot --headless --path . --script tests/navy_gables.gd
 
+      - name: Navy-Inseln, Eingänge und Beute prüfen
+        run: timeout 90 godot --headless --path . tests/navy_outpost.tscn
+
       - name: Spielablauf prüfen
         run: |
           set -o pipefail

@@ -82,6 +82,8 @@ func _shaper(map_seed: int) -> Callable:
 		var d := radius + coast.get_noise_2d(cos(a), sin(a)) * 26.0 * k - p.length()
 		var h := d * 0.085 if d > 0.0 else maxf(d * 0.13, -7.0)
 		h = minf(h, 1.5) + smoothstep(13.0 * k, 40.0 * k, d) * (3.0 + noise.get_noise_2d(p.x, p.y) * tall)
+		if form.has("navy"):
+			h = lerpf(3.0, h, smoothstep(36.0, 48.0, p.length()))
 		return maxf(h, 0.35) if d > 4.0 else h
 
 ## Größter Höhenunterschied im Umkreis r
@@ -144,7 +146,7 @@ func unpack(d: Dictionary) -> void:
 
 ## Heimatinseln haben immer einen Stollen, von den anderen zwei von fünf. Eine Sandbank ist zu flach dafür.
 func has_mine() -> bool:
-	return form.is_empty() or form.kind < 0 or (form.kind != 3 and hash("%d Stollen" % form.seed) % 100 < 40)
+	return not form.has("navy") and (form.is_empty() or form.kind < 0 or (form.kind != 3 and hash("%d Stollen" % form.seed) % 100 < 40))
 
 ## Ort im Stollen, gemessen vom Eingang aus
 func in_mine_at(x: float, z: float) -> Vector2:
@@ -300,6 +302,8 @@ func finish(visual: bool) -> void:
 		add_child(shape)
 		floors.append(shape)
 	state = AWAKE
+	if form.has("navy"):
+		NavyOutpost.build(self, visual)
 	if visual:
 		soil = _show(parts[0])
 		var todo := {}
@@ -712,7 +716,7 @@ func _cover(calm: bool) -> void:
 				var x := (tx + rng.randf()) * 12.0
 				var z := (tz + rng.randf()) * 12.0
 				var y := _h(x, z)
-				if y < 1.75 or at_mouth(x + mid.x, z + mid.y) or absf(_h(x + 1, z) - y) > 0.8 or absf(_h(x, z + 1) - y) > 0.8:
+				if (form.has("navy") and Vector2(x,z).length() < 33.0) or y < 1.75 or at_mouth(x + mid.x, z + mid.y) or absf(_h(x + 1, z) - y) > 0.8 or absf(_h(x, z + 1) - y) > 0.8:
 					continue
 				var s := rng.randf_range(0.24, 0.42)
 				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.8, s * 1.5)), Vector3(x, y - 0.03, z)))

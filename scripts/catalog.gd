@@ -125,6 +125,7 @@ const THINGS := {
 	"bones": {"kind": "deco", "name": "Skelett", "model": "bones", "lean": true, "soft": true, "col": [[Vector3(0, 0.2, 0.1), Vector3(1.0, 0.5, 1.8)]]},
 	"bones_tree": {"kind": "deco", "name": "Skelett", "model": "bones_tree", "lean": true, "soft": true, "col": [[Vector3(0, 0.45, 0.35), Vector3(0.8, 0.9, 1.2)]]},
 	"chest": {"kind": "chest", "name": "Schatztruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
+	"navy_chest": {"kind": "chest", "name": "Marine-Vorratstruhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
 	"treasure": {"kind": "chest", "name": "Vergrabene Truhe", "model": "chest", "col": [[Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.66)]]},
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},

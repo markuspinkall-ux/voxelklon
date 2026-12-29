@@ -17,11 +17,13 @@ const GOLD := Color("#a27d46")
 const WHITE := Color("#e8dfce")
 const RED := Color("#9b292b")
 
+static var _visual := true
 static var _batches: Dictionary = {}
 static var _maps: Dictionary = {}
 const MAP_DIR := "res://textures/navy/"
 
-static func build(kind: String) -> Node3D:
+static func build(kind: String, visual := true) -> Node3D:
+	_visual = visual
 	var root := Node3D.new()
 	root.name = kind.capitalize()
 	_batches = {}
@@ -67,7 +69,7 @@ static func _map(family: String, kind: String) -> Texture2D:
 	return _maps[filename] as Texture2D
 
 static func _textured(family: String) -> bool:
-	return _map(family, "albedo") != null
+	return not _visual or _map(family, "albedo") != null
 
 static func _mat(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -108,26 +110,29 @@ static func _flush(root: Node3D) -> void:
 
 static func _box(root: Node3D, at: Vector3, size: Vector3, color: Color, solid := false, bank := 0.0, yaw := 0.0) -> void:
 	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, bank)
-	var st := _surface(color)
-	var scale_m := 2.0
-	# All faces use physical UVs, not an atlas repeated over every tiny block.
-	# Clockwise vertex order is Godot's outward front face.
-	for face in [[Vector3.RIGHT, Vector3.BACK, Vector3.UP], [Vector3.LEFT, Vector3.FORWARD, Vector3.UP],
-		[Vector3.BACK, Vector3.LEFT, Vector3.UP], [Vector3.FORWARD, Vector3.RIGHT, Vector3.UP],
-		[Vector3.UP, Vector3.BACK, Vector3.LEFT], [Vector3.DOWN, Vector3.BACK, Vector3.RIGHT]]:
-		var n: Vector3 = face[0]
-		var u: Vector3 = face[1]
-		var v: Vector3 = face[2]
-		var origin := at + basis * (n * size * 0.5)
-		var U := basis * (u * size * .5)
-		var V := basis * (v * size * .5)
-		for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1)]:
-			var p: Vector3 = origin + U * corner.x + V * corner.y
-			st.set_normal(basis * n)
-			st.set_uv(Vector2(p.dot(basis * u), -p.dot(basis * v)) / scale_m)
-			st.add_vertex(p)
+	if _visual:
+		var st := _surface(color)
+		var scale_m := 2.0
+		# All faces use physical UVs, not an atlas repeated over every tiny block.
+		# Clockwise vertex order is Godot's outward front face.
+		for face in [[Vector3.RIGHT, Vector3.BACK, Vector3.UP], [Vector3.LEFT, Vector3.FORWARD, Vector3.UP],
+			[Vector3.BACK, Vector3.LEFT, Vector3.UP], [Vector3.FORWARD, Vector3.RIGHT, Vector3.UP],
+			[Vector3.UP, Vector3.BACK, Vector3.LEFT], [Vector3.DOWN, Vector3.BACK, Vector3.RIGHT]]:
+			var n: Vector3 = face[0]
+			var u: Vector3 = face[1]
+			var v: Vector3 = face[2]
+			var origin := at + basis * (n * size * 0.5)
+			var U := basis * (u * size * .5)
+			var V := basis * (v * size * .5)
+			for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1)]:
+				var p: Vector3 = origin + U * corner.x + V * corner.y
+				st.set_normal(basis * n)
+				st.set_uv(Vector2(p.dot(basis * u), -p.dot(basis * v)) / scale_m)
+				st.add_vertex(p)
 	if solid:
 		var body := StaticBody3D.new()
+		body.collision_layer = 2
+		body.collision_mask = 0
 		var shape := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		box.size = size
@@ -173,18 +178,21 @@ static func _gable(root: Node3D, w: float, rise: float, y: float, z: float, colo
 	var p := PackedVector3Array([
 		Vector3(-w*.5,y,z-depth*.5), Vector3(w*.5,y,z-depth*.5), Vector3(0,y+rise,z-depth*.5),
 		Vector3(-w*.5,y,z+depth*.5), Vector3(w*.5,y,z+depth*.5), Vector3(0,y+rise,z+depth*.5)])
-	var st := _surface(color)
-	for face in [[0,1,2], [5,4,3], [3,4,1], [3,1,0], [1,4,5], [1,5,2], [0,2,5], [0,5,3]]:
-		var first: Vector3 = p[face[0]]
-		var second: Vector3 = p[face[1]]
-		var third: Vector3 = p[face[2]]
-		var normal := -((second-first).cross(third-first)).normalized()
-		for q in [first,second,third]:
-			st.set_normal(normal)
-			var uv: Vector2 = Vector2(q.x,-q.y) if absf(normal.z)>.1 else (Vector2(q.x,q.z) if absf(normal.y)>.99 else Vector2(q.z,-q.y))
-			st.set_uv(uv/2.0)
-			st.add_vertex(q)
+	if _visual:
+		var st := _surface(color)
+		for face in [[0,1,2], [5,4,3], [3,4,1], [3,1,0], [1,4,5], [1,5,2], [0,2,5], [0,5,3]]:
+			var first: Vector3 = p[face[0]]
+			var second: Vector3 = p[face[1]]
+			var third: Vector3 = p[face[2]]
+			var normal := -((second-first).cross(third-first)).normalized()
+			for q in [first,second,third]:
+				st.set_normal(normal)
+				var uv: Vector2 = Vector2(q.x,-q.y) if absf(normal.z)>.1 else (Vector2(q.x,q.z) if absf(normal.y)>.99 else Vector2(q.z,-q.y))
+				st.set_uv(uv/2.0)
+				st.add_vertex(q)
 	var body := StaticBody3D.new()
+	body.collision_layer = 2
+	body.collision_mask = 0
 	var shape := CollisionShape3D.new()
 	var convex := ConvexPolygonShape3D.new()
 	convex.points = p
@@ -246,6 +254,32 @@ static func _house(root: Node3D, w: float, h: float, d: float, roof: Color, floo
 	if kind != "warehouse":
 		_box(root, Vector3(w * .29, h + rise * .57, d * .26), Vector3(.65, 1.9, .7), STONE, true)
 		_box(root, Vector3(w * .29, h + rise * .57 + .97, d * .26), Vector3(.82, .18, .86), TRIM)
+
+	# Furniture is placed against the walls, leaving an unobstructed central aisle.
+	for side in [-1,1]:
+		var x := float(side)*(w*.5-.85)
+		if floors == 2 and side == 1:
+			continue
+		if kind == "barracks":
+			for z in [-1.6,1.0]:
+				_box(root,Vector3(x,.48,z),Vector3(1.0,.48,1.9),WOOD,true)
+				_box(root,Vector3(x,.76,z),Vector3(.88,.1,1.75),WHITE)
+		elif kind == "warehouse":
+			_box(root,Vector3(x,.72,1.7),Vector3(1.1,.96,1.3),WOOD,true)
+			_box(root,Vector3(x,1.6,1.7),Vector3(.9,.8,1.0),WOOD,true)
+		else:
+			_box(root,Vector3(x,.99,1.4),Vector3(1.0,.15,1.55),WOOD,true)
+			for z in [.8,2.0]:
+				_box(root,Vector3(x,.59,z),Vector3(.17,.70,.17),WOOD,true)
+	if floors == 2:
+		# Mezzanine with stairway beside the right wall. Top at y=3.5.
+		_box(root,Vector3(-1.0,3.38,0),Vector3(w-2.8,.24,d-.5),WOOD,true)
+		for i in 13:
+			var top := .24+(i+1)*(.26 if i<12 else .14)
+			if i == 12:
+				top = 3.5
+			_box(root,Vector3(w*.5-1.0,top-.12,-3.0+i*.46),Vector3(1.35,.24,.48),WOOD,true)
+		_box(root,Vector3(w*.5-1.55,3.38,3.25),Vector3(2.4,.24,1.25),WOOD,true)
 
 static func _window(root: Node3D, at: Vector3, w: float, h: float, yaw: float) -> void:
 	var d := Vector3.RIGHT.rotated(Vector3.UP, yaw)
@@ -314,16 +348,38 @@ static func _bastion(root: Node3D, p: Vector3) -> void:
 			_box(root,p+Vector3(x,7.02,z),Vector3(.85,.65,.85),STONE,true)
 
 static func _tower(root: Node3D) -> void:
-	_bastion(root,Vector3.ZERO)
-	for x in [-1.7,1.7]:
-		for z in [-1.7,1.7]:
-			_box(root,Vector3(x,7.55,z),Vector3(.3,1.6,.3),WOOD,true)
-	_box(root,Vector3(0,8.35,0),Vector3(4.5,.20,4.5),ROOF,true)
-	for s in [-1,1]:
-		_box(root,Vector3(float(s)*1.12,8.78,0),Vector3(2.5,.22,4.7),ROOF,true,-float(s)*.42)
-	_gable(root,4.5,.9,8.35,-2.16,STONE)
-	_gable(root,4.5,.9,8.35,2.16,STONE)
-	_flag(root,Vector3(0,9.2,0),2.3)
+	_box(root,Vector3(0,.12,0),Vector3(6.5,.24,6.5),TRIM,true)
+	_wall(root,Vector3(0,.24,3.1),6.2,4.96,.42)
+	for side in [-1,1]:
+		var s := float(side)
+		_wall(root,Vector3(s*3.1,.24,0),6.2,4.96,.42,PI*.5)
+		_wall(root,Vector3(s*1.95,.24,-3.1),2.3,4.96,.42)
+	_wall(root,Vector3(0,2.25,-3.1),1.6,2.95,.42)
+	_door(root,Vector3(0,0,-3.37),1.6,2.25,false)
+	# Hollow ground floor and solid upper watch deck.
+	_box(root,Vector3(0,5.35,0),Vector3(6.9,.30,6.9),TRIM,true)
+	# Two external stair flights; every riser is only 25 cm.
+	for i in 11:
+		var y := (i+1)*.25
+		_box(root,Vector3(4.2,y-.12,-2.7+i*.45),Vector3(1.35,.24,.47),WOOD,true)
+	_box(root,Vector3(4.2,2.63,3.1),Vector3(1.5,.24,2.5),WOOD,true)
+	for i in 11:
+		var y := 2.75+(i+1)*.25
+		_box(root,Vector3(4.2-(i+1)*.45,y-.12,4.2),Vector3(.47,.24,1.35),WOOD,true)
+	_box(root,Vector3(-.75,5.38,3.75),Vector3(1.35,.24,1.2),WOOD,true)
+	for x in [-3.15,3.15]:
+		for z in [-3.15,3.15]:
+			_box(root,Vector3(x,6.85,z),Vector3(.3,2.7,.3),WOOD,true)
+		_box(root,Vector3(x,6.0,0),Vector3(.14,.95,6.5),WOOD,true)
+	_box(root,Vector3(0,6.0,-3.15),Vector3(6.5,.95,.14),WOOD,true)
+	for x in [-2.4,1.6]:
+		_box(root,Vector3(x,6.0,3.15),Vector3(2.2,.95,.14),WOOD,true)
+	_box(root,Vector3(0,8.35,0),Vector3(7.2,.20,7.2),ROOF,true)
+	for side in [-1,1]:
+		_box(root,Vector3(float(side)*1.8,9.05,0),Vector3(3.9,.22,7.3),ROOF,true,-float(side)*.38)
+	_gable(root,7.2,1.4,8.35,-3.5,STONE)
+	_gable(root,7.2,1.4,8.35,3.5,STONE)
+	_flag(root,Vector3(0,9.75,0),2.3)
 
 static func _bell_tower(root: Node3D, p: Vector3) -> void:
 	for x in [-.8,.8]:
