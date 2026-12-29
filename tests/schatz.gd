@@ -79,12 +79,16 @@ func _treasure() -> void:
 	g.crabs.clear()
 	# daneben graben
 	var side := g.at(m.at.x + 6.0, m.at.z)
-	for i in 80:   # eine flache, freie Stelle, auf der man auch davor stehen kann
-		var q := Vector2.from_angle(i * 0.39) * (5.0 + i * 0.12)
+	var flat := 9.0
+	for i in 500:   # die flachste freie Stelle in der Nähe, auf der man auch davor stehen kann. Am Steilhang trifft man daneben
+		var q := Vector2.from_angle(i * 0.39) * (5.0 + i * 0.05)
 		var spot := g.at(m.at.x + q.x, m.at.z + q.y)
-		if g.no_dirt(spot) == "" and t.slope(spot.x, spot.z, 1.6) < 0.6 and g.rooted(spot).all(func(k): return Pits.gap(k, Vector2(spot.x, spot.z) - t.mid) > 1.6):
+		var tilt := t.slope(spot.x, spot.z, 1.6)
+		if tilt < flat and g.no_dirt(spot) == "" and g.rooted(spot).all(func(k): return Pits.gap(k, Vector2(spot.x, spot.z) - t.mid) > 1.6):
 			side = spot
-			break
+			flat = tilt
+			if flat < 0.6:
+				break
 	for o in g.things.values():   # hohes Gras und lose Steine davor fangen den Blick ab
 		if (o.type == "tuft" or o.def.kind == "pickup") and o.position.distance_to(side) < 4.0:
 			g.cl_gone(o.id, false)
@@ -285,6 +289,7 @@ func _base() -> void:
 	g.save()
 	g._clear()
 	await frames(3)
+	g._clear()   # in der Pause kann eine Krabbe nachgewachsen sein, ihre Insel verschwindet gleich
 	check(g._load(), "Spielstand geladen")
 	for i in 200:
 		await frames(5)
