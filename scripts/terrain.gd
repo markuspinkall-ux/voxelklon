@@ -328,6 +328,7 @@ func sleep() -> void:
 	turf.clear()
 	late.clear()
 	decorated = false
+	_reefs.clear()
 	state = ASLEEP
 	if far:
 		far.visible = true
@@ -926,41 +927,69 @@ func _shore_life(calm: bool) -> void:
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(c)
 
-## Korallenriffe am Meeresgrund, nur zur Zierde: Gruppen aus verschiedenen Arten, auf jedem Rechner gleich
-const CORALS := ["coral", "coral", "coral_piece", "coral_piece", "coral_tubes", "coral_brain", "urchin",
-	"corals#c0", "corals#c1", "corals#c2", "corals#c3", "corals#c4", "corals#c5", "corals#c6", "corals#c7"]
+var _reefs: Array[Reef] = []
 
+## Die großen Riffe rund um die wache Insel
+func reefs() -> Array[Reef]:
+	if _reefs.is_empty():
+		_reefs = Reef.plan(self, _seed())
+	return _reefs
+
+## Korallen am Meeresgrund, nur zur Zierde: die großen Riffe und dazwischen kleine Gruppen, auf jedem Rechner gleich.
+## Jede Art ist je Stück Meeresgrund ein einziger Zeichenaufruf, in der Ferne mit einfacheren Netzen.
 func _reef(calm: bool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed()
-	var spots := {}
-	for group in [36, 60, 80][Cfg.quality]:
+	var beds := []   # je Riff: Art → Stellen
+	for r in reefs():
+		if not await _breathe(calm):
+			return
+		beds.append(r.grow(rng, Reef.DENSE[Cfg.quality]))
+	var loose := {}
+	for group in [18, 30, 40][Cfg.quality]:
 		if not await _breathe(calm):
 			return
 		var a := rng.randf() * TAU
 		var r := shore(a) + rng.randf_range(10.0, 32.0)
-		var kinds := [CORALS[rng.randi() % CORALS.size()], CORALS[rng.randi() % CORALS.size()], CORALS[rng.randi() % CORALS.size()]]
+		var kinds := [Reef.KINDS[rng.randi() % Reef.KINDS.size()], Reef.KINDS[rng.randi() % Reef.KINDS.size()], "urchin" if rng.randf() < 0.2 else Reef.KINDS[rng.randi() % Reef.KINDS.size()]]
 		for i in rng.randi_range(6, 13):
 			var p := Vector2.from_angle(a) * r + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.3, 3.2)
 			var y := _h(p.x, p.y)
 			if absf(p.x) > 98.0 or absf(p.y) > 98.0 or y > -1.4:
 				continue
-			var s := rng.randf_range(0.6, 1.5)
-			var k: String = kinds[rng.randi() % 3]
-			if not spots.has(k):
-				spots[k] = []
-			spots[k].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * minf(s, (-0.4 - y) / 1.6)), Vector3(p.x, y - 0.12, p.y)))
-	for k in spots:
+			Reef._put(loose, kinds[rng.randi() % 3], Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * minf(rng.randf_range(0.6, 1.5), (-0.4 - y) / 1.6)), Vector3(p.x, y - 0.12, p.y)))
+	beds.append(loose)
+	var tiles := {}   # Art → Stück → Stellen
+	for b in beds:
+		for k in b:
+			if not tiles.has(k):
+				tiles[k] = {}
+			for t in b[k]:
+				Reef._put(tiles[k], "%d,%d" % [floori(t.origin.x / Reef.TILE), floori(t.origin.z / Reef.TILE)], t)
+	for k in tiles:
 		var src := Catalog.scene(k)
-		for mi in src.find_children("*", "MeshInstance3D", true, false):
-			for t in spots[k]:
-				if not await _breathe(calm):
-					src.free()
-					return
-				var c := MeshInstance3D.new()
-				c.mesh = mi.mesh
-				c.transform = t
-				c.visibility_range_end = [22.0, 32.0, 45.0][Cfg.quality]
-				c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				add_child(c)
+		var meshes := src.find_children("*", "MeshInstance3D", true, false).map(func(m): return m.mesh)
 		src.free()
+		for list in tiles[k].values():
+			if not await _breathe(calm):
+				return
+			var home := Vector3.ZERO
+			for t in list:
+				home += t.origin / list.size()
+			for mesh in meshes:
+				for step in Reef.STEPS.size():   # je Entfernung ein einfacheres Netz
+					var mm := MultiMesh.new()
+					mm.transform_format = MultiMesh.TRANSFORM_3D
+					mm.mesh = Reef.look(k, mesh, step)
+					mm.instance_count = list.size()
+					for i in list.size():
+						mm.set_instance_transform(i, list[i].translated(-home))
+					var mi := MultiMeshInstance3D.new()
+					mi.multimesh = mm
+					mi.position = home
+					mi.visibility_range_begin = Reef.STEPS[step][0]
+					mi.visibility_range_end = Reef.STEPS[step + 1][0] if step + 1 < Reef.STEPS.size() else [24.0, 34.0, 46.0][Cfg.quality]
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if k == "powder_rock":
+						mi.material_override = Reef.rock(mesh)
+					add_child(mi)

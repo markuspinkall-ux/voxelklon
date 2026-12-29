@@ -120,6 +120,9 @@ func _ready() -> void:
 		var shoals := Shoals.new()
 		shoals.game = self
 		add_child(shoals)
+		var turtles := Turtles.new()
+		turtles.game = self
+		add_child(turtles)
 		if Parrots.present():
 			parrots = Parrots.new()
 			parrots.game = self

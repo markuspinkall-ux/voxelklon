@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.16.0",
+    "titel": "Große Riffe, Fischschwärme und Meeresschildkröten",
+    "neu": [
+      "Meeresschildkröten: Drei Stück schwimmen an den Riffen jeder Insel ihre Runden und tauchen zum Luftholen auf. Sie sind friedlich"
+    ],
+    "verbessert": [
+      "Sechs große Korallenriffe rund um jede Insel, jedes mindestens 30 m lang, mit bewachsenen Felsen",
+      "20 statt 7 Fischschwärme je Insel, jeder mit zwei- bis dreimal so vielen Fischen"
+    ]
+  },
+  {
     "version": "0.15.1",
     "titel": "Erdlöcher ohne weißen Schein",
     "neu": [],

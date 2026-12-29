@@ -7,3 +7,4 @@ ui/spielmusik.ogg
 ui/spielmusik.ogg.import
 ui/musik.mp3
 ui/musik.mp3.import
+__pycache__/
