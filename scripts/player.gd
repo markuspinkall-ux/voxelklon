@@ -377,7 +377,9 @@ func _eat() -> void:
 		if not h.is_empty() and not h.collider is Thing and game.isle_of(h.position).pits.at(h.position.x - game.isle_of(h.position).mid.x, h.position.z - game.isle_of(h.position).mid.y) > 0.0:
 			swing = 1.0
 			game.srv_fill.rpc_id(1, h.position, sel)
-	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
+	if item() != "" and Catalog.ITEMS[item()].get("salt", false):
+		game.srv_eat.rpc_id(1, sel)   # ausgießen, nicht trinken
+	elif item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
 		eating = 0.9
 		game.srv_eat.rpc_id(1, sel)
 

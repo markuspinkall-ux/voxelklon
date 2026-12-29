@@ -3360,10 +3360,17 @@ func srv_eat(sel: int) -> void:
 	if id == 0:
 		return
 	var item := _held(id, sel)
-	if item == "" or not Catalog.ITEMS[item].has("food"):
+	if item == "":
 		return
 	var s: Dictionary = stats[id]
 	var d: Dictionary = Catalog.ITEMS[item]
+	if d.get("salt", false):
+		s.inv.slots[sel] = [d.leaves, 1]
+		_send_inv(id)
+		_tell(id, "Salzwasser ist nicht trinkbar. Du hast das Gefäß ausgegossen.")
+		return
+	if not d.has("food"):
+		return
 	if (d.food[0] == 0.0 or s.hunger > 99.0) and s.thirst > 99.0 and not d.has("drunk"):
 		_tell(id, "Du bist satt.")
 		return
@@ -3378,11 +3385,11 @@ func srv_eat(sel: int) -> void:
 	_all("cl_sound", ["eat" if d.food[0] > 10.0 else "drink", players[id].net_pos + Vector3.UP * 1.5])
 
 ## Füllt den leeren Eimer oder Krug in der Hand, sonst einen aus dem Rucksack
-func _fill(id: int, sel: int) -> bool:
+func _fill(id: int, sel: int, salty := false) -> bool:
 	var inv: Inv = stats[id].inv
 	var i := inv.empty_vessel(sel)
 	if i >= 0:
-		inv.slots[i] = [inv.item_at(i) + "_full", 1]
+		inv.slots[i] = [inv.item_at(i) + ("_salt" if salty else "_full"), 1]
 		_send_inv(id)
 	return i >= 0
 
@@ -3393,7 +3400,7 @@ func srv_scoop(pos: Vector3, sel: int) -> void:
 	if id == 0 or not pos.is_finite() or aboard(id) or players[id].net_pos.distance_to(pos) > 8.0 \
 			or absf(pos.y - water(pos)) > 0.6 or height(pos.x, pos.z) >= Terrain.WATER:
 		return
-	if _fill(id, sel):
+	if _fill(id, sel, true):
 		_all("cl_sound", ["splash", pos])
 
 ## Taste E

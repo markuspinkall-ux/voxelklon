@@ -53,9 +53,13 @@ func count(item: String) -> int:
 func owns(item: String) -> bool:
 	return slots.any(func(s): return s != null and s[0] == item)
 
+## Für Handwerk sind Süß- und Salzwasser gleichwertig, beim Trinken nicht.
+func material_count(item: String) -> int:
+	return count(item) + (count("bucket_salt") if item == "bucket_full" else 0)
+
 func has_all(cost: Dictionary) -> bool:
 	for k in cost:
-		if count(k) < cost[k]:
+		if material_count(k) < cost[k]:
 			return false
 	return true
 
@@ -139,7 +143,12 @@ func craft(i: int, all := false) -> int:
 	while has_all(r.need):
 		var before := slots.duplicate(true)
 		for k in r.need:
-			take(k, r.need[k])
+			var n: int = r.need[k]
+			if k == "bucket_full":
+				var salt := mini(n, count("bucket_salt"))
+				take("bucket_salt", salt)
+				n -= salt
+			take(k, n)
 		if add(r.out, r.get("n", 1)) > 0 or (r.has("back") and add(r.back, 1) > 0):   # kein Platz
 			slots = before
 			break
@@ -153,8 +162,8 @@ func missing(i: int) -> Dictionary:
 	var out := {}
 	var need: Dictionary = Catalog.RECIPES[i].need
 	for k in need:
-		if count(k) < need[k]:
-			out[k] = need[k] - count(k)
+		if material_count(k) < need[k]:
+			out[k] = need[k] - material_count(k)
 	return out
 
 ## Beim Schliessen wandert zurück, was am Mauszeiger hängt.

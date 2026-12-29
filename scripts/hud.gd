@@ -68,7 +68,7 @@ static var icons := {}
 
 static func icon(n: String) -> Texture2D:
 	if not icons.has(n):
-		var p := "res://ui/icons/%s.png" % n
+		var p := "res://ui/icons/%s.png" % (n.trim_suffix("_salt") + "_full" if n.ends_with("_salt") else n)
 		icons[n] = load(p) if ResourceLoader.exists(p) else null
 	return icons[n]
 
@@ -525,9 +525,9 @@ func refresh() -> void:
 	cursor_n.text = str(h[1]) if h != null and h[1] > 1 else ""
 	for e in recipe_btns:
 		for k in e[1]:
-			var have := b.count(k)
+			var have := b.material_count(k)
 			var dry: bool = k == "bucket_full" and have == 0 and b.count("bucket") > 0
-			e[2][k].text = "%d/%d %s%s  " % [have, e[1][k], Catalog.ITEMS[k].name, ", erst mit Wasser füllen" if dry else ""]
+			e[2][k].text = "%d/%d %s%s  " % [have, e[1][k], "Eimer Wasser (süß oder salzig)" if k == "bucket_full" else Catalog.ITEMS[k].name, ", erst mit Wasser füllen" if dry else ""]
 			e[2][k].add_theme_color_override("font_color", Color(0.62, 0.9, 0.5) if have >= e[1][k] else Color(1, 0.55, 0.42))
 		var can: bool = b.has_all(e[1]) and (e[3] == "" or game.beside(game.me, e[3]))
 		e[0].modulate.a = 1.0 if can else 0.62
@@ -1191,6 +1191,8 @@ func _hint(p: Player) -> String:
 		return "Rechts klicken: Flagge gestalten"
 	if it == "rum":
 		return "Rechts klicken: trinken"
+	if it != "" and Catalog.ITEMS[it].get("salt", false):
+		return "Salzwasser – nicht trinkbar. Rechts klicken: ausgießen"
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
 		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""
