@@ -66,12 +66,17 @@ func _reload() -> void:
 
 func _bones() -> void:
 	var bone: Thing = all(func(o): return o.def.has("lean"))[0]
-	put(bone.position + Vector3(0, 0.2, 1.8))
-	p.cam.global_position = p.position + Vector3.UP * Player.EYE
-	p.cam.look_at(bone.to_global(bone.def.col[0][0]))
-	p.near = null
-	p._aim_at()
+	for i in 8:   # von einer Seite kann ein Baum oder Stein davor stehen
+		put(bone.position + Vector3(0, 0.2, 1.8).rotated(Vector3.UP, i * TAU / 8))
+		p.cam.global_position = p.position + Vector3.UP * Player.EYE
+		p.cam.look_at(bone.to_global(bone.def.col[0][0]))
+		p.near = null
+		p._aim_at()
+		if p.look == bone:
+			break
+		print("verdeckt durch ", p.look.type if p.look is Thing else p.look)
 	check(p.look == bone, "Skelett angeschaut")
+	g.rng.seed = 7   # sonst schlägt das Zählen ab und zu durch Pech fehl
 	var sabers := 0
 	for i in 200:
 		have({})
