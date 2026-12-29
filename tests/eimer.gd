@@ -39,8 +39,8 @@ func earth(at: Vector3, inland: Vector3) -> void:
 		await go(at, way)
 		await aim(p.position + inland)
 		await frames(4)
-		# Ein Grasbüschel oder Stein davor, oder der Blick trifft am Hang doch näher an Quelle, Palme oder Strand als gerechnet
-		if ["ernten", "aufheben", "Zu nah", "weiter oben"].any(func(w): return w in hud.prompt.text):
+		# Ein Grasbüschel, Stein oder eine Palme davor, oder der Blick trifft am Hang doch näher an Quelle, Palme oder Strand als gerechnet
+		if ["ernten", "aufheben", "Spitzhacke", "Zu nah", "weiter oben"].any(func(w): return w in hud.prompt.text):
 			continue
 		check("Erde stechen" in hud.prompt.text, "Im Gras steht: %s" % hud.prompt.text)
 		await mouse(MOUSE_BUTTON_LEFT)
@@ -73,11 +73,11 @@ func _ready() -> void:
 	# Einen ebenen Platz im Gras suchen, an dem der Ofen auch wirklich stehen darf
 	var at := Vector3.ZERO
 	var free := false
-	var clutter := ["palm", "bamboo", "pile", "ore_pile", "barrel", "crate"]   # liegt zufällig verteilt, sonst bleibt auf dichten Inseln kein Platz
+	var clutter := ["palm", "bamboo", "pile", "ore_pile", "barrel", "crate", "chest"]   # liegt zufällig verteilt, sonst bleibt auf dichten Inseln kein Platz
 	await hold("furnace")
-	for i in 6000:
+	for i in 6000:   # erst die ebensten Stellen, dann auch leicht geneigte
 		at = g.home.coast_at(i * 0.7, -16.0 - (i % 9))
-		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.type in clutter or t.position.distance_to(at) > 4.0):
+		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 + i / 1000 * 0.15 and not g.home.at_mouth(at.x, at.z, 3.0) and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.type in clutter or t.position.distance_to(at) > 4.0):
 			for t in g.things.values():
 				if t.type in clutter and t.position.distance_to(at) < 4.0:
 					g.cl_gone(t.id, false)
