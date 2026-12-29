@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.13.0",
+    "titel": "Harpune und Haifischsteak",
+    "neu": [
+      "Harpune: Am Schmelzofen aus 8 Erz, 3 Holz, 1 Bambus und 2 Seilen. Sie schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil am Seil selbst zurück",
+      "Haie lassen sich jetzt erlegen: Zwei Treffer mit der Harpune genügen. Andere Waffen vertreiben sie nur",
+      "Haifischsteak: Jeder erlegte Hai gibt eins. Gebraten füllt es Hunger und Durst um je 40 %",
+      "Deine Mitspieler sehen die Harpune in deiner Hand und den Schuss"
+    ]
+  },
+  {
+    "version": "0.12.0",
+    "titel": "Echte Löcher",
+    "neu": [
+      "Wer mit dem Spaten Erde sticht, gräbt jetzt ein richtiges Loch. Mit jedem Stich wird es größer und tiefer, bis 1,20 m",
+      "Alle Mitspieler sehen die Löcher, und sie bleiben auch nach dem Speichern und Neustarten",
+      "Mit Erde in der Hand schüttet ein Rechtsklick ein Loch Stück für Stück wieder zu",
+      "Auch vergrabene Schatztruhen stehen nach dem Ausgraben in ihrem Loch"
+    ],
+    "verbessert": [
+      "Direkt neben Häusern, Bäumen, Truhen, der Quelle und dem Stollen kann niemand graben. So untergräbt niemand deine Basis"
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.11.0",
     "titel": "Brecher haben Folgen",
     "neu": [

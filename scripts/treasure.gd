@@ -46,7 +46,7 @@ func _bury(c: Dictionary) -> Dictionary:
 				var spot := Isles.spread(t, game.rng, there.map(func(e): return e[1]), "", 1, 1.0, 14.0, gap, t.form.radius)
 				if spot.is_empty():
 					break
-				if t.slope(spot[0][1].x, spot[0][1].z, 1.0) < 0.95:
+				if t.slope(spot[0][1].x, spot[0][1].z, 1.0) < 0.95 and t.pits.at(spot[0][1].x - t.mid.x, spot[0][1].z - t.mid.y) == 0.0:
 					return _draw_up(nr, spot[0][1], there)
 	return {}
 
@@ -101,13 +101,19 @@ func _bearer(id: int) -> int:
 func dig(id: int, pos: Vector3) -> bool:
 	var crew: int = game.stats[id].crew
 	var m: Dictionary = game.crews[crew].get("map", {})
-	if m.is_empty() or Vector2(pos.x - m.at.x, pos.z - m.at.z).length() > REACH or absf(pos.y - m.at.y) > 1.5 or game.isles[m.nr].state != Terrain.AWAKE:
+	if m.is_empty() or Vector2(pos.x - m.at.x, pos.z - m.at.z).length() > REACH or absf(pos.y - m.at.y) > 2.8 or game.isles[m.nr].state != Terrain.AWAKE:
 		return false
 	var who := _bearer(id)
 	if who == 0:
 		game._tell(id, "Hier müsste es sein. Aber ohne Schatzkarte findest du die Stelle nicht wieder.")
 		return true
 	m.left -= 1
+	# Das Loch wächst beim Kreuz, am Ende passt die Truhe hinein
+	var t := game.isles[m.nr]
+	var cross := Vector2(m.at.x - t.mid.x, m.at.z - t.mid.y)
+	var hit := cross + Vector2(pos.x - m.at.x, pos.z - m.at.z).limit_length(0.5 * m.left / DIGS)
+	var n: int = DIGS - m.left
+	game._carve(t, t.pits.stab(t, hit, game.rooted(m.at), 0.25 + 0.12 * n, 0.12 * n + 0.05))
 	game._all("cl_dug", [pos])
 	if m.left > 0:
 		game._tell(id, "Dein Spaten stößt auf Holz!" if m.left == 1 else "Die Erde ist hier ganz locker …", Color(1, 0.85, 0.45))
@@ -116,7 +122,7 @@ func dig(id: int, pos: Vector3) -> bool:
 	game.crews[crew].map_was = m.nr
 	game.stats[who].inv.take("map", 1)
 	game._send_inv(who)
-	game._spawn("treasure", m.at, game.players[id].net_yaw)
+	game._spawn("treasure", t.at(m.at.x, m.at.z), game.players[id].net_yaw)
 	game._all("cl_sound", ["stage", m.at])
 	game._say_crew(crew, "%s hat auf „%s“ die Schatztruhe ausgegraben!" % [game.roster[id].name, game.isle_name(game.isles[m.nr])], Color(1, 0.85, 0.45))
 	_share(crew)

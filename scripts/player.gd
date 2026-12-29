@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 const EYE := 1.62
 const REACH := 3.4
+const DIG := 4.2     # mit dem Spaten: vom Rand bis auf den Grund eines Lochs
 var game: Game
 var peer := 1
 var local := false
@@ -13,6 +14,9 @@ var hunger := 100.0
 var thirst := 100.0
 var air := 100.0
 var loading := 0.0   # Rest beim Nachladen
+var reel := 0.0      # Rest, bis das Seil der Harpune wieder aufgewickelt ist
+var bolt: Bolt       # der Pfeil, solange er unterwegs ist
+var gun: Node3D      # Harpune in der Hand eines Mitspielers
 var drunk := 0.0     # so lange ist noch alles verschwommen
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -146,6 +150,20 @@ func _show_remote(dt: float) -> void:
 	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
 	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)
 	label.modulate = tint if alive() else Color(1, 0.4, 0.4)
+	_show_gun(alive() and flags & 2 != 0, swim)
+
+## Hält ein Mitspieler die Harpune, sieht man sie vor seiner Brust
+func _show_gun(on: bool, swim: bool) -> void:
+	if on and gun == null:
+		gun = Catalog.item_model("harpoon")
+		add_child(gun)
+	elif not on and gun:
+		gun.queue_free()
+		gun = null
+	if gun:
+		gun.position = Vector3(0.24, 1.0, -0.95) if swim else Vector3(0.24, 1.14, -0.3)
+		gun.rotation.x = clampf(net_pitch, -1.2, 1.2)
+		gun.find_child("bolt", true, false).visible = not is_instance_valid(bolt)
 
 # --- Eigene Figur ------------------------------------------------------------------
 
@@ -288,6 +306,11 @@ func _eat() -> void:
 		unrolled.emit()
 	elif item() == "ink":
 		dyeing.emit()
+	elif item() == "earth":
+		var h := _ray(DIG, Catalog.SOLID)
+		if not h.is_empty() and not h.collider is Thing and game.isle_of(h.position).pits.at(h.position.x - game.isle_of(h.position).mid.x, h.position.z - game.isle_of(h.position).mid.y) > 0.0:
+			swing = 1.0
+			game.srv_fill.rpc_id(1, h.position, sel)
 	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
 		eating = 0.9
 		game.srv_eat.rpc_id(1, sel)
@@ -327,9 +350,13 @@ func _physics_process(dt: float) -> void:
 	_aim_at()
 	fire_t -= dt
 	_reloading(dt)
+	if reel > 0.0:
+		reel -= dt
+		if reel <= 0.0 and item() == "harpoon":
+			Sfx.play("empty")
 	drunk = maxf(0.0, drunk - dt) if alive() else 0.0
 	if active and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		if item() != "pistol" or not trigger_held:
+		if not item() in ["pistol", "harpoon"] or not trigger_held:
 			attack()
 		trigger_held = true
 	else:
@@ -668,6 +695,8 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 			if edge_t <= 0.0:
 				edge_t = 12.0
 				game.message.emit("Die Strömung treibt dich zur Insel zurück.", Color(1, 0.85, 0.6))
+	if not isle.pits.is_empty() and isle.pits.at(position.x - isle.mid.x, position.z - isle.mid.y) > 0.0 and position.y < isle.height(position.x, position.z) - 0.4:
+		position.y = isle.height(position.x, position.z) + 0.02   # nie unter den Grund eines Lochs rutschen
 	if position.y < -30.0:
 		position = game.spawn_point(peer)
 
@@ -801,6 +830,9 @@ func attack() -> void:
 	if it == "pistol":
 		_shoot()
 		return
+	if it == "harpoon":
+		_spear()
+		return
 	fire_t = 0.55
 	swing = 1.0
 	Sfx.play("swing", 0.1)
@@ -810,7 +842,7 @@ func attack() -> void:
 		game.srv_box_up.rpc_id(1, near_box(), true, sel)
 		return
 	if it == "shovel" and not (look is Crab or look is Fish):
-		var h := _ray(REACH, Catalog.SOLID)
+		var h := _ray(DIG, Catalog.SOLID)
 		if not h.is_empty() and not h.collider is Thing:
 			game.srv_dig.rpc_id(1, h.position, sel)
 			return
@@ -866,6 +898,31 @@ func _shoot() -> void:
 	game.fx.flash(muzzle)
 	game.fx.smoke(muzzle)
 	game.srv_shot.rpc_id(1, sel, from, to, cid)
+
+## Die Harpune schießt auch unter Wasser. Danach holt sie den Pfeil von selbst wieder ein
+func _spear() -> void:
+	if reel > 0.0:
+		return
+	fire_t = 0.3
+	reel = Catalog.HARPOON_LOAD
+	kick = 1.0
+	var from := cam.global_position
+	var to := from - cam.global_basis.z * Catalog.HARPOON_RANGE
+	var h := _ray(Catalog.HARPOON_RANGE, Catalog.SOLID | Catalog.L_CRAB)
+	var cid := 0
+	if not h.is_empty():
+		to = h.position
+		if h.collider is Crab or h.collider is Fish:
+			cid = h.collider.id
+			hitmark = 1.0
+	game.srv_harpoon.rpc_id(1, sel, from, to, cid)
+
+## Wo der Pfeil die Harpune verlässt
+func muzzle() -> Vector3:
+	var g := held_node if local else gun
+	if is_instance_valid(g) and (held == "harpoon" or not local):
+		return g.to_global(Vector3(0, 0, -0.66))
+	return global_position + Vector3.UP * 1.2
 
 # --- Bauen ----------------------------------------------------------------------
 
@@ -1006,6 +1063,8 @@ func _show_held(dt: float) -> void:
 	raise = move_toward(raise, 0.0, dt * 5.0)
 	if held_node == null:
 		return
+	if held == "harpoon":
+		held_node.find_child("bolt", true, false).visible = not is_instance_valid(bolt)
 	# Lage aus dem Bildausschnitt berechnen: So bleibt der Griff bei jedem Sichtfeld und Seitenverhältnis am Rand
 	var o: Vector3 = hold[0]
 	var size := get_viewport().get_visible_rect().size
@@ -1032,6 +1091,9 @@ func _show_held(dt: float) -> void:
 		var l := smoothstep(0.0, 0.5, loading) * smoothstep(0.0, 0.5, Catalog.RELOAD - loading)
 		r += Vector3(48.0, 14.0, 0) * l
 		pos += Vector3(-0.05, 0.03 + absf(sin(loading * 5.0)) * 0.015, 0) * l
+	if held == "harpoon" and reel > 0.0:   # beim Aufwickeln ruckelt sie
+		pos.y += sin(reel * 22.0) * 0.0025
+		r.z += 5.0 * smoothstep(0.0, 0.4, reel) * smoothstep(0.0, 0.5, Catalog.HARPOON_LOAD - reel)
 	if scope > 0.0:   # ans Auge heben
 		pos = pos.lerp(Vector3(0.0, -0.02, -0.3), smoothstep(0.0, 0.6, scope))
 		r = r.lerp(Vector3.ZERO, smoothstep(0.0, 0.6, scope))

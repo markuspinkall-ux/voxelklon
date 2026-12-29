@@ -560,8 +560,8 @@ F1   Hilfe,   Esc   Pause
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
 8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
-10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt ihn in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
-Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
+10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, dabei entsteht ein Loch. Mit Erde in der Hand schüttet ein Rechtsklick es wieder zu. Den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt den Lehm in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
+Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Erlegen kann man sie nur mit der Harpune (8 Erz, 3 Holz, 1 Bambus, 2 Seile, am Schmelzofen): Zwei Treffer, dann hängt ein Haifischsteak am Seil, das ihr am Feuer bratet. Die Harpune schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil selbst zurück. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server beginnt jeder auf einer eigenen Insel. Unter Esc, Bündnis lädst du Mitspieler ein, die gerade online sind. Wer annimmt, zieht zu dir, dann weht dort eure Flagge. Bis zu 6 gehören zusammen. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
@@ -1014,7 +1014,7 @@ func _hint(p: Player) -> String:
 				var empty := game.bag.empty_vessel(p.sel)
 				return "E  trinken" if empty < 0 else _fill_text(empty)
 			"box": return "E  Holzkiste öffnen, X  einpacken"
-			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Bleikugeln"
+			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Harpune, Bleikugeln"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
@@ -1030,22 +1030,27 @@ func _hint(p: Player) -> String:
 					return "E  %s braten" % Catalog.ITEMS[it].name
 				if not t.crabs.is_empty():
 					return "Brät noch %d s" % ceili(t.crabs[0][1])
-				return "Rohe Krabbe oder Fisch in die Hand nehmen und E drücken"
+				return "Rohe Krabbe, Fisch oder Haifischsteak in die Hand nehmen und E drücken"
 	if p.scoops() >= 0:
 		return _fill_text(p.scoops())
 	if it in Inv.VESSELS:
 		return "%s leer: am Meer oder an einer Quelle mit E füllen" % ("Krug" if it == "pitcher" else "Eimer")
 	if it == "shovel":
-		var ground := p._ray(Player.REACH, Catalog.SOLID)
+		var ground := p._ray(Player.DIG, Catalog.SOLID)
 		if not ground.is_empty() and not ground.collider is Thing and game.treasure.under(ground.position):
 			return "Links klicken: nach dem Schatz graben"
 		if ground.is_empty() or ground.collider is Thing:   # nichts zum Graben vor dem Spaten
 			return "" if p.position.y > Catalog.DIRT else "Erde gibt es weiter oben, wo Gras wächst"
-		return "Links klicken: Erde stechen" if game.no_dirt(ground.position) == "" else "Erde gibt es weiter oben, wo Gras wächst"
+		return game.dig_hint(ground.position, "shovel")
+	if it == "earth":
+		var ground := p._ray(Player.DIG, Catalog.SOLID)
+		return "" if ground.is_empty() or ground.collider is Thing else game.dig_hint(ground.position, "earth")
 	if it == "spyglass" and p.scope == 0.0:
 		return "Rechte Maustaste halten: durchs Fernglas schauen"
 	if it == "pistol" and not game.loaded:
 		return "Wird geladen, noch %d s" % ceili(p.loading) if p.loading > 0.0 else ("R  nachladen, Patronen: %d" % game.bag.count("cartridge") if game.bag.count("cartridge") > 0 else "")
+	if it == "harpoon" and p.reel > 0.0:
+		return "Das Seil wird aufgewickelt, noch %d s" % ceili(p.reel)
 	if it == "map":
 		return "Rechts klicken: Schatzkarte ansehen"
 	if it == "clay":

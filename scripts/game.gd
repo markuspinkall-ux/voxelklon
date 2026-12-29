@@ -56,7 +56,7 @@ var roster := {}    # Peer-Nummer → {name, skin}
 var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
 var ready_to_play := false
 var dead_crabs := {}
-var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde, unter -1 minus Nummer der Krake
+var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde, unter -1 minus Nummer der Krake, unter 1000 plus Nummer ein Hai
 
 # Eigenes Inventar, wie es der Server meldet
 var bag := Inv.new()
@@ -303,6 +303,10 @@ func _tend() -> void:
 		var t := isles[nr]
 		if t.done():
 			t.finish(visual)
+			var late := t.late
+			t.late = []
+			for e in late:
+				cl_pit.callv([nr] + e)
 			if is_server:
 				_awake(nr)
 			return
@@ -442,6 +446,8 @@ func _stock(isle: Terrain) -> void:
 	var n := (Fish.COUNT if _is_home(isle) else Fish.ABROAD).duplicate()
 	if clock - slain.get(-1 - isles.find(isle), -1e9) < Catalog.DAY * 2.0:
 		n.kraken = 0
+	if clock - slain.get(1000 + isles.find(isle), -1e9) < Catalog.DAY:   # nach einem erlegten Hai ist einen Tag Ruhe
+		n.shark = 0
 	for f in fishes.values():
 		if f.isle == isle:
 			n[f.kind] -= 1
@@ -1116,6 +1122,8 @@ func _kit() -> Dictionary:
 	var inv := Inv.new()
 	inv.add("pistol", 1)
 	inv.add("blueprint", 1)
+	if Net.args.has("harpune"):   # zum Ausprobieren
+		inv.add("harpoon", 1)
 	return {"inv": inv, "hp": 100.0, "hunger": 75.0, "thirst": 70.0, "loaded": true, "air": 100.0, "gold": 0, "crew": 0, "bed": 0}
 
 ## look: gewünschtes Aussehen. Ist es leer, gilt das gespeicherte, bis 0.5.1 nur die Nummer der Figur
@@ -1784,6 +1792,8 @@ func _grow() -> void:
 			if t.def.kind in ["build", "ship", "fire", "desk", "furnace", "box"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
 				free = false
 		regrow.remove_at(i)
+		if r[1] != "powder":   # inzwischen kann dort ein Loch sein
+			r[2].y = height(r[2].x, r[2].z)
 		if free:
 			_spawn(r[1], r[2], r[3])
 		else:
@@ -2125,7 +2135,7 @@ func _hide_chest(isle: Terrain) -> void:
 	for tries in 60:
 		var q := isle.mid + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
 		var at := isle.at(q.x, q.y)
-		var free := at.y > 1.0 and absf(isle.height(q.x + 1, q.y) - at.y) < 0.6 and absf(isle.height(q.x, q.y + 1) - at.y) < 0.6
+		var free := at.y > 1.0 and isle.pits.at(q.x - isle.mid.x, q.y - isle.mid.y) == 0.0 and absf(isle.height(q.x + 1, q.y) - at.y) < 0.6 and absf(isle.height(q.x, q.y + 1) - at.y) < 0.6
 		for t in things.values():
 			free = free and Vector2(t.position.x - at.x, t.position.z - at.z).length() > (9.0 if t.def.kind in ["build", "ship"] else 2.0)
 		for p in players.values():
@@ -2222,7 +2232,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -2488,8 +2498,118 @@ func srv_dig(pos: Vector3, sel: int) -> void:
 	if why != "":
 		_tell(id, why)
 		return
+	var isle := isle_of(pos)
+	var cut := isle.pits.stab(isle, Vector2(pos.x - isle.mid.x, pos.z - isle.mid.y), rooted(pos))
+	if cut.why != "":
+		_tell(id, cut.why)
+		return
+	for t in things.values():   # Gras geht mit der Erde weg
+		if t.type == "tuft" and Vector2(t.position.x - pos.x, t.position.z - pos.z).length() < 0.6:
+			regrow.append([clock + t.def.regrow * rng.randf_range(0.9, 1.3), t.type, t.position, t.rotation.y])
+			_all("cl_gone", [t.id, true])
+	_carve(isle, cut)
 	_give(id, "earth", 1)
 	_all("cl_dug", [pos])
+
+## Mit einer Erde ein Loch wieder ein Stück zuschütten
+@rpc("any_peer", "call_local", "reliable")
+func srv_fill(pos: Vector3, sel: int) -> void:
+	var id := _acting()
+	if id == 0 or not pos.is_finite() or stats[id].hit_t > 0.0 or _held(id, sel) != "earth" or players[id].net_pos.distance_to(pos) > 5.0 or aboard(id):
+		return
+	stats[id].hit_t = 0.3
+	var isle := isle_of(pos)
+	if isle.state != Terrain.AWAKE or absf(pos.y - height(pos.x, pos.z)) > 1.5:
+		return
+	var heap := isle.pits.fill(Vector2(pos.x - isle.mid.x, pos.z - isle.mid.y), rooted(pos))
+	if heap.why != "":
+		_tell(id, heap.why)
+		return
+	stats[id].inv.use_slot(clampi(sel, 0, Inv.BAR - 1))
+	_send_inv(id)
+	_carve(isle, heap)
+	_all("cl_dug", [pos])
+
+## Was rund um einen Ort stehen bleibt und deshalb nicht untergraben wird, siehe Pits.gap
+const FIRM := {"palm": 0.55, "bamboo": 0.5, "pile": 1.2, "ore_pile": 1.0, "spring": 2.3, "chest": 0.75, "treasure": 0.6, "fire": 0.9, "desk": 1.1, "furnace": 1.2, "box": 0.7,
+	"barrel": 0.6, "crate": 0.7, "anchor": 1.0, "bones": 1.2, "bones_tree": 1.1}
+
+func rooted(p: Vector3) -> Array:
+	var isle := isle_of(p)
+	var out := []
+	for t in things.values():
+		var q: Vector3 = t.position
+		if absf(q.x - p.x) > 12.0 or absf(q.z - p.z) > 12.0:
+			continue
+		var at_ := Vector2(q.x - isle.mid.x, q.z - isle.mid.y)
+		if t.type == "h_floor" and q.y - isle.ground(q.x, q.z) < 2.2:
+			out.append([at_, Vector2(1.5, 1.5), t.rotation.y, 0.8, "das Haus"])
+		elif t.type == "ship":
+			out.append([at_, Vector2(ShipDeck.HALF_WIDE, ShipDeck.HALF_LONG), t.rotation.y, 0.5, t.def.name])
+		elif FIRM.has(t.type):
+			out.append([at_, Vector2.ZERO, 0.0, FIRM[t.type], t.def.name])
+	for c in crews.values():   # Landeplatz und Flagge
+		for e in [c] + c.get("also", {}).values():
+			if e.has("camp") and isle_of(e.camp) == isle:
+				out.append([Vector2(e.camp.x - isle.mid.x, e.camp.z - isle.mid.y), Vector2.ZERO, 0.0, 4.2, "der Landeplatz"])
+	if not isle.mine.is_empty():
+		var at_ := Vector2(isle.mine.at.x, isle.mine.at.z)
+		for r in Mine.TUNNEL + [Rect2(-3.4, -2.6, 6.8, Mine.PAD + 3.6)]:
+			out.append([at_ + r.get_center().rotated(-isle.mine.yaw), r.size / 2.0, isle.mine.yaw, 1.0, "der Stollen"])
+	return out
+
+func _carve(isle: Terrain, cut: Dictionary) -> void:
+	_all("cl_pit", [isles.find(isle), cut.x, cut.z, cut.w, cut.depths])
+
+## Der Boden hat sich verändert. Was darauf lag, liegt danach wieder auf ihm, und wer darin stand, auch
+@rpc("authority", "reliable")
+func cl_pit(nr: int, x: int, z: int, w: int, depths: PackedByteArray) -> void:
+	var t := isles[nr]
+	if t.state == Terrain.LOADING:
+		t.late.append([x, z, w, depths])
+	if t.state != Terrain.AWAKE:
+		return
+	var zone := Rect2(t.mid + Vector2(x, z) * Pits.D - Vector2.ONE * Terrain.HALF, Vector2(w, depths.size() / w) * Pits.D)
+	var lying := func(p: Vector3) -> bool: return zone.has_point(Vector2(p.x, p.z)) and absf(p.y - t.height(p.x, p.z)) < 0.3
+	var loose: Array = things.values().filter(func(o): return (o.def.kind == "pickup" or o.type == "tuft") and lying.call(o.rest()))
+	var soon: Array = waiting.values().filter(func(d): return (d[1].begins_with("p_") or d[1] == "tuft") and lying.call(d[2]))
+	var self_: Player = players.get(me)
+	var before := t.height(self_.position.x, self_.position.z) if self_ else 0.0
+	t.carve(x, z, w, depths)
+	for o in loose:
+		var y := t.height(o.position.x, o.position.z)
+		if absf(y - o.level) > 0.01:
+			_free_thing(o.id)
+			_add([o.id, o.type, Vector3(o.position.x, y, o.position.z), o.rotation.y, o.hp, o.parent_id, o.data, o.crew])
+	for d in soon:
+		d[2].y = t.height(d[2].x, d[2].z)
+	if self_ and not aboard(me) and isle_of(self_.position) == t:   # niemand steckt danach in der Erde
+		var y := t.height(self_.position.x, self_.position.z)
+		if y > before and self_.position.y < y and self_.position.y > before - 0.5:
+			self_.position.y = y + 0.02
+
+var _hint := [Vector3.INF, 0, "", ""]
+
+## Was beim Spaten (oder mit Erde in der Hand) an diesem Ort steht. Rechnet nur neu, wenn sich etwas geändert haben kann
+func dig_hint(p: Vector3, item: String) -> String:
+	if _hint[3] == item and _hint[0].distance_to(p) < 0.05 and Time.get_ticks_msec() - _hint[1] < 250:
+		return _hint[2]
+	var isle := isle_of(p)
+	var q := Vector2(p.x - isle.mid.x, p.z - isle.mid.y)
+	var text := ""
+	if isle.state == Terrain.AWAKE:
+		if item == "earth":
+			text = "Rechts klicken: Loch zuschütten" if isle.pits.at(q.x, q.y) > 0.03 and isle.pits.fill(q, rooted(p)).why == "" else ""
+		else:
+			text = no_dirt(p)
+			if text == "":
+				text = isle.pits.stab(isle, q, rooted(p)).why
+			else:
+				text = "Erde gibt es weiter oben, wo Gras wächst"
+			if text == "":
+				text = "Links klicken: Erde stechen"
+	_hint = [p, Time.get_ticks_msec(), text, item]
+	return text
 
 ## Eine Schatzkarte ansehen. Erst dann steht fest, wohin sie führt, falls das Bündnis nicht schon sucht
 @rpc("any_peer", "call_local", "reliable")
@@ -2505,9 +2625,9 @@ func cl_treasure(m: Dictionary) -> void:
 
 ## Leer, wenn man hier Erde stechen kann, sonst der Grund
 func no_dirt(p: Vector3) -> String:
-	if absf(p.y - height(p.x, p.z)) > 0.5 or isle_of(p).inside_mine(p):
+	if absf(p.y - height(p.x, p.z)) > 1.5 or isle_of(p).inside_mine(p) or isle_of(p).state != Terrain.AWAKE:
 		return "Hier kannst du nicht graben."
-	return "Hier ist nur Sand. Erde gibt es weiter oben, wo Gras wächst." if p.y < Catalog.DIRT else ""
+	return "Hier ist nur Sand. Erde gibt es weiter oben, wo Gras wächst." if isle_of(p).ground(p.x, p.z) < Catalog.DIRT else ""
 
 @rpc("authority", "unreliable")
 func cl_dug(p: Vector3) -> void:
@@ -2805,10 +2925,12 @@ func srv_stab(cid: int, sel: int) -> void:
 	else:
 		_hurt_crab(c, dmg, players[id].net_pos)
 
-func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
-	if dmg <= 0.0:
+func _hurt_fish(id: int, f: Fish, dmg: float, harpoon := false) -> void:
+	if f.kind == "shark" and not harpoon:
+		_tell(id, "Haie tötet nur die Harpune. So vertreibst du ihn bloß.")
+	elif dmg <= 0.0:
 		_tell(id, "Dafür brauchst du einen Speer.")
-	f.hurt(dmg, players[id].net_pos)
+	f.hurt(dmg, players[id].net_pos, harpoon)
 	var dead := f.hp <= 0.0
 	_all("cl_crab_hit", [f.id, f.position, dead])
 	if dead and f.kind == "kraken":
@@ -2817,6 +2939,11 @@ func _hurt_fish(id: int, f: Fish, dmg: float) -> void:
 		_say_crew(stats[id].crew, "%s hat einen Kraken erlegt und Tinte gewonnen." % roster[id].name, Color(0.7, 1, 0.8))
 	elif dead:
 		_give(id, f.kind + "_raw", 1)
+		if f.kind == "shark":
+			slain[1000 + isles.find(f.isle)] = clock
+			_say_crew(stats[id].crew, "%s hat einen Hai erlegt und ein Haifischsteak am Seil eingeholt." % roster[id].name, Color(0.7, 1, 0.8))
+	elif f.kind == "shark" and harpoon:
+		_tell(id, "Getroffen! Noch ein Treffer, dann ist er erlegt.", Color(0.7, 1, 0.8))
 	elif f.kind == "shark" and f.tired > 100.0:
 		_say_crew(stats[id].crew, "%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
 
@@ -2840,7 +2967,7 @@ func cl_crab_hit(cid: int, p: Vector3, dead: bool) -> void:
 			dead_crabs[cid] = true
 			crabs.erase(cid)
 			fishes.erase(cid)
-			if c is Beast or (c is Fish and c.kind == "kraken"):
+			if c is Beast or (c is Fish and c.kind in ["kraken", "shark"]):
 				c.die()
 			else:
 				c.queue_free()
@@ -2861,6 +2988,48 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 			_hurt_fish(id, c, 200.0)
 		else:
 			_hurt_crab(c, 200.0, from)
+
+## Schuss mit der Harpune. Der Pfeil braucht seine Zeit, erst dann zählt der Treffer. Munition kostet er nicht, er hängt am Seil
+@rpc("any_peer", "call_local", "reliable")
+func srv_harpoon(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
+	var id := _acting()
+	if id == 0 or _held(id, sel) != "harpoon" or not from.is_finite() or not to.is_finite() or clock - stats[id].get("harpoon_at", -99.0) < Catalog.HARPOON_LOAD - 0.5 \
+			or from.distance_to(players[id].net_pos) > 8.0 or from.distance_to(to) > Catalog.HARPOON_RANGE + 1.0:
+		return
+	stats[id].harpoon_at = clock
+	var c: Node3D = crabs.get(cid, fishes.get(cid))
+	if c == null or c.position.distance_to(to) > 4.0:
+		cid = 0
+	_all("cl_harpoon", [id, from, to, cid])
+	if cid == 0:
+		return
+	await get_tree().create_timer(Bolt.flight(from, to), true, true).timeout
+	c = crabs.get(cid, fishes.get(cid))
+	if c == null or not stats.has(id):
+		return
+	if c is Fish:
+		_hurt_fish(id, c, Catalog.HARPOON, true)
+	else:
+		_hurt_crab(c, Catalog.HARPOON, from)
+
+@rpc("authority", "reliable")
+func cl_harpoon(id: int, from: Vector3, to: Vector3, cid: int) -> void:
+	fx.sound("harpoon", from)
+	if not visual or not players.has(id):
+		return
+	var b := Bolt.new()
+	b.by = players[id]
+	b.from = b.by.muzzle()
+	b.to = to
+	b.prey = crabs.get(cid, fishes.get(cid))
+	add_child(b)
+	var level := water(to)
+	if from.y > level and to.y < level:   # hier taucht der Pfeil ein
+		var p := from.lerp(to, (from.y - level) / (from.y - to.y))
+		fx.sound("splash", p)
+		fx.puff(p, Color(0.85, 0.93, 0.96), 10)
+	elif cid == 0 and from.distance_to(to) < Catalog.HARPOON_RANGE - 0.5:
+		fx.puff(to, Color(0.6, 0.55, 0.45), 6)
 
 ## Eine Patrone in die leere Pistole laden. Die Wartezeit läuft beim Spieler, hier wird sie nur nachgeprüft
 @rpc("any_peer", "call_local", "reliable")
