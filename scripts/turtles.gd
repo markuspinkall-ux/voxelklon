@@ -103,7 +103,7 @@ static func height(on: Terrain, i: int, t: float, at: Vector2) -> float:
 	var r: Reef = on.reefs()[i * 2 % Reef.COUNT]
 	var floor_y := on.ground(at.x, at.y) + r.lump(at - on.mid) + CLEAR
 	var top := Terrain.WATER - 0.13
-	return maxf(minf(lerpf(minf(floor_y + 0.25 + 0.2 * sin(t * 0.21 + i), top - 0.35), top, rise(i, t)), top), minf(floor_y, top))
+	return maxf(minf(lerpf(minf(floor_y + 0.85 + 0.2 * sin(t * 0.21 + i), top - 0.25), top, rise(i, t)), top), minf(floor_y, top))
 
 func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()

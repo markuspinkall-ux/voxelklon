@@ -42,9 +42,9 @@ func _turtle(from: Vector3, uhr: float, i := 0) -> void:
 	_turtles().set_process(false)
 	await get_tree().process_frame
 	free_cam(t.position + Basis(Vector3.UP, t.rotation.y) * from, t.position)
-func v_kroete_seite() -> void: await _turtle(Vector3(1.7, 0.35, -0.7), 110.0)
+func v_kroete_seite() -> void: await _turtle(Vector3(1.6, 0.3, -0.8), 122.0)
 func v_kroete_oben() -> void: await _turtle(Vector3(0.5, 1.5, -0.8), 111.0)
-func v_kroete_vorn() -> void: await _turtle(Vector3(0.55, 0.12, -1.35), 112.0)
+func v_kroete_vorn() -> void: await _turtle(Vector3(0.9, 0.25, -1.35), 112.0)
 func v_kroete_unten() -> void: await _turtle(Vector3(1.0, -0.4, -1.3), 152.0)
 
 ## Ein Schwarm aus der Nähe, i: welcher
