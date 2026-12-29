@@ -33,7 +33,10 @@ func _ready() -> void:
 	var free := false   # was wächst, liegt jedes Mal woanders, darum so lange suchen, bis wirklich Platz ist
 	for i in 6000:
 		at = g.terrain.coast_at(i * 0.7, -16.0 - (i % 9))
-		if at.y > 2.2 and at.y < 7.0 and g.terrain.slope(at.x, at.z, 3.0) < 0.5 and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
+		if at.y > 2.2 and at.y < 7.0 and g.terrain.slope(at.x, at.z, 3.0) < 0.5 and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.type in ["palm", "bamboo"] or t.position.distance_to(at) > 4.0):
+			for t in g.things.values():   # sonst gibt es auf dicht bewachsenen Inseln keinen Platz
+				if t.type in ["palm", "bamboo"] and t.position.distance_to(at) < 4.0:
+					g.cl_gone(t.id, false)
 			free = true
 			break
 	check(free, "Ein freier Platz für den Ofen")
@@ -45,7 +48,13 @@ func _ready() -> void:
 	craft("shovel")
 	check(inv().count("shovel") == 1 and inv().count("stone") == 0 and inv().count("bamboo") == 0, "Daneben entsteht der Spaten")
 	# Erde
-	var dirt := g.terrain.coast_at(g.terrain.angle_of(at), -19.0)
+	# Vier Stiche an einer Stelle gehen nur, wenn weder Palmen noch Haufen oder der Ofen im Weg sind
+	var dirt := Vector3.ZERO
+	for i in 3000:
+		dirt = g.terrain.coast_at(i * 0.37, -17.0 - i % 14)
+		if dirt.y > 3.0 and g.no_dirt(dirt) == "" and g.terrain.pits.stab(g.terrain, Vector2(dirt.x, dirt.z), g.rooted(dirt), Pits.CORE, Pits.STAB * 4.0).why == "" \
+				and g.rooted(dirt).all(func(k): return Pits.gap(k, Vector2(dirt.x, dirt.z)) > 2.5):
+			break
 	put(dirt + Vector3(1.0, 0.3, 0))
 	for i in 4:
 		g.stats[1].hit_t = 0.0
