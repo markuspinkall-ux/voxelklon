@@ -40,6 +40,25 @@ func _ready() -> void:
 	print("ERGEBNIS %s: %d Fehler" % [n, fails])
 	get_tree().quit(mini(fails, 1))
 
+## Sammelt Holz und legt einen Boden auf die eigene Insel
+func build_floor() -> void:
+	var own := g.home
+	for t in things("p_wood").filter(func(o): return g.isle_of(o.position) == own):
+		if g.bag.count("wood") >= 5:
+			break
+		await go(t.position)
+		g.srv_use.rpc_id(1, t.id, 0)
+		await wait(0.2)
+	var done := false
+	for r in [15.0, 25.0, 35.0]:
+		for k in 24:
+			var q: Vector2 = own.mid + Vector2.from_angle(k * TAU / 24) * r
+			var at := Vector3(q.x, own.height(q.x, q.y) + 0.4, q.y)
+			if not done and g.check_place("h_floor", at, 0.0, 0, at + Vector3(2.4, 0, 0)) == "":
+				done = true
+				await go(at + Vector3(2.4, 0, 0))
+				g.srv_place.rpc_id(1, "h_floor", at, 0.0, 0, 0)
+
 func _a(said: Array) -> void:
 	var panel: CrewPanel = main.hud.crews
 	main.hud.show_crews(true)
@@ -73,7 +92,7 @@ func _b(_said: Array) -> void:
 	var nr: int = g.crews[c].also.keys()[0]
 	await go(g.crews[c].also[nr].camp + Vector3.UP * 0.3)
 	check(await until(func(): return not things("h_floor").is_empty(), 20) and g.foreign(things("h_floor")[0]) and things("h_floor")[0].crew == c, "der Boden von C gehört dem Bündnis")
-	check(await until(func(): return g.flags.has(nr) and g.flags[nr].foe, 5), "dort weht die fremde Flagge")
+	check(await until(func(): return g.flags.has(nr) and g.flags[nr].foe and g.flags[nr].base == things("h_floor")[0].position, 5), "dort weht die fremde Flagge, neben dem Haus")
 	check(await until(func(): return g.crew_of(who.A) != g.crew_of(who.C) and g.crews[g.crew_of(who.C)].isle == nr, 60) and things("h_floor").size() == 1 and things("h_floor")[0].crew == g.crew_of(who.C), "nach der Trennung gehört er wieder C")
 	check(await until(func(): return g.crews[g.crew_of(who.C)].also.has(nr), 60), "C ist noch einmal umgezogen")
 	check(await until(func(): return g.crew_of(who.A) != g.crew_of(who.C), 30), "A ist gegangen")
@@ -89,23 +108,8 @@ func _c(_said: Array) -> void:
 	check(await until(func(): return g.invited.is_empty(), 5) and mine().name == "C", "lehnt ab")
 	main.hud.show_crews(false)
 	var isle: int = mine().isle
-	var own := g.home
 	var ship := g.ship().id
-	for t in things("p_wood").filter(func(o): return g.isle_of(o.position) == own):
-		if g.bag.count("wood") >= 5:
-			break
-		await go(t.position)
-		g.srv_use.rpc_id(1, t.id, 0)
-		await wait(0.2)
-	var done := false
-	for r in [15.0, 25.0, 35.0]:
-		for k in 24:
-			var q: Vector2 = own.mid + Vector2.from_angle(k * TAU / 24) * r
-			var at := Vector3(q.x, own.height(q.x, q.y) + 0.4, q.y)
-			if not done and g.check_place("h_floor", at, 0.0, 0, at + Vector3(2.4, 0, 0)) == "":
-				done = true
-				await go(at + Vector3(2.4, 0, 0))
-				g.srv_place.rpc_id(1, "h_floor", at, 0.0, 0, 0)
+	await build_floor()
 	check(await until(func(): return not things("h_floor").is_empty(), 5), "baut auf der eigenen Insel")
 	var wood := g.bag.count("wood")
 	check(await until(func(): return not g.invited.is_empty(), 60), "wird noch einmal eingeladen")

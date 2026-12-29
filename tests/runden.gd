@@ -57,7 +57,7 @@ func collect(item: String, n: int) -> void:
 		put(t.position)
 		g.srv_use(t.id, 0)
 
-## Steinwände: nur an passenden Holzwänden, eine je Wand, zuerst fällt der Stein
+## Steinwände: nur an passenden Holzwänden, eine je Seite, zuerst fällt der Stein
 func _stones() -> void:
 	inv().slots[30] = ["stone", 40]
 	inv().slots[31] = null
@@ -71,9 +71,9 @@ func _stones() -> void:
 		g.srv_place(k, other.position, other.rotation.y, other.id, 0)
 		var before := inv().count("stone")
 		g.srv_place(k, w.position, w.rotation.y, w.id, 0)
-		g.srv_place(k, w.position, wrapf(w.rotation.y + PI, -PI, PI), w.id, 0)
+		g.srv_place(k + "_low", w.position, w.rotation.y, w.id, 0)
 		var s := all(func(o): return o.type == k)
-		check(s.size() == 1 and before - inv().count("stone") == Catalog.THINGS[k].cost.stone, "%s für %d Steine, nur eine je Wand" % [Catalog.THINGS[k].name, Catalog.THINGS[k].cost.stone])
+		check(s.size() == 1 and before - inv().count("stone") == Catalog.THINGS[k].cost.stone, "%s für %d Steine, nur eine je Seite" % [Catalog.THINGS[k].name, Catalog.THINGS[k].cost.stone])
 	var wall: Thing = all(func(o): return o.type == "h_doorway")[0]
 	var had := [inv().count("stone"), inv().count("wood")]
 	g.srv_demolish(wall.id)

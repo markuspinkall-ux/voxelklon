@@ -51,9 +51,9 @@ var scope := 0.0          # wie weit das Fernglas am Auge ist, 0 bis 1
 var scope_wish := false
 var piece := 0
 var turn := 0.0
-var low := false
 var ghost: Node3D
 var ghost_type := ""
+var ghost_fit := PackedVector2Array()
 var ghost_mat: StandardMaterial3D
 var spot := {}
 var hurt := 0.0
@@ -208,6 +208,7 @@ func _drop_ghost() -> void:
 		ghost.queue_free()
 		ghost = null
 		ghost_type = ""
+		ghost_fit = PackedVector2Array()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not local or frozen or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -245,9 +246,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		match k:
 			KEY_B: set_building(not building)
 			KEY_R:
-				if building and not tearing() and Catalog.BUILD_BAR[piece] in Catalog.STONES:
-					low = not low   # Steinwand ganz oder nur halb hoch
-				elif alive() and not building and reload():
+				if alive() and not building and reload():
 					pass
 				else:
 					turn += PI / 2
@@ -927,19 +926,16 @@ func muzzle() -> Vector3:
 
 # --- Bauen ----------------------------------------------------------------------
 
-## Was beim Klick gebaut wird: Bauteil, Lagerfeuer oder Schiff
+## Was beim Klick gebaut wird: Bauteil, Lehm, Lagerfeuer oder Schiff
 func plan() -> String:
 	if not alive() or not game.ready_to_play:
 		return ""
 	if game.aboard(peer):
 		return "box" if item() == "box" and deck.y < 3.0 and climb < 0.0 and game.helmsman() != peer else ""
 	if building:
-		if tearing():
-			return ""
-		var type: String = Catalog.BUILD_BAR[piece]
-		if type == "h_clay":
-			return Building.clay(game, cam.global_position, -cam.global_basis.z, look)
-		return Building.stone(game, cam.global_position, -cam.global_basis.z, look, low) if type in Catalog.STONES else type
+		return "" if tearing() else Catalog.BUILD_BAR[piece]
+	if item() == "clay" and game.boat_of(peer) == null:
+		return "h_clay"
 	if Catalog.PLACE.has(item()):
 		return Catalog.PLACE[item()]
 	if item() == "blueprint" and game.ship() == null:
@@ -971,33 +967,54 @@ func find_spot(type: String) -> Dictionary:
 		return {"pos": p, "yaw": rotation.y + turn, "parent": 0}
 	if h.is_empty() and type == "h_floor":
 		p = game.at(p.x, p.z)
-	return Building.aim(game, type, from, dir, p, wrapf(rotation.y + turn, -PI, PI))
+	return _build_spot(type, from, dir, p, from.distance_to(h.position) if not h.is_empty() else 7.0)
+
+var _aimed := 0           # Blick und Bauteile beim letzten Mal: Das Einpassen kostet Zeit und muss nicht doppelt laufen
+var _aimed_at := 0
+var _aimed_for := ""
+var _aim_was := {}
+
+func _build_spot(type: String, from: Vector3, dir: Vector3, p: Vector3, seen: float) -> Dictionary:
+	var key := hash([type, from.snappedf(0.01), dir.snappedf(0.002), turn, game.things.size(), game.next_id, look.get_instance_id() if is_instance_valid(look) else 0])
+	var tick := Engine.get_physics_frames()
+	if key != _aimed and (tick - _aimed_at >= 3 or type != _aimed_for):   # 20-mal je Sekunde genügt
+		_aimed = key
+		_aimed_at = tick
+		_aimed_for = type
+		var yaw := wrapf(rotation.y + turn, -PI, PI)
+		if type in Catalog.STONES:
+			_aim_was = Building.stone(game, from, dir, look, type == "h_stone_low", yaw)
+		elif type == "h_clay":
+			_aim_was = Building.clay(game, from, dir, look, yaw, seen)
+		else:
+			_aim_was = Building.aim(game, type, from, dir, p, yaw, seen)
+	return _aim_was.duplicate()
 
 func _update_ghost() -> void:
 	var type := plan()
-	if type != ghost_type:
+	var at := {} if type == "" else find_spot(type)
+	if at.is_empty():   # auch: Lehm in der Hand, aber keine Wand im Blick
 		_drop_ghost()
-		if type == "":
-			return
-		ghost = Thing.make_model(type)
+		return
+	type = at.get("type", type)
+	var line: PackedVector2Array = at.get("fit", PackedVector2Array())
+	if type != ghost_type or line != ghost_fit:
+		_drop_ghost()
+		ghost = Thing.make_model(type) if line.is_empty() else Fit.model(type, line)
 		for m in ghost.find_children("*", "MeshInstance3D", true, false):
 			m.material_override = ghost_mat
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		game.add_child(ghost)
 		ghost_type = type
-	if type == "":
-		return
-	spot = find_spot(type)
-	if not spot.has("deck") and (type != "hammock" or spot.why == ""):
-		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position)
-	if spot.why == "" and building and not game.bag.has_all(Catalog.THINGS[type].cost):
-		spot.why = "Dir fehlt %s." % Catalog.stuff(type)
-	if type in Catalog.STONES + Catalog.CLAYS and spot.parent == 0 and is_instance_valid(look) and look is Thing:
-		var there := Building.target(game, look).type
-		if there in Catalog.STONES:
-			spot.why = "Hier steht schon eine Steinwand." if type in Catalog.STONES else "Auf Stein hält kein Lehm."
-		elif there in Catalog.CLAYS:
-			spot.why = "Hier ist schon Lehm."
+		ghost_fit = line
+	spot = at
+	var build: bool = Catalog.THINGS[type].kind == "build"
+	if not spot.has("deck") and (type != "hammock" or spot.why == "") and spot.get("why", "") == "":
+		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position, 0, line)
+	if build:
+		spot["cost"] = Fit.cost(type, line)
+		if spot.why == "" and not game.bag.has_all(spot.cost):
+			spot.why = "Dir fehlt %s." % Catalog.stuff(type)
 	ghost.position = spot.pos
 	ghost.rotation.y = spot.yaw
 	if type == "hammock":
@@ -1018,7 +1035,10 @@ func _place() -> void:
 	if spot.has("deck"):
 		game.srv_box_down.rpc_id(1, spot.deck, spot.side, sel)
 		return
-	game.srv_place.rpc_id(1, ghost_type, spot.pos, spot.yaw, spot.parent, sel)
+	if spot.has("seed"):
+		game.srv_place.rpc_id(1, ghost_type, spot.pos, spot.yaw, spot.parent, sel, spot.seed)
+	else:
+		game.srv_place.rpc_id(1, ghost_type, spot.pos, spot.yaw, spot.parent, sel)
 
 # --- Gegenstand in der Hand ----------------------------------------------------------
 

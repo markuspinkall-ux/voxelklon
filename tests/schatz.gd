@@ -35,6 +35,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await _treasure()
 	await _flag()
+	await _base()
 	await _saves()
 	print("ERGEBNIS: %d Fehler" % fails)
 	get_tree().quit(mini(fails, 1))
@@ -182,11 +183,48 @@ func _flag() -> void:
 			{"ground": 1, "sign": 1, "ink": 1, "paint": filled(200)}, {"ground": "x", "sign": 1, "ink": 1, "paint": PackedByteArray()}]:
 		g.srv_flag(bad)
 	check(mine().flag == was and have("ink") == 3, "Unsinn wird abgelehnt")
+	# Umbenennen, allein und ohne Tinte
+	g._found("Die Anderen")
+	pack({})
+	hud.show_flag(true)
+	await frames(4)
+	check(f.title.text == "Die Gestrandeten" and f.rename.disabled and f.hoist.disabled, "Im Feld steht der jetzige Name")
+	for bad in ["", "   ", "die anderen"]:
+		await write(f.title, bad)
+		check(f.rename.disabled, "„%s“ geht nicht" % bad)
+	check("schon ein anderes" in f.note.text, "Der Grund steht darunter")
+	g.srv_rename("DIE ANDEREN")
+	check(mine().name == "Die Gestrandeten", "Auch der Server lehnt einen vergebenen Namen ab")
+	await write(f.title, "Die Rumpiraten")
+	check(f.face.text == "Die Rumpiraten" and mine().name == "Die Gestrandeten", "Die Flagge zeigt den neuen Namen schon beim Tippen")
+	await click(f.rename)
+	await frames(6)
+	check(mine().name == "Die Rumpiraten" and mine().flag == was and f.visible and f.rename.disabled, "Umbenannt, die Flagge bleibt und es kostet nichts")
+	check(hud.map._label(g.home) == "Deine Insel, „Die Rumpiraten“", "Auf der Karte steht: %s" % hud.map._label(g.home))
+	pack({"ink": 1})
+	await frames(4)
+	await write(f.title, "Schwarze Möwen")
+	await click(f.signs[2])
+	await click(f.hoist)
+	await frames(10)
+	check(mine().name == "Schwarze Möwen" and mine().flag.sign == 2 and have("ink") == 0 and not f.visible, "Hissen übernimmt den Namen gleich mit")
+	was = mine().flag
 	await key(KEY_ESCAPE)
 	check(hud.pause.visible, "Esc zeigt die Pause")
 	hud.show_flag(true)
 	await key(KEY_ESCAPE)
 	check(not f.visible and not hud.pause.visible, "Esc schließt das Gestalten")
+
+func write(e: LineEdit, text: String) -> void:
+	await click(e)
+	e.select_all()
+	await key(KEY_BACKSPACE)
+	for c in text:
+		var k := InputEventKey.new()
+		k.unicode = c.unicode_at(0)
+		k.pressed = true
+		Input.parse_input_event(k)
+	await frames(4)
 
 func filled(v: int) -> PackedByteArray:
 	var b := PackedByteArray()
@@ -206,6 +244,84 @@ func drag(a: Vector2, b: Vector2) -> void:
 		Input.parse_input_event(e)
 		await frames(2)
 
+## Die Flagge weht neben Haus und Hängematte, nicht am Strand, an dem man gestrandet ist
+func _base() -> void:
+	var f: Flag = g.flags[0]
+	check(f.base == Vector3.INF and f.position.distance_to(g.camp) < 4.0, "Ohne Basis steht sie am Strand")
+	var spots := []
+	for a in 40:   # an vielen Stellen der Insel
+		var at := g.home.coast_at(a * TAU / 40, -14.0 - a % 4 * 5.0)
+		if at.y > 1.2 and g.home.slope(at.x, at.z, 4.0) < 1.5 and not g.home.at_mouth(at.x, at.z, 4.0) and at.distance_to(g.camp) > 12.0:
+			spots.append(at)
+	var good := 0
+	var ids := []
+	for at in spots:
+		ids = _hut(at, spots.find(at) % 2 == 0)
+		g._hoist()
+		var away := Vector2(f.position.x - at.x, f.position.z - at.z).length()
+		var hit := g.things.values().any(func(t): return t.def.kind == "build" and Vector2(t.position.x - f.position.x, t.position.z - f.position.z).length() < 2.5)
+		if away < 15.0 and not hit and absf(f.position.y - g.height(f.position.x, f.position.z)) < 0.05:
+			good += 1
+		else:
+			print("  schlecht: Basis %s, Flagge %s" % [at, f.position])
+		if at != spots.back():
+			for id in ids:
+				g.cl_gone(id, false)
+			await frames(2)
+	check(spots.size() > 8 and good == spots.size(), "Die Flagge steht frei neben der Basis, an %d von %d Stellen" % [good, spots.size()])
+	var stood := f.position
+	await frames(70)
+	check(g.flags[0] == f and f.position == stood, "Sie bleibt, wo sie ist")
+	g._spawn("h_floor", stood, 0.0, 0, 1.0, null, 1)   # dort wird angebaut
+	await frames(70)
+	check(f.position != stood and f.position.distance_to(spots.back()) < 20.0, "Wird dort angebaut, rückt sie zur Seite")
+	stood = f.position
+	# Neustart: gleiche Stelle
+	g.save_path = "user://test_basis.dat"
+	g.save()
+	g._clear()
+	await frames(3)
+	check(g._load(), "Spielstand geladen")
+	for i in 200:
+		await frames(5)
+		if g.flags.has(0) and g.flags[0].base != Vector3.INF:
+			break
+	check(g.flags.has(0) and g.flags[0].position.distance_to(stood) < 0.1, "Nach dem Neustart steht sie wieder bei der Basis")
+	DirAccess.remove_absolute(g.save_path)
+	g.save_path = ""
+	# Basis auf einer Insel, die niemandem gehört
+	var nr: int = range(1, g.isles.size()).filter(func(n): return g.owner_of(n) == 0 and g.isles[n].form.radius > 30.0)[0]
+	var t := g.isles[nr]
+	if t.heights.is_empty():
+		t.generate(t.form.seed)
+	await go_to(Isles.beach(t))
+	for i in 300:
+		await frames(5)
+		p.position = Isles.beach(t) + Vector3.UP
+		if t.state == Terrain.AWAKE and g.waiting.is_empty():
+			break
+	var there := Vector3.ZERO
+	for a in 60:
+		there = t.coast_at(a * 0.7, -10.0 - a % 5 * 2.0)
+		if there.y > 1.2 and t.slope(there.x, there.z, 3.0) < 1.5:
+			break
+	_hut(there, true)
+	await frames(70)
+	check(g.flags.has(nr) and g.flags[nr].position.distance_to(there) < 16.0 and g.flags.has(0) == (g.home.state == Terrain.AWAKE), "Auch bei einer Basis auf „%s“ weht sie" % g.isle_name(t))
+
+## Zwei Böden und Wände, wahlweise mit Hängematte
+func _hut(at: Vector3, bed: bool) -> Array:
+	var o := at + Vector3.UP * 0.5
+	for t in g.things.values():
+		if t.def.kind in ["node", "deco"] and t.position.distance_to(at) < 5.0:
+			g.cl_gone(t.id, false)
+	var out := [g._spawn("h_floor", o, 0.0, 0, 1.0, null, 1), g._spawn("h_floor", o + Vector3(0, 0, 3), 0.0, 0, 1.0, null, 1),
+		g._spawn("h_wall", o + Vector3(1.5, 0.1, 0), PI / 2, 0, 1.0, null, 1), g._spawn("h_wall", o + Vector3(-1.5, 0.1, 0), -PI / 2, 0, 1.0, null, 1)]
+	if bed:
+		var h := Building.hang(g, o, 0.0)
+		out.append(g._spawn("hammock", h.pos, h.yaw, 0, 1.0, h.data, 1))
+	return out
+
 func _saves() -> void:
 	pack({"map": 1})
 	g.treasure.ensure(1)
@@ -214,7 +330,7 @@ func _saves() -> void:
 	g.save_path = "user://test_schatz.dat"
 	g.save()
 	g._clear()
-	check(g._load() and mine().map == m and mine().flag == f, "Karte und Flagge überstehen das Laden")
+	check(g._load() and mine().map == m and mine().flag == f and mine().name == "Schwarze Möwen", "Karte, Flagge und Name überstehen das Laden")
 	var old := Game.saved(g.save_path)
 	for k in ["map", "map_was", "flag"]:
 		old.crews[1].erase(k)
