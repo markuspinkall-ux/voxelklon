@@ -40,9 +40,11 @@ func _mine_only(type: String) -> Array:
 func _wieder(_said: Array) -> void:
 	check(mine().name == "Seeteufel" and mine().flag.sign == 3 and mine().count == 1 and g.ship() == null, "Name und Flagge sind noch da")
 	check(await until(func(): return g.flags.has(mine().isle), 10) and g.flag_of(g.crew_of(g.me)) != null, "sie weht wieder")
+	check(g.flags[mine().isle].placed and g.flags[mine().isle].position.distance_to(mine().posts[mine().isle].at) < 0.1, "an der Stelle, die B gewählt hat")
 	await build_floor()
-	check(await until(func(): return not things("h_floor").is_empty() and g.flags[mine().isle].base == things("h_floor")[0].position, 10), "und zieht zum neuen Haus um")
-	check(g.flags[mine().isle].position.distance_to(things("h_floor")[0].position) < 14.0, "dort steht sie %.1f m daneben" % g.flags[mine().isle].position.distance_to(things("h_floor")[0].position))
+	await until(func(): return not things("h_floor").is_empty(), 10)
+	await wait(1.5)
+	check(g.flags[mine().isle].position.distance_to(mine().posts[mine().isle].at) < 0.1, "und bleibt dort, auch wenn anderswo gebaut wird")
 
 func _a(_said: Array) -> void:
 	var design := {"ground": 7, "sign": 3, "ink": 5, "named": true, "paint": PackedByteArray()}
@@ -92,6 +94,7 @@ func _a(_said: Array) -> void:
 	g.srv_rename.rpc_id(1, "Tintenfische")
 	check(await until(func(): return mine().count == 2, 20) and mine().name == "Tintenfische", "B gehört dazu, der neue Name bleibt")
 	check(await until(func(): return mine().name == "Seeteufel", 20), "B hat das Bündnis umbenannt")
+	check(await until(func(): return g.flags[mine().isle].placed and g.flags[mine().isle].position.distance_to(mine().posts[mine().isle].at) < 0.1, 20), "B hat die Flagge versetzt, A sieht sie dort")
 	check(await until(func(): return mine().count == 1, 20) and mine().name == "Seeteufel", "B geht, der Name bleibt")
 	await wait(2.0)
 
@@ -110,6 +113,16 @@ func _b(_said: Array) -> void:
 	check(await until(func(): return g.flags.has(mine().isle) and not g.flags[mine().isle].foe, 10) and mine().also.has(old), "sie gehört jetzt beiden")
 	g.srv_rename.rpc_id(1, "Seeteufel")
 	check(await until(func(): return mine().name == "Seeteufel", 5) and mine().flag.sign == 3 and mine().also.has(old), "darf umbenennen, Flagge und Inseln bleiben")
+	var f: Flag = g.flags[mine().isle]
+	var to := g.camp
+	for k in 32:   # B versetzt die gemeinsame Flagge
+		to = g.at(g.camp.x + cos(k * 0.7) * (3.0 + k * 0.1), g.camp.z + sin(k * 0.7) * (3.0 + k * 0.1))
+		if to.distance_to(f.position) > 1.5 and g.check_post(g.crew_of(g.me), to, 0, g.camp) == "":
+			break
+	await go(g.camp + Vector3.UP * 0.3)
+	g.srv_post.rpc_id(1, to + Vector3(400, 0, 0), 0.0, 0)
+	g.srv_post.rpc_id(1, to, 1.0, 0)
+	check(await until(func(): return g.flags[mine().isle].position.distance_to(to) < 0.1, 5), "darf die Flagge versetzen")
 	await wait(2.0)
 	g.srv_quit.rpc_id(1)
 	check(await until(func(): return mine().isle == old and mine().count == 1, 10) and mine().name == "Landratten", "geht und heißt wieder „%s“" % mine().name)

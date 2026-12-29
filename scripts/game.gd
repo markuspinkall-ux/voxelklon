@@ -1303,7 +1303,7 @@ func crew_list() -> Dictionary:
 	var out := {}
 	for c in crews:
 		var m := _members(c)
-		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {}), "titled": crews[c].get("titled", false)}
+		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {}), "titled": crews[c].get("titled", false), "posts": crews[c].get("posts", {}).duplicate(true)}
 	return out
 
 func _share_crews() -> void:
@@ -1361,17 +1361,26 @@ func _hoist() -> void:
 		var c: int = want[nr][0]
 		var at: Vector3 = homes.get(nr, {}).get(c, Vector3.INF)
 		var f: Flag = flags.get(nr)
-		if f == null:
+		var fresh := f == null
+		if fresh:
 			f = Flag.new()
 			f.crew = c
 			f.face = flag_of(c)
 			add_child(f)
 			flags[nr] = f
-		elif f.base == at and (at == Vector3.INF or _flag_fits(isles[nr], f.position, f.rotation.y, _around(at), f.tight)):
+		var post: Dictionary = all[c].get("posts", {}).get(nr, {})
+		if not post.is_empty():
+			f.foe = c != crew_of(me)
+			f.placed = true
+			f.position = _post_at(isles[nr], post)
+			f.rotation.y = post.yaw
+			continue
+		if not fresh and not f.placed and f.base == at and (at == Vector3.INF or _flag_fits(isles[nr], f.position, f.rotation.y, _around(at), f.tight)):
 			f.foe = c != crew_of(me)
 			continue
 		f.foe = c != crew_of(me)
 		f.base = at
+		f.placed = false
 		_raise(f, isles[nr], want[nr][1])
 
 ## Wo die Bündnisse wohnen: Insel → Bündnis → Ort seiner ältesten Hängematte, sonst mitten in seinem größten Haus
@@ -1425,6 +1434,61 @@ func _raise(f: Flag, t: Terrain, beach: Vector3) -> void:
 	var inland := Vector2(t.mid.x - beach.x, t.mid.y - beach.z).normalized() * 3.2   # neben dem Platz, an dem man aufwacht
 	f.position = Vector3(beach.x + inland.x, t.height(beach.x + inland.x, beach.z + inland.y), beach.z + inland.y)
 	f.rotation.y = -inland.angle()
+
+## Wo eine versetzte Flagge steht. Ist das Haus darunter weg oder dort gegraben worden, steht sie wieder auf dem Boden
+func _post_at(t: Terrain, post: Dictionary) -> Vector3:
+	return post.at if things.has(post.on) else Vector3(post.at.x, t.height(post.at.x, post.at.z), post.at.z)
+
+## Die eigene Flagge auf der Insel, auf der man gerade ist, sonst null
+func my_flag() -> Flag:
+	var f: Flag = flags.get(isles.find(isle_of(players[me].position))) if players.has(me) else null
+	return f if f and f.crew == crew_of(me) else null
+
+## Kann ein Bündnis seine Flagge hier aufstellen? on: Bauteil, auf dem sie stehen soll, 0: Boden. Leer: ja, sonst der Grund
+func check_post(crew: int, at_: Vector3, on: int, from: Vector3) -> String:
+	var t := isle_of(at_)
+	var nr := isles.find(t)
+	if owner_of(nr) != crew and (owner_of(nr) != 0 or not _homes().get(nr, {}).has(crew)):
+		return "Eure Flagge kann nur auf eurer Insel stehen."
+	if from.distance_to(at_) > 9.0:
+		return "Das ist zu weit weg."
+	if on != 0:
+		var o: Thing = things.get(on)
+		if o == null or o.def.kind != "build" or o.crew != crew or Vector2(o.position.x - at_.x, o.position.z - at_.z).length() > 3.5 or absf(o.position.y - at_.y) > 4.0:
+			return "Darauf hält sie nicht."
+	elif at_.y < Terrain.WATER + 0.3:
+		return "Im Wasser hält sie nicht."
+	elif absf(t.height(at_.x, at_.z) - at_.y) > 0.5 or t.inside_mine(at_):
+		return "Ziel auf den Boden, einen Hausboden oder ein Dach."
+	elif t.slope(at_.x, at_.z, 0.6) > 1.0:
+		return "Hier ist es zu steil."
+	for o: Thing in things.values():
+		var d := Vector2(o.position.x - at_.x, o.position.z - at_.z).length()
+		if o.def.kind == "build":
+			if d < 1.9 and o.position.y > at_.y + 1.0:
+				return "Darüber ist kein Platz für den Mast."
+		elif d < 0.8 and not o.def.has("soft") and o.def.kind != "pickup" and absf(o.position.y - at_.y) < 3.0:
+			return "Da steht etwas im Weg."
+	return ""
+
+## Versetzt die Flagge des eigenen Bündnisses, das darf jeder darin und kostet nichts
+@rpc("any_peer", "call_local", "reliable")
+func srv_post(at_: Vector3, yaw: float, on: int) -> void:
+	var id := _acting()
+	if id == 0 or not at_.is_finite() or not is_finite(yaw) or aboard(id):
+		return
+	var crew: int = stats[id].crew
+	if not has_flag(crew_list()[crew]):
+		return
+	var why := check_post(crew, at_, on, players[id].net_pos)
+	if why != "":
+		_tell(id, why)
+		return
+	crews[crew].get_or_add("posts", {})[isles.find(isle_of(at_))] = {"at": at_, "yaw": wrapf(yaw, -PI, PI), "on": on}
+	_share_crews()
+	_hoist()
+	_say_crew(crew, "%s hat eure Flagge versetzt." % roster[id].name, Color(0.7, 1, 0.8))
+	save()
 
 ## Alles, was einer Flagge bei der Basis im Weg stehen kann
 func _around(at: Vector3) -> Array:
@@ -1710,6 +1774,7 @@ func _merge(old: int, crew: int, pid: String) -> void:
 		if c.get(k, {}).is_empty():
 			c[k] = o.get(k, {})
 	also.merge(o.get("also", {}))
+	c.get_or_add("posts", {}).merge(o.get("posts", {}))   # versetzte Flaggen bleiben stehen
 	for nr in o.seen + [o.isle]:
 		if not nr in c.seen and nr != c.isle:
 			c.seen.append(nr)
@@ -1733,6 +1798,9 @@ func _take_back(crew: int, pid: String, cname: String) -> int:
 	crews[n] = {"name": _free_name(first.get("name", cname)), "isle": mine[0], "camp": first.camp, "seen": _counted(mine[0]), "also": rest, "flag": first.get("flag", {}), "titled": first.has("name")}
 	for nr in mine:
 		_hand(crew, n, nr)
+		if c.get("posts", {}).has(nr):
+			crews[n].get_or_add("posts", {})[nr] = c.posts[nr]
+			c.posts.erase(nr)
 	for e in [first] + rest.values():
 		if things.has(e.ship) and things[e.ship].crew == crew:
 			_all("cl_hand_one", [e.ship, n])

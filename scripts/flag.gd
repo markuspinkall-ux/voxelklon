@@ -23,6 +23,7 @@ var face: Texture2D   # das fertige Tuch, siehe Game.flag_of
 var crew := 0
 var foe := false
 var base := Vector3.INF   # Hängematte oder Haus, neben dem sie steht
+var placed := false       # jemand hat sie hierher gestellt, siehe Game.srv_post
 var tight := false        # nur dort war Platz, wo das Tuch einer Palme nahe kommt
 
 func _ready() -> void:

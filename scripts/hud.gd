@@ -571,7 +571,7 @@ Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit 
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server beginnt jeder auf einer eigenen Insel. Unter Esc, Bündnis lädst du Mitspieler ein, die gerade online sind. Wer annimmt, zieht zu dir, dann weht dort eure Flagge. Bis zu 6 gehören zusammen. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
-Tinte und ein Bogen Papier (4 Palmblätter und ein Eimer Wasser ergeben 2) werden zur Schatzkarte: Auf einer anderen Insel liegt eine Truhe vergraben, beim roten Kreuz grabt ihr sie mit dem Spaten aus. Mit Tinte gestaltet ihr auch eure Flagge (Tinte in der Hand, Rechtsklick) und könnt dabei euer Bündnis umbenennen. Sie weht neben eurer Hängematte oder eurem Haus.
+Tinte und ein Bogen Papier (4 Palmblätter und ein Eimer Wasser ergeben 2) werden zur Schatzkarte: Auf einer anderen Insel liegt eine Truhe vergraben, beim roten Kreuz grabt ihr sie mit dem Spaten aus. Mit Tinte gestaltet ihr auch eure Flagge (Tinte in der Hand, Rechtsklick) und könnt dabei euer Bündnis umbenennen. Sie weht neben eurer Hängematte oder eurem Haus. Schaut den Mast an und drückt E, um sie woanders aufzustellen, auch auf dem Dach.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:
@@ -1002,6 +1002,10 @@ func _hint(p: Player) -> String:
 		return ""
 	if game.boat_of(p.peer) and not (is_instance_valid(p.look) and p.look is Thing):
 		return "E  aussteigen" + (", W und S rudern, A und D lenken" if absf(p.row) < 0.5 and game.boat_of(p.peer).data[0] == p.peer else "") if absf(p.row) < 3.0 else ""
+	if p.lifting:
+		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Flagge hier aufstellen, R: drehen, rechts klicken: doch nicht"
+	if p.at_flag():
+		return "E  Flagge versetzen"
 	if p.ghost_type == "boat":
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Boot ins Wasser setzen, R: drehen"
 	if p.ghost_type == "hammock":

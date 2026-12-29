@@ -136,13 +136,14 @@ func _radar(p: Player) -> void:
 	if game.base != Vector3.INF:
 		var b := (Vector2(game.base.x, game.base.z) - me).rotated(spin) * k
 		_base(c + b.limit_length(r - 12.0))
-	for t in game.isles:   # eigene Flagge über der Basis, fremde über ihrer Insel
+	for t in game.isles:   # eigene Flagge dort, wo sie steht, fremde über ihrer Insel
 		var o := game.owner_of(game.isles.find(t))
 		var ours := o != 0 and o == game.crew_of(game.me)
 		var face := game.flag_of(o) if ours or (t.seen and o != 0) else null
 		if face:
 			var based := t == game.home and game.base != Vector3.INF
-			var d := ((Vector2(game.base.x, game.base.z) if based else t.mid) - me).rotated(spin) * k
+			var stands := _mast(t, o)
+			var d := ((stands if stands != Vector2.INF else Vector2(game.base.x, game.base.z) if based else t.mid) - me).rotated(spin) * k
 			if based or d.length() < r - 12.0:
 				d = d.limit_length(r - 12.0)
 				_flag(c + d + Vector2(0, -13), face, HOME if ours else FOE, 0.62, d.x > r * 0.6)
@@ -175,6 +176,14 @@ func _flag(at: Vector2, face: Texture2D, edge: Color, zoom := 1.0, left := false
 	var r := Rect2(at + Vector2(-47 if left else -3, -24) * zoom, Vector2(40, 25) * zoom)
 	draw_rect(r.grow(1.5), edge)
 	draw_texture_rect(face, r, false)
+
+## Wo die Flagge auf einer Insel steht, INF: unbekannt, weil die Insel schläft und niemand sie versetzt hat
+func _mast(t: Terrain, crew: int) -> Vector2:
+	var nr := game.isles.find(t)
+	var f: Flag = game.flags.get(nr)
+	var post: Dictionary = game.crews.get(crew, {}).get("posts", {}).get(nr, {})
+	var at: Vector3 = f.position if f else post.get("at", Vector3.INF)
+	return Vector2(at.x, at.z) if at != Vector3.INF else Vector2.INF
 
 ## Rotes Kreuz, wo die Schatzkarte hinführt
 func _cross(at: Vector2, r: float) -> void:

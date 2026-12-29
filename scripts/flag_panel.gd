@@ -9,6 +9,7 @@ var hud: Hud
 var face: FlagFace
 var brush: Control            # Kreis unter dem Mauszeiger
 var hoist: Button
+var move: Button
 var note: Label
 var undo: Button
 var rows := {}                # "ground", "ink", "paint" → Knöpfe der Farbreihe
@@ -119,6 +120,11 @@ func _ready() -> void:
 	hoist.add_theme_stylebox_override("disabled", off)
 	hoist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	end.add_child(hoist)
+	move = Style.button("Flagge versetzen", func():
+		hud.show_flag(false)
+		game.players[game.me].lift_flag(true))
+	move.add_theme_stylebox_override("disabled", off)
+	end.add_child(move)
 	var back := Style.button("Zurück", func(): hud.show_flag(false))
 	back.custom_minimum_size.x = 160
 	end.add_child(back)
@@ -213,6 +219,7 @@ func _process(_dt: float) -> void:
 	var free := not game.name_taken(title.text.strip_edges(), game.crew_of(game.me))
 	rename.disabled = not _retitled() or not free
 	hoist.disabled = not rich or not free
+	move.disabled = game.my_flag() == null or game.aboard(game.me) or game.boat_of(game.me) != null
 	undo.disabled = past.is_empty()
 	note.text = "So heißt schon ein anderes Bündnis. Such dir einen anderen Namen aus." if not free else "Der neue Name gilt überall und kostet nichts. Er wird mit „Bündnis umbenennen“ oder beim Hissen übernommen." if _retitled() \
 		else "Alle auf dem Server sehen eure Flagge, auf eurer Insel und auf der Seekarte." if rich and Net.online \

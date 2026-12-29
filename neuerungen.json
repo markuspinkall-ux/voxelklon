@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.17.0",
+    "titel": "Flagge versetzen",
+    "neu": [
+      "Deine Flagge lässt sich versetzen: Schau den Mast an und drück E, such eine Stelle aus und klick. Sie darf auf dem Boden, auf einem Hausboden oder auf dem Dach stehen, R dreht sie",
+      "Jeder im Bündnis darf sie versetzen, das kostet nichts. Sie bleibt dort, auch nach einem Neustart, und das Radar zeigt die Stelle"
+    ]
+  },
+  {
     "version": "0.16.0",
     "titel": "Große Riffe, Fischschwärme und Meeresschildkröten",
     "neu": [
