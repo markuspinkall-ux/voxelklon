@@ -181,6 +181,21 @@ func _submit(b: Control, title: String, fields: Array, work: Callable) -> void:
 		f.text_submitted.connect(go)
 	b.add_child(btn)
 
+## Nur eine öffentliche Info-Anfrage, ohne Anmeldedaten.
+func _diagnostic(b: Control) -> void:
+	var result := _line(b, "", 15)
+	result.visible = false
+	var button := Style.button("Kontoserver prüfen", Callable())
+	button.pressed.connect(func():
+		button.disabled = true
+		result.visible = true
+		result.text = "Verbindung wird geprüft …"
+		var why: String = await Account.diagnose()
+		if is_instance_valid(button) and is_instance_valid(result):
+			button.disabled = false
+			result.text = why)
+	b.add_child(button)
+
 func _login() -> Control:
 	var b := _form("einloggen", "Das Konto gilt im Spiel und im Forum von Hijacked Ship. Du bleibst angemeldet, bis du dich abmeldest.")
 	var n := _field(b, "Benutzername oder E-Mail", "", 190)
@@ -193,6 +208,7 @@ func _login() -> Control:
 		if why == "" and is_instance_valid(p):
 			p.text = ""
 		return why)
+	_diagnostic(b)
 	b.add_child(Style.button("Noch kein Konto? Registrieren", func(): _open(join_box)))
 	return b
 
@@ -227,6 +243,7 @@ func _register() -> Control:
 			again.text = ""
 			_character()   # gleich Name und Aussehen im Spiel festlegen
 		return why)
+	_diagnostic(b)
 	return b
 
 func _show_who() -> void:

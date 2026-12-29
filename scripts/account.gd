@@ -4,7 +4,11 @@ extends Node
 
 signal changed
 const PATH := "user://konto.cfg"
-const PATIENCE := 10.0
+const PATIENCE := 30.0
+const PROBE_TIMEOUT := 7.0
+const SERVER_TIMEOUT := 10.0
+var forum_route := {}
+var route_until := 0
 var token := ""
 var id := 0
 var user := ""
@@ -45,39 +49,145 @@ func title() -> String:
 
 # --- Anfragen ----------------------------------------------------------------------
 
-## Antwort des Forums. Ohne „ok“ steht in „fehler“, was man dem Spieler sagt, in „code“ der Grund
-func _call(what: String, data := {}) -> Dictionary:
-	var a := address()
-	if a == "":
-		return {"ok": false, "code": "kein_forum", "fehler": "Es ist kein Forum eingetragen."}
-	var r := await _post(a, what, data, "")
-	if r[0] != HTTPRequest.RESULT_SUCCESS and Net.dedicated and a.begins_with("https://"):
-		# Steht das Forum auf demselben Rechner, erreicht er sich unter seiner öffentlichen Adresse oft nicht
-		var host := a.trim_prefix("https://").get_slice("/", 0)
-		r = await _post(a.replace("https://" + host, "https://127.0.0.1"), what, data, host)
+## Transportfehler sind keine Ablehnung von Benutzername oder Passwort. Keine Zugangsdaten protokollieren.
+func _transport_error(r: Array, what: String) -> Dictionary:
+	var reason: String
+	match int(r[0]):
+		HTTPRequest.RESULT_CANT_RESOLVE: reason = "DNS-Auflösung fehlgeschlagen"
+		HTTPRequest.RESULT_CANT_CONNECT: reason = "Verbindung zum Kontoserver fehlgeschlagen (Port 443, Firewall oder Netzwerk)"
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR: reason = "HTTPS-Zertifikat oder TLS-Verbindung fehlgeschlagen (Systemdatum und Zertifikate prüfen)"
+		HTTPRequest.RESULT_TIMEOUT: reason = "Zeitüberschreitung"
+		HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED: reason = "Unerwartete HTTP-Weiterleitung"
+		HTTPRequest.RESULT_CONNECTION_ERROR, HTTPRequest.RESULT_NO_RESPONSE: reason = "Verbindung unterbrochen oder keine Antwort"
+		HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED, HTTPRequest.RESULT_CHUNKED_BODY_SIZE_MISMATCH: reason = "Unvollständige oder beschädigte HTTP-Antwort"
+		_: reason = "HTTP-Verbindungsfehler"
+	var detail := "%s (Netzwerkcode %s, HTTP %s)" % [reason, r[0], r[1]]
+	print("Konto-API / %s: %s" % [what, detail])
+	return {"ok": false, "code": "keine_antwort", "fehler": detail + ". Prüfe die Verbindung zum Forum."}
+
+func _decode(r: Array, what: String) -> Dictionary:
 	if r[0] != HTTPRequest.RESULT_SUCCESS:
-		return {"ok": false, "code": "keine_antwort", "fehler": "Das Forum ist gerade nicht erreichbar. Bitte versuche es später noch einmal."}
+		return _transport_error(r, what)
 	var d = JSON.parse_string(r[3].get_string_from_utf8())
 	if not d is Dictionary or not d.get("ok") is bool:
-		return {"ok": false, "code": "keine_schnittstelle", "fehler": "Das Forum kennt noch keine Konten für das Spiel."}
+		return {"ok": false, "code": "keine_schnittstelle", "fehler": "Der Kontoserver hat keine gültige API-Antwort geliefert (HTTP %s)." % r[1]}
+	if d.ok and (int(r[1]) < 200 or int(r[1]) >= 300):
+		return {"ok": false, "code": "keine_schnittstelle", "fehler": "Unerwarteter HTTP-Status %s vom Kontoserver." % r[1]}
 	if not d.ok:
 		d.merge({"code": "", "fehler": "Das Forum hat abgelehnt."})
 		d.fehler = str(d.fehler)
 	return d
 
-func _post(base: String, what: String, data: Dictionary, host: String) -> Array:
+## Vor dem Senden von Zugangsdaten die Verbindung prüfen. Nur info ist beliebig wiederholbar.
+## Direkte IP-Adressen behalten den Host-Header und die TLS-Prüfung des ursprünglichen Domainnamens.
+func _probe(a: String) -> Dictionary:
+	var route := {"base": a, "host": "", "authority": "", "forum": a}
+	var r := await _post(a, "info", {}, "", "", PROBE_TIMEOUT)
+	if r[0] == HTTPRequest.RESULT_SUCCESS:
+		return {"route": route, "result": _decode(r, "info")}
+	var first := _transport_error(r, "info")
+	# Weiterleitungen nicht umgehen; nie Zugangsdaten an ein anderes Ziel weiterleiten.
+	if not a.begins_with("https://") or r[0] == HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED:
+		return {"route": {}, "result": first}
+	var authority := a.trim_prefix("https://").get_slice("/", 0)
+	var host := authority.get_slice(":", 0)
+	# Die IP-Alternative ist für DNS-Namen gedacht (keine IP-Literale oder Benutzerinformationen).
+	var hostname := RegEx.new()
+	hostname.compile("^[a-zA-Z0-9.-]+(:[0-9]+)?$")
+	if hostname.search(authority) == null or host.is_valid_ip_address():
+		return {"route": {}, "result": first}
+	var suffix := a.substr(("https://" + authority).length())
+	var port_suffix := authority.substr(host.length())
+	IP.clear_cache(host)
+	var attempts: Array[String] = []
+	# Ein dedizierter Server kann sein eigenes öffentliches Forum oft nicht über den Router erreichen.
+	if Net.dedicated:
+		var local := "https://127.0.0.1" + port_suffix + suffix
+		r = await _post(local, "info", {}, host, authority, PROBE_TIMEOUT)
+		if r[0] == HTTPRequest.RESULT_SUCCESS:
+			var d := _decode(r, "info")
+			return {"route": {"base": local, "host": host, "authority": authority, "forum": a}, "result": d}
+		attempts.append("Lokal: Netzwerkcode %s" % r[0])
+	for kind in [IP.TYPE_IPV4, IP.TYPE_IPV6]:
+		var family := "IPv4" if kind == IP.TYPE_IPV4 else "IPv6"
+		var lookup := IP.resolve_hostname_queue_item(host, kind)
+		if lookup == IP.RESOLVER_INVALID_ID:
+			attempts.append(family + ": DNS nicht verfügbar")
+			continue
+		var deadline := Time.get_ticks_msec() + 3000
+		while IP.get_resolve_item_status(lookup) == IP.RESOLVER_STATUS_WAITING and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		var ip := IP.get_resolve_item_address(lookup) if IP.get_resolve_item_status(lookup) == IP.RESOLVER_STATUS_DONE else ""
+		IP.erase_resolve_item(lookup)
+		if ip == "":
+			attempts.append(family + ": keine Adresse")
+			continue
+		var literal := "[" + ip + "]" if ":" in ip else ip
+		var base := "https://" + literal + port_suffix + suffix
+		r = await _post(base, "info", {}, host, authority, PROBE_TIMEOUT)
+		if r[0] == HTTPRequest.RESULT_SUCCESS:
+			var d := _decode(r, "info")
+			return {"route": {"base": base, "host": host, "authority": authority, "forum": a}, "result": d}
+		attempts.append("%s: Netzwerkcode %s" % [family, r[0]])
+		_transport_error(r, "info " + family)
+	first.fehler += " Alternativen: " + "; ".join(attempts) + "."
+	return {"route": {}, "result": first}
+
+## Diagnose ohne Benutzername, Passwort oder Token. Ein erfolgreicher Weg wird kurz wiederverwendet.
+func diagnose() -> String:
+	var a := address()
+	if a == "":
+		return "Es ist kein Forum eingetragen."
+	var p := await _probe(a)
+	if p.result.ok:
+		forum_route = p.route
+		route_until = Time.get_ticks_msec() + 120000
+		return "Konto-API erreichbar (HTTPS-Verbindung erfolgreich)." if a.begins_with("https://") else "Konto-API erreichbar (lokaler Test)."
+	forum_route = {}
+	return str(p.result.fehler)
+
+## Antwort des Forums. Keine automatische Wiederholung von Schreibanfragen nach unklarer Übertragung.
+func _call(what: String, data := {}) -> Dictionary:
+	var a := address()
+	if a == "":
+		return {"ok": false, "code": "kein_forum", "fehler": "Es ist kein Forum eingetragen."}
+	var route := {"base": a, "host": "", "authority": "", "forum": a}
+	if a.begins_with("https://"):
+		if forum_route.get("forum") == a and Time.get_ticks_msec() < route_until:
+			route = forum_route
+		else:
+			var p := await _probe(a)
+			if not p.result.ok:
+				return p.result
+			route = p.route
+			forum_route = route
+			route_until = Time.get_ticks_msec() + 120000
+			if what == "info":
+				return p.result
+	var r := await _post(route.base, what, data, route.host, route.authority, SERVER_TIMEOUT if Net.dedicated else PATIENCE)
+	if r[0] != HTTPRequest.RESULT_SUCCESS:
+		forum_route = {}
+		var d := _transport_error(r, what)
+		if what == "registrieren" and r[0] in [HTTPRequest.RESULT_TIMEOUT, HTTPRequest.RESULT_CONNECTION_ERROR, HTTPRequest.RESULT_NO_RESPONSE]:
+			d.fehler += " Das Konto könnte bereits angelegt worden sein. Versuche dich zuerst einzuloggen."
+		return d
+	return _decode(r, what)
+
+func _post(base: String, what: String, data: Dictionary, host: String, authority := "", timeout := PATIENCE) -> Array:
 	var h := HTTPRequest.new()
-	h.timeout = PATIENCE
+	h.timeout = timeout
 	h.max_redirects = 0
 	h.body_size_limit = 2 << 20   # Bilder aus dem Forum
 	var head := ["Content-Type: application/json"]
 	if host != "":
-		head.append("Host: " + host)
-		h.set_tls_options(TLSOptions.client(null, host))   # das Zertifikat muss trotzdem zum Forum passen
+		head.append("Host: " + authority)
+		h.set_tls_options(TLSOptions.client(null, host))   # niemals Zertifikatsprüfung abschalten
 	add_child(h)
-	if h.request("%s/index.php?p=api&do=%s" % [base, what], head, HTTPClient.METHOD_POST, JSON.stringify(data)) != OK:
+	var err := h.request("%s/index.php?p=api&do=%s" % [base, what], head, HTTPClient.METHOD_POST, JSON.stringify(data))
+	if err != OK:
 		h.queue_free()
-		return [HTTPRequest.RESULT_CANT_CONNECT, 0, [], PackedByteArray()]
+		print("Konto-API: HTTP-Anfrage konnte nicht gestartet werden (Fehler %d)" % err)
+		return [HTTPRequest.RESULT_REQUEST_FAILED, 0, [], PackedByteArray()]
 	var r: Array = await h.request_completed
 	h.queue_free()
 	return r

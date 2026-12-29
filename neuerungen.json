@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.18.1",
+    "titel": "Kontoserver: zuverlässigere Verbindung und genaue Fehler",
+    "verbessert": [
+      "Verbindungsprüfung mit IPv4- und IPv6-Alternativen vor Anmeldung und Registrierung; die HTTPS-Zertifikatsprüfung bleibt aktiv",
+      "Kontoserver prüfen direkt im Anmelde- und Registrierungsfenster, ohne Zugangsdaten",
+      "Längeres Zeitlimit für Konto-Anfragen und genaue Hinweise bei DNS-, TLS- oder Netzwerkfehlern"
+    ],
+    "behoben": [
+      "Keine blinde Wiederholung einer Registrierung oder eines einmaligen Tickets nach einer unklaren Übertragung"
+    ]
+  },
+  {
     "version": "0.18.0",
     "titel": "Jeden Tag ein neues Los fürs Krokodil",
     "neu": [

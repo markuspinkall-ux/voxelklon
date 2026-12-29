@@ -74,6 +74,8 @@ jobs:
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh
+      - name: Konto-Verbindungsdiagnose und sichere Wiederholung prüfen
+        run: XDG_DATA_HOME="$(mktemp -d)" timeout 60 godot --headless --path . -- --forum=aus --bot=res://tests/konto_verbindung.gd
       - name: Konto anlegen, einloggen, Spielstand übernehmen
         run: sh tests/konto.sh
       - name: Zu zweit auf See
