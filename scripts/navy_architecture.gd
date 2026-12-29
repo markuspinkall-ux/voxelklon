@@ -18,15 +18,13 @@ const WHITE := Color("#e8dfce")
 const RED := Color("#9b292b")
 
 static var _batches: Dictionary = {}
-static var _unit: BoxMesh
+static var _maps: Dictionary = {}
+const MAP_DIR := "res://textures/navy/"
 
 static func build(kind: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = kind.capitalize()
 	_batches = {}
-	if _unit == null:
-		_unit = BoxMesh.new()
-		_unit.size = Vector3.ONE
 	match kind:
 		"fort":
 			_fort(root)
@@ -49,10 +47,46 @@ static func build(kind: String) -> Node3D:
 	_flush(root)
 	return root
 
+## Tiled photographic PBR materials, prepared by tools/fetch_navy_textures.py.
+## No network access during gameplay. Missing optional files fall back gracefully.
+static func _family(color: Color) -> String:
+	for c in [STONE, MORTAR, TRIM]:
+		if color == c or color == c.lightened(.06) or color == c.darkened(.11):
+			return "stone"
+	for c in [ROOF, SLATE, WOOD]:
+		if color == c or color == c.lightened(.06) or color == c.lightened(.13) or color == c.darkened(.11) or color == c.darkened(.18) or color == c.darkened(.15) or color == c.darkened(.2) or color == c.darkened(.1):
+			return "roof" if c == ROOF else ("slate" if c == SLATE else "wood")
+	if color == BLUE or color == BLUE.lightened(.10):
+		return "wood"
+	return ""
+
+static func _map(family: String, kind: String) -> Texture2D:
+	var filename := MAP_DIR + family + "_" + kind + ".jpg"
+	if not _maps.has(filename):
+		_maps[filename] = load(filename) if ResourceLoader.exists(filename) else null
+	return _maps[filename] as Texture2D
+
+static func _textured(family: String) -> bool:
+	return _map(family, "albedo") != null
+
 static func _mat(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.88
+	var family := _family(color)
+	if not family.is_empty() and _textured(family):
+		material.albedo_texture = _map(family, "albedo")
+		material.albedo_color = Color(.46,.59,.78) if color in [BLUE, BLUE.lightened(.10)] else Color.WHITE
+		var normal := _map(family, "normal")
+		if normal != null:
+			material.normal_enabled = true
+			material.normal_texture = normal
+			material.normal_scale = .85
+		var rough := _map(family, "roughness")
+		if rough != null:
+			material.roughness_texture = rough
+			material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return material
 
 static func _surface(color: Color) -> SurfaceTool:
@@ -66,13 +100,32 @@ static func _surface(color: Color) -> SurfaceTool:
 static func _flush(root: Node3D) -> void:
 	for color in _batches:
 		var node := MeshInstance3D.new()
-		node.mesh = (_batches[color] as SurfaceTool).commit()
+		var surface: SurfaceTool = _batches[color]
+		surface.generate_tangents()
+		node.mesh = surface.commit()
 		root.add_child(node)
 	_batches.clear()
 
 static func _box(root: Node3D, at: Vector3, size: Vector3, color: Color, solid := false, bank := 0.0, yaw := 0.0) -> void:
 	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, bank)
-	_surface(color).append_from(_unit, 0, Transform3D(basis.scaled_local(size), at))
+	var st := _surface(color)
+	var scale_m := 2.0
+	# All faces use physical UVs, not an atlas repeated over every tiny block.
+	# Clockwise vertex order is Godot's outward front face.
+	for face in [[Vector3.RIGHT, Vector3.BACK, Vector3.UP], [Vector3.LEFT, Vector3.FORWARD, Vector3.UP],
+		[Vector3.BACK, Vector3.LEFT, Vector3.UP], [Vector3.FORWARD, Vector3.RIGHT, Vector3.UP],
+		[Vector3.UP, Vector3.BACK, Vector3.LEFT], [Vector3.DOWN, Vector3.BACK, Vector3.RIGHT]]:
+		var n: Vector3 = face[0]
+		var u: Vector3 = face[1]
+		var v: Vector3 = face[2]
+		var origin := at + basis * (n * size * 0.5)
+		var U := basis * (u * size * .5)
+		var V := basis * (v * size * .5)
+		for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1)]:
+			var p: Vector3 = origin + U * corner.x + V * corner.y
+			st.set_normal(basis * n)
+			st.set_uv(Vector2(p.dot(basis * u), -p.dot(basis * v)) / scale_m)
+			st.add_vertex(p)
 	if solid:
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
@@ -89,6 +142,8 @@ static func _tone(c: Color, seed: int) -> Color:
 
 # Stone facing on a plane, with staggered courses. Decorative only.
 static func _masonry(root: Node3D, at: Vector3, width: float, height: float, yaw: float, stone: Color = STONE, course: float = 0.43) -> void:
+	if _textured("stone"):
+		return
 	var dir := Vector3.RIGHT.rotated(Vector3.UP, yaw)
 	var up := Vector3.UP
 	var depth := Vector3.BACK.rotated(Vector3.UP, yaw)
@@ -111,17 +166,31 @@ static func _wall(root: Node3D, at: Vector3, w: float, h: float, thickness: floa
 	_masonry(root, at + n * (thickness * 0.5), w, h, yaw)
 	_masonry(root, at - n * (thickness * 0.5), w, h, yaw + PI)
 
-static func _triangle(root: Node3D, w: float, rise: float, y: float, z: float, color: Color, front: bool) -> void:
+## Closed triangular prism; both sides and all three edges are solid.
+## The old single triangle was lost in an indexed surface and was not a wall.
+static func _gable(root: Node3D, w: float, rise: float, y: float, z: float, color: Color) -> void:
+	var depth := .40
+	var p := PackedVector3Array([
+		Vector3(-w*.5,y,z-depth*.5), Vector3(w*.5,y,z-depth*.5), Vector3(0,y+rise,z-depth*.5),
+		Vector3(-w*.5,y,z+depth*.5), Vector3(w*.5,y,z+depth*.5), Vector3(0,y+rise,z+depth*.5)])
 	var st := _surface(color)
-	var normal := Vector3.FORWARD if front else Vector3.BACK
-	var left := Vector3(-w * 0.5, y, z)
-	var right := Vector3(w * 0.5, y, z)
-	var top := Vector3(0, y + rise, z)
-	var pts := [left, right, top] if front else [right, left, top]
-	for p in pts:
-		st.set_normal(normal)
-		st.set_uv(Vector2(p.x / w + 0.5, (p.y - y) / rise))
-		st.add_vertex(p)
+	for face in [[0,1,2], [5,4,3], [3,4,1], [3,1,0], [1,4,5], [1,5,2], [0,2,5], [0,5,3]]:
+		var first: Vector3 = p[face[0]]
+		var second: Vector3 = p[face[1]]
+		var third: Vector3 = p[face[2]]
+		var normal := -((second-first).cross(third-first)).normalized()
+		for q in [first,second,third]:
+			st.set_normal(normal)
+			var uv: Vector2 = Vector2(q.x,-q.y) if absf(normal.z)>.1 else (Vector2(q.x,q.z) if absf(normal.y)>.99 else Vector2(q.z,-q.y))
+			st.set_uv(uv/2.0)
+			st.add_vertex(q)
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var convex := ConvexPolygonShape3D.new()
+	convex.points = p
+	shape.shape = convex
+	body.add_child(shape)
+	root.add_child(body)
 
 static func _house(root: Node3D, w: float, h: float, d: float, roof: Color, floors: int, kind: String) -> void:
 	var door := 2.6 if kind == "warehouse" else 1.45
@@ -140,11 +209,13 @@ static func _house(root: Node3D, w: float, h: float, d: float, roof: Color, floo
 	var rise := w * 0.28
 	var angle := atan2(rise, w * 0.5)
 	var slope := sqrt(pow(w * 0.5 + 0.3, 2) + pow(rise, 2))
-	_triangle(root, w, rise, h, -d * 0.5, STONE, true)
-	_triangle(root, w, rise, h, d * 0.5, STONE, false)
+	_gable(root, w, rise, h, -d * 0.5, STONE)
+	_gable(root, w, rise, h, d * 0.5, STONE)
 	for side in [-1, 1]:
 		var s := float(side)
 		_box(root, Vector3(s * w * 0.25, h + rise * 0.5, 0), Vector3(slope, 0.16, d + 0.65), roof.darkened(0.18), true, -s * angle)
+		if _textured("slate" if roof == SLATE else "roof"):
+			continue
 		var count := ceili(slope / 0.42)
 		var row_width := slope / count
 		var zcount := ceili((d + 0.62) / 0.57)
@@ -250,6 +321,8 @@ static func _tower(root: Node3D) -> void:
 	_box(root,Vector3(0,8.35,0),Vector3(4.5,.20,4.5),ROOF,true)
 	for s in [-1,1]:
 		_box(root,Vector3(float(s)*1.12,8.78,0),Vector3(2.5,.22,4.7),ROOF,true,-float(s)*.42)
+	_gable(root,4.5,.9,8.35,-2.16,STONE)
+	_gable(root,4.5,.9,8.35,2.16,STONE)
 	_flag(root,Vector3(0,9.2,0),2.3)
 
 static func _bell_tower(root: Node3D, p: Vector3) -> void:

@@ -42,8 +42,20 @@ jobs:
           MUSIK_PFLICHT: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
         run: tools/musik.sh
 
+      - name: Navy-Texturen zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: textures/navy
+          key: navy-pbr-${{ hashFiles('tools/fetch_navy_textures.py') }}
+
+      - name: Navy-Texturen laden und verifizieren
+        run: python3 tools/fetch_navy_textures.py
+
       - name: Projekt importieren
         run: godot --headless --path . --import
+
+      - name: Navy-Giebel und Texturen prüfen
+        run: timeout 60 godot --headless --path . --script tests/navy_gables.gd
 
       - name: Spielablauf prüfen
         run: |
