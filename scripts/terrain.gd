@@ -30,9 +30,17 @@ var known := false        # Server: war schon einmal wach, stored gilt
 var left := 0.0           # Server: Uhrzeit, als sie einschlief
 var seen := false         # jemand hat sie betreten
 var far: MeshInstance3D   # grobes Bild für den Horizont
-var ground: MeshInstance3D
+var soil: MeshInstance3D
 var parts := []           # [Netz, Dreiecke] aus dem Hintergrund
 var decorated := false
+var pits := Pits.new()    # was Spieler gegraben haben
+var late := []            # Client: Stiche, die ankamen, während die Insel noch entstand
+var corners := PackedInt32Array()   # Ecken der groben Dreiecke, um ein zugeschüttetes Feld zurückzuholen
+var skin := []            # das ganze Netz, daraus nimmt Pits Farben und Schattierung
+var nets := {}            # Feld → feines Netz, siehe Pits.net
+var gates := []           # Felder, die für den Eingang des Stollens fehlen
+var floors := []          # Zusammenstoß je Stück Gelände
+var patches := {}         # Stück → Bild der feinen Netze darin
 
 func generate(map_seed: int) -> void:
 	var f := _shaper(map_seed)
@@ -118,7 +126,10 @@ func pack() -> Dictionary:
 	b.resize(N * N * 2)
 	for i in N * N:
 		b.encode_s16(i * 2, roundi(heights[i] * 100))
-	return {"h": b, "look": look, "mine": mine}
+	var out := {"h": b, "look": look, "mine": mine}
+	if not pits.is_empty():
+		out.pits = pits.pack()
+	return out
 
 func unpack(d: Dictionary) -> void:
 	heights.resize(N * N)
@@ -126,6 +137,8 @@ func unpack(d: Dictionary) -> void:
 		heights[i] = d.h.decode_s16(i * 2) / 100.0
 	look = d.look
 	mine = d.get("mine", {})
+	pits.unpack(d.get("pits", PackedByteArray()))
+	late.clear()
 
 # --- Stollen ------------------------------------------------------------------------
 
@@ -221,6 +234,10 @@ func _gate(x: int, z: int) -> bool:
 	return absf(q.x) < 2.0 and q.y < 0.0 and q.y > -2.0
 
 func height(x: float, z: float) -> float:
+	return ground(x, z) if pits.fine.is_empty() else ground(x, z) - pits.at(x - mid.x, z - mid.y)
+
+## Höhe ohne die Löcher
+func ground(x: float, z: float) -> float:
 	if heights.is_empty():   # schläft noch: nur ungefähr, damit niemand hineinfährt
 		return -7.0 if Vector2(x, z).distance_to(mid) > form.get("radius", 60.0) + 32.0 else 0.5
 	var fx := clampf((x - mid.x + HALF) / STEP, 0, N - 1.001)
@@ -275,13 +292,21 @@ func done() -> bool:
 	return true
 
 func finish(visual: bool) -> void:
-	var shape := CollisionShape3D.new()
-	shape.shape = ConcavePolygonShape3D.new()
-	shape.shape.set_faces(parts[1])
-	add_child(shape)
+	floors.clear()
+	for f in parts[1]:
+		var shape := CollisionShape3D.new()
+		shape.shape = ConcavePolygonShape3D.new()
+		shape.shape.set_faces(f)
+		add_child(shape)
+		floors.append(shape)
 	state = AWAKE
 	if visual:
-		ground = _show(parts[0])
+		soil = _show(parts[0])
+		var todo := {}
+		for key in pits.fine:
+			todo[_chunk(key)] = true
+		for c in todo:
+			_patch(c)
 		if far:
 			far.visible = false
 	parts = []
@@ -295,7 +320,13 @@ func sleep() -> void:
 			c.queue_free()
 	plants.clear()
 	parts = []
-	ground = null
+	soil = null
+	skin = []
+	nets.clear()
+	floors.clear()
+	patches.clear()
+	turf.clear()
+	late.clear()
 	decorated = false
 	state = ASLEEP
 	if far:
@@ -316,7 +347,6 @@ func _net() -> Array:
 	var tint := FastNoiseLite.new()
 	tint.seed = 9
 	tint.frequency = 0.05
-	var pts := PackedVector3Array()
 	for z in N:
 		for x in N:
 			var p := Vector3(x * STEP - HALF, heights[z * N + x], z * STEP - HALF)
@@ -326,19 +356,166 @@ func _net() -> Array:
 			st.set_color(_color(p, tint, steep))
 			st.set_uv(Vector2(p.x, p.z) * 0.25)
 			st.add_vertex(p)
-			pts.append(p)
-	var faces := PackedVector3Array()
+	gates.clear()
 	for z in N - 1:
 		for x in N - 1:
-			var i := z * N + x
 			if _gate(x, z):
+				gates.append(z * (N - 1) + x)
 				continue
-			for k in [i, i + 1, i + N, i + 1, i + N + 1, i + N]:
+			for k in _corners(z * (N - 1) + x):
 				st.add_index(k)
-				faces.append(pts[k])
 	st.generate_normals()
 	st.generate_tangents()
-	return [st.commit_to_arrays(), faces]
+	var arrays := st.commit_to_arrays()
+	corners = arrays[Mesh.ARRAY_INDEX].duplicate()
+	skin = _sorted(arrays)
+	nets.clear()
+	for key in pits.fine:
+		nets[key] = pits.net(self, key, [] if Net.dedicated else skin)
+		for i in 6:
+			arrays[Mesh.ARRAY_INDEX][_slot(key) + i] = 0
+	var faces := []
+	for c in CHUNKS * CHUNKS:
+		faces.append(_faces(c))
+	return [arrays, faces]
+
+## SurfaceTool legt die Ecken in eigener Reihenfolge ab. Hier stehen sie wieder wie in heights
+func _sorted(arrays: Array) -> Array:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var t := PackedFloat32Array()
+	var c := PackedColorArray()
+	v.resize(N * N)
+	n.resize(N * N)
+	t.resize(N * N * 4)
+	c.resize(N * N)
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var p: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		var k := roundi((p.z + HALF) / STEP) * N + roundi((p.x + HALF) / STEP)
+		v[k] = p
+		n[k] = arrays[Mesh.ARRAY_NORMAL][i]
+		c[k] = arrays[Mesh.ARRAY_COLOR][i]
+		t[k * 4 + 3] = arrays[Mesh.ARRAY_TANGENT][i * 4 + 3]
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = v
+	out[Mesh.ARRAY_NORMAL] = n
+	out[Mesh.ARRAY_TANGENT] = t
+	out[Mesh.ARRAY_COLOR] = c
+	return out
+
+const CHUNKS := (N - 1) / Pits.CHUNK
+
+func _corners(key: int) -> Array:
+	var i := key / (N - 1) * N + key % (N - 1)
+	return [i, i + 1, i + N, i + 1, i + N + 1, i + N]
+
+## Stelle eines Felds in der Liste der Ecken
+func _slot(key: int) -> int:
+	return (key - gates.filter(func(g): return g < key).size()) * 6
+
+func _chunk(key: int) -> int:
+	return key / (N - 1) / Pits.CHUNK * CHUNKS + key % (N - 1) / Pits.CHUNK
+
+func _cells(chunk: int) -> Array:
+	var out := []
+	for z in Pits.CHUNK:
+		for x in Pits.CHUNK:
+			out.append((chunk / CHUNKS * Pits.CHUNK + z) * (N - 1) + chunk % CHUNKS * Pits.CHUNK + x)
+	return out
+
+## Dreiecke eines Stücks Gelände für den Zusammenstoß
+func _faces(chunk: int) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for key in _cells(chunk):
+		if nets.has(key):
+			out.append_array(nets[key].faces)
+		elif not key in gates:
+			for k in _corners(key):
+				out.append(skin[Mesh.ARRAY_VERTEX][k])
+	return out
+
+## Zeigt die feinen Netze eines Stücks als ein einziges
+func _patch(chunk: int) -> void:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var t := PackedFloat32Array()
+	var c := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var index := PackedInt32Array()
+	for key in _cells(chunk):
+		if nets.has(key):
+			var e: Dictionary = nets[key]
+			var from := v.size()
+			for k in Pits.weave():
+				index.append(from + k)
+			v.append_array(e.v)
+			n.append_array(e.n)
+			t.append_array(e.t)
+			c.append_array(e.c)
+			uv.append_array(e.uv)
+			uv2.append_array(e.uv2)
+	if patches.has(chunk):
+		patches[chunk].queue_free()
+		patches.erase(chunk)
+	if v.is_empty():
+		return
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_NORMAL] = n
+	a[Mesh.ARRAY_TANGENT] = t
+	a[Mesh.ARRAY_COLOR] = c
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_TEX_UV2] = uv2
+	a[Mesh.ARRAY_INDEX] = index
+	patches[chunk] = _show(a)
+
+## Ein Stich oder eine Schaufel Erde: neue Tiefen übernehmen und nur die betroffenen Stücke neu bauen
+func carve(x: int, z: int, w: int, depths: PackedByteArray) -> void:
+	var chunks := {}
+	var had := pits.fine.duplicate()
+	for key in pits.put(x, z, w, depths):
+		if state != AWAKE or not (had.has(key) or pits.fine.has(key)):
+			continue
+		chunks[_chunk(key)] = true
+		if pits.fine.has(key):
+			nets[key] = pits.net(self, key, skin if soil else [])
+		else:
+			nets.erase(key)
+		if soil and had.has(key) != pits.fine.has(key):
+			var b := PackedByteArray()
+			b.resize(12)
+			if not pits.fine.has(key):
+				for i in 6:
+					b.encode_u16(i * 2, corners[_slot(key) + i])
+			RenderingServer.mesh_surface_update_index_region(soil.mesh.get_rid(), 0, _slot(key) * 2, b)
+	for c in chunks:
+		floors[c].shape.set_faces(_faces(c))
+		if soil:
+			_patch(c)
+	if soil:
+		_mow(Vector2(x, z) * Pits.D - Vector2.ONE * HALF, Vector2(x + w, z + depths.size() / w) * Pits.D - Vector2.ONE * HALF)
+
+## Wo jetzt ein Loch ist, wächst nichts mehr
+func _mow(lo: Vector2, hi: Vector2) -> void:
+	for i in range(plants.size() - 1, -1, -1):
+		var o: Vector3 = plants[i][1]
+		if o.x > lo.x and o.x < hi.x and o.z > lo.y and o.z < hi.y and pits.at(o.x, o.z) > 0.05:
+			for mm in plants[i][2]:
+				mm.set_instance_transform(plants[i][0], GONE)
+			plants.remove_at(i)
+	for tz in range(floori(lo.y / 12.0), floori(hi.y / 12.0) + 1):
+		for tx in range(floori(lo.x / 12.0), floori(hi.x / 12.0) + 1):
+			var e: Array = turf.get(Vector2i(tx, tz), [])
+			for i in (e[1].size() if e else 0):
+				var o: Vector2 = e[1][i]
+				if o.x > lo.x and o.x < hi.x and o.y > lo.y and o.y < hi.y and pits.at(o.x, o.y) > 0.03:
+					e[0].set_instance_transform(i, GONE)
+
+const GONE := Transform3D(Vector3(0.0001, 0, 0), Vector3(0, 0.0001, 0), Vector3(0, 0, 0.0001), Vector3.ZERO)
+var turf := {}   # Kachel → [MultiMesh, Orte der Halme]
 
 ## Gras kommt aus den Farben der Ecken. Wo Sand liegt, steht im Alphawert, dort zeigt sich die Sandtextur
 ## in zwei Drehungen übereinander, damit sich das Muster nicht sichtbar wiederholt.
@@ -371,10 +548,17 @@ void fragment() {
 	s = mix(s, s * vec3(0.52, 0.5, 0.5), wet);
 	float edge = clamp(COLOR.a + (rough - 0.5) * 0.5 * (1.0 - abs(COLOR.a * 2.0 - 1.0)), 0.0, 1.0);
 	edge = smoothstep(0.25, 0.75, edge);
-	ALBEDO = mix(grass, s, edge) * mix(1.0, 0.7, soaked);
+	// Gegrabenes: UV2.x sagt, ob hier Erde offen liegt, UV2.y, wie tief
+	float bare = smoothstep(0.12, 0.5, UV2.x + (rough - 0.5) * 0.5 * (1.0 - UV2.x));
+	vec3 crumb = texture(sand, b * 3.1).rgb;
+	float grain = dot(crumb, vec3(0.3, 0.6, 0.1)) * mix(1.3, 2.9, rough);
+	vec3 soil = mix(vec3(0.115, 0.075, 0.047), vec3(0.185, 0.128, 0.082), clamp(UV2.y + (patch_ - 0.5) * 0.6, 0.0, 1.0)) * grain;
+	soil = mix(soil, s * vec3(0.60, 0.54, 0.48), edge) * mix(1.0, 0.34, pow(UV2.y, 0.75));   // unten ist es dunkler
+	ALBEDO = mix(mix(grass, s, edge), soil, bare) * mix(1.0, 0.7, soaked);
 	vec3 n = mix(texture(sand_n, a).xyz, texture(sand_n, b).xyz, m);
-	NORMAL_MAP = mix(mix(texture(lawn_n, a * 1.2).xyz, texture(lawn_n, b * 1.2).xyz, m), n, edge);
-	NORMAL_MAP_DEPTH = 0.9;
+	n = mix(mix(texture(lawn_n, a * 1.2).xyz, texture(lawn_n, b * 1.2).xyz, m), n, edge);
+	NORMAL_MAP = mix(n, texture(sand_n, b * 3.1).xyz, bare);
+	NORMAL_MAP_DEPTH = mix(0.9, 1.6, bare);
 	ROUGHNESS = mix(1.0, 0.45, wet * edge);
 	ROUGHNESS *= mix(1.0, 0.7, soaked);
 	SPECULAR = mix(0.1, 0.4, max(wet * edge, soaked * 0.5));
@@ -401,6 +585,11 @@ func _show(arrays: Array) -> MeshInstance3D:
 		ground_mat.set_shader_parameter("lawn_n", load("res://textures/ground_grass_n.jpg"))
 		ground_mat.set_shader_parameter("sand", load("res://textures/sand.jpg"))
 		ground_mat.set_shader_parameter("sand_n", load("res://textures/sand_n.jpg"))
+	if arrays[Mesh.ARRAY_TEX_UV2] == null:
+		arrays = arrays.duplicate()
+		var none := PackedVector2Array()
+		none.resize(arrays[Mesh.ARRAY_VERTEX].size())
+		arrays[Mesh.ARRAY_TEX_UV2] = none
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mi := MeshInstance3D.new()
@@ -530,9 +719,13 @@ func _cover(calm: bool) -> void:
 			mm.use_colors = true
 			mm.mesh = mesh
 			mm.instance_count = xf.size()
+			var spots := PackedVector2Array()
 			for i in xf.size():
-				mm.set_instance_transform(i, xf[i])
+				var o: Vector3 = xf[i].origin
+				spots.append(Vector2(o.x, o.z))
+				mm.set_instance_transform(i, xf[i] if pits.at(o.x, o.z) <= 0.03 else GONE)
 				mm.set_instance_color(i, (LOOKS[look][0].lerp(LOOKS[look][1], rng.randf()) * 1.75).srgb_to_linear())
+			turf[Vector2i(tx, tz)] = [mm, spots]
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			mi.material_override = mat
@@ -654,7 +847,8 @@ func _flora(calm: bool) -> void:
 				mm.mesh = looks[k]
 				mm.instance_count = tiles[t].size()
 				for i in tiles[t].size():
-					mm.set_instance_transform(i, tiles[t][i][0].translated(-home))
+					var o: Vector3 = tiles[t][i][0].origin
+					mm.set_instance_transform(i, tiles[t][i][0].translated(-home) if pits.at(o.x, o.z) <= 0.05 else GONE)
 					mm.set_instance_color(i, tiles[t][i][1])
 				var mi := MultiMeshInstance3D.new()
 				mi.multimesh = mm
@@ -668,7 +862,7 @@ func _flora(calm: bool) -> void:
 				plants.append([i, tiles[t][i][0].origin, made, 1.6 * tiles[t][i][0].basis.x.length() if e[0] == "bush" else 0.0])
 
 func _h(x: float, z: float) -> float:
-	return height(x + mid.x, z + mid.y)
+	return ground(x + mid.x, z + mid.y)   # Löcher zählen nicht, sonst wüchse nach jedem Stich alles woanders
 
 ## Macht einen Platz frei. Sträucher ragen über ihren Stamm hinaus und weichen deshalb etwas weiter.
 func clear(at: Vector3, r: float) -> void:
@@ -677,7 +871,7 @@ func clear(at: Vector3, r: float) -> void:
 		var p: Array = plants[i]
 		if Vector2(p[1].x - at.x, p[1].z - at.z).length() < r + p[3]:
 			for mm in p[2]:
-				mm.set_instance_transform(p[0], Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3.ZERO))
+				mm.set_instance_transform(p[0], GONE)
 			plants.remove_at(i)
 
 const SEAHORSE := """

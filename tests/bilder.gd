@@ -1254,3 +1254,90 @@ func v_schwarm_halfter() -> void: await _shoal("idol", Vector3(0.8, 0.0, -1.5))
 func v_schwarm_clown() -> void: await _shoal("clownfish", Vector3(0.5, 0.0, -1.0))
 func v_schwarm_bunt() -> void: await _shoal("", Vector3(1.4, 0.1, -2.4))
 func v_schwarm_ufer() -> void: await _shoal("", Vector3(1.0, 1.9, 2.6), false)
+
+# --- Löcher ---
+
+## Freie Wiese mit etwas Gefälle
+func _meadow(turn := 0.0) -> Vector3:
+	for i in 3000:
+		var at := shore(turn + i * 0.37, 17.0 + i % 14)
+		if at.y > 2.2 and g.terrain.slope(at.x, at.z, 3.0) < 1.1 and at.y > 2.6 and not g.terrain.at_mouth(at.x, at.z, 3.0) and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 5.0):
+			return at
+	return shore(0.0, 18.0)
+
+func _stab(at: Vector3, n: int) -> void:
+	g.terrain.clear(at, 2.6)
+	for i in n:
+		var c := g.terrain.pits.stab(g.terrain, Vector2(at.x, at.z), g.rooted(at))
+		if c.why == "":
+			g._carve(g.terrain, c)
+
+func v_loch() -> void:
+	own_cam()
+	var at := _meadow()
+	hold("shovel")
+	_stab(at, 1)
+	stand(at + (at - Vector3(0, at.y, 0)).normalized() * 2.0, at)
+
+func v_loch_tief() -> void:
+	own_cam()
+	var at := _meadow()
+	hold("shovel")
+	_stab(at, 6)
+	stand(at + (at - Vector3(0, at.y, 0)).normalized() * 2.7, at)
+
+func v_loch_innen() -> void:
+	own_cam()
+	var at := _meadow()
+	hold("shovel")
+	_stab(at, 6)
+	stand(g.at(at.x, at.z), g.at(at.x, at.z) + Vector3(3, 1.4, 3))
+
+func v_graben() -> void:
+	var at := _meadow(1.0)
+	var side := at.normalized().cross(Vector3.UP).normalized()
+	for i in 9:
+		_stab(at + side * (i - 4) * 0.55, 4)
+	free_cam(at + Vector3.UP * 3.4 + (at * Vector3(1, 0, 1)).normalized() * 4.4, at)
+
+func v_loecher_viele() -> void:
+	var at := _meadow(1.0)
+	var r := RandomNumberGenerator.new()
+	r.seed = 4
+	for i in 60:
+		var q := at + Vector3(r.randf_range(-7, 7), 0, r.randf_range(-7, 7))
+		if g.terrain.ground(q.x, q.z) > Catalog.DIRT:
+			_stab(q, r.randi_range(1, 5))
+	free_cam(at + Vector3.UP * 7.0 + (at * Vector3(1, 0, 1)).normalized() * 9.0, at)
+
+## Zeit für einen Stich samt Bild und für ein Bild vor und nach vielen Löchern
+func v_loch_zeit() -> void:
+	var at := _meadow(1.0)
+	free_cam(at + Vector3.UP * 7.0 + (at * Vector3(1, 0, 1)).normalized() * 9.0, at)
+	await frames(30)
+	var before := await _frame_time()
+	var r := RandomNumberGenerator.new()
+	r.seed = 4
+	var took := []
+	for i in 600:
+		var q := at + Vector3(r.randf_range(-22, 22), 0, r.randf_range(-22, 22))
+		var s := Time.get_ticks_usec()
+		if g.terrain.ground(q.x, q.z) > Catalog.DIRT:
+			var c := g.terrain.pits.stab(g.terrain, Vector2(q.x, q.z), g.rooted(q))
+			if c.why == "":
+				g._carve(g.terrain, c)
+				took.append((Time.get_ticks_usec() - s) / 1000.0)
+	took.sort()
+	print("Stiche %d, Mitte %.1f ms, 95 %% unter %.1f ms, höchstens %.1f ms" % [took.size(), took[took.size() / 2], took[took.size() * 95 / 100], took[-1]])
+	await frames(10)
+	print("Bild vorher %.0f ms, nachher %.0f ms" % [before, await _frame_time()])
+
+func _frame_time() -> float:
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await get_tree().process_frame
+	var s := Time.get_ticks_usec()
+	for i in 12:
+		await get_tree().process_frame
+	RenderingServer.render_loop_enabled = false
+	return (Time.get_ticks_usec() - s) / 12000.0

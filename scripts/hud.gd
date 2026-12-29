@@ -558,7 +558,7 @@ F1   Hilfe,   Esc   Pause
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
 8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
-10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Er verkleidet Holzwände und schließt offene Stellen am Haus (B, Platz 9).
+10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, dabei entsteht ein Loch. Mit Erde in der Hand schüttet ein Rechtsklick es wieder zu. Den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Er verkleidet Holzwände und schließt offene Stellen am Haus (B, Platz 9).
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
@@ -1031,12 +1031,15 @@ func _hint(p: Player) -> String:
 	if it in Inv.VESSELS:
 		return "%s leer: am Meer oder an einer Quelle mit E füllen" % ("Krug" if it == "pitcher" else "Eimer")
 	if it == "shovel":
-		var ground := p._ray(Player.REACH, Catalog.SOLID)
+		var ground := p._ray(Player.DIG, Catalog.SOLID)
 		if not ground.is_empty() and not ground.collider is Thing and game.treasure.under(ground.position):
 			return "Links klicken: nach dem Schatz graben"
 		if ground.is_empty() or ground.collider is Thing:   # nichts zum Graben vor dem Spaten
 			return "" if p.position.y > Catalog.DIRT else "Erde gibt es weiter oben, wo Gras wächst"
-		return "Links klicken: Erde stechen" if game.no_dirt(ground.position) == "" else "Erde gibt es weiter oben, wo Gras wächst"
+		return game.dig_hint(ground.position, "shovel")
+	if it == "earth":
+		var ground := p._ray(Player.DIG, Catalog.SOLID)
+		return "" if ground.is_empty() or ground.collider is Thing else game.dig_hint(ground.position, "earth")
 	if it == "spyglass" and p.scope == 0.0:
 		return "Rechte Maustaste halten: durchs Fernglas schauen"
 	if it == "pistol" and not game.loaded:

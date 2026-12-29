@@ -27,13 +27,20 @@ func hold(n: String) -> void:
 
 func earth(at: Vector3, inland: Vector3) -> void:
 	await hold("shovel")
-	for i in 14:
+	var side := inland.cross(Vector3.UP)
+	for i in 80:   # neben Palmen, Quelle und am Strand geht es nicht
 		if have("earth") >= 4:
 			break
-		await go(at, inland * (3.0 + i * 0.3))
+		var way := inland * (3.0 + i % 10 * 0.8) + side * (i / 10 * 1.5 * (1 if i / 10 % 2 else -1))
+		var q := g.at(at.x + way.x + inland.x, at.z + way.z + inland.z)
+		var isle := g.isle_of(q)
+		if g.no_dirt(q) != "" or isle.pits.stab(isle, Vector2(q.x - isle.mid.x, q.z - isle.mid.y), g.rooted(q)).why != "":
+			continue
+		await go(at, way)
 		await aim(p.position + inland)
 		await frames(4)
-		if "ernten" in hud.prompt.text:   # hier steht ein Grasbüschel
+		# Ein Grasbüschel oder Stein davor, oder der Blick trifft am Hang doch näher an Quelle oder Palme als gerechnet
+		if ["ernten", "aufheben", "Zu nah"].any(func(w): return w in hud.prompt.text):
 			continue
 		check("Erde stechen" in hud.prompt.text, "Im Gras steht: %s" % hud.prompt.text)
 		await mouse(MOUSE_BUTTON_LEFT)
@@ -63,16 +70,18 @@ func _ready() -> void:
 		g._send_inv(1)
 	await frames(10)
 	check(have("furnace") == 1 and have("ore") == 5, "Ofen, Erz, Stein und Bambus im Rucksack")
-	# Einen ebenen Platz im Gras suchen
+	# Einen ebenen Platz im Gras suchen, an dem der Ofen auch wirklich stehen darf
 	var at := Vector3.ZERO
+	await hold("furnace")
 	for i in 6000:
 		at = g.home.coast_at(i * 0.7, -16.0 - (i % 9))
 		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
-			break
-	await go(at, Vector3(0, 0, 3.0))
-	await hold("furnace")
-	await aim(at)
-	await frames(6)
+			await go(at, Vector3(0, 0, 3.0))
+			await aim(at)
+			await frames(6)
+			if p.spot.get("why", "-") == "":
+				break
+			print("Kein Platz für den Ofen: ", p.spot.get("why", "kein Umriss"))
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(30)
 	check(g.things.values().any(func(t): return t.type == "furnace") and have("furnace") == 0, "Ofen aufgestellt")
@@ -87,6 +96,9 @@ func _ready() -> void:
 	# Meer
 	await hold("bucket")
 	var sea := g.home.coast_at(1.0, 0.5)
+	for o in g.things.values():   # Muscheln vor den Füßen gehen beim Drücken von E vor
+		if o.type == "p_mussel_raw" and o.position.distance_to(sea) < 7.0:
+			g.cl_gone(o.id, false)
 	await go(sea, Vector3.ZERO)
 	await aim(g.home.coast_at(1.0, 4.0))
 	await frames(6)

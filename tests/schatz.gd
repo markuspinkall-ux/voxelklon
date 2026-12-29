@@ -77,10 +77,31 @@ func _treasure() -> void:
 		c.queue_free()
 	g.crabs.clear()
 	# daneben graben
-	await dig_at(g.at(m.at.x + 6.0, m.at.z))
+	var side := g.at(m.at.x + 6.0, m.at.z)
+	for i in 80:   # eine flache, freie Stelle, auf der man auch davor stehen kann
+		var q := Vector2.from_angle(i * 0.39) * (5.0 + i * 0.12)
+		var spot := g.at(m.at.x + q.x, m.at.z + q.y)
+		if g.no_dirt(spot) == "" and t.slope(spot.x, spot.z, 1.6) < 0.6 and g.rooted(spot).all(func(k): return Pits.gap(k, Vector2(spot.x, spot.z) - t.mid) > 1.6):
+			side = spot
+			break
+	for o in g.things.values():   # hohes Gras davor fängt den Blick ab
+		if o.type == "tuft" and o.position.distance_to(side) < 4.0:
+			g.cl_gone(o.id, false)
+	await dig_at(side)
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(40)
 	check(mine().map.left == Treasure.DIGS, "Daneben liegt nichts")
+	var pit := func() -> float: return t.pits.at(side.x - t.mid.x, side.z - t.mid.y)
+	side = g.at(side.x, side.z)
+	if have("earth") == 1:   # am Strand gibt es keine Erde
+		check(pit.call() > 0.1, "Aber ein Loch bleibt")
+		await hold("earth")
+		await aim(side)
+		await frames(30)
+		check(hud.prompt.text == "Rechts klicken: Loch zuschütten", "Mit Erde in der Hand steht da: %s" % hud.prompt.text)
+		await mouse(MOUSE_BUTTON_RIGHT)
+		await frames(40)
+		check(pit.call() == 0.0 and have("earth") == 0, "Rechtsklick schüttet es zu")
 	await dig_at(m.at)
 	check(hud.prompt.text == "Links klicken: nach dem Schatz graben", "Beim Kreuz steht: %s" % hud.prompt.text)
 	var kept: Array = g.stats[1].inv.slots.duplicate(true)
@@ -92,12 +113,14 @@ func _treasure() -> void:
 	g._send_inv(1)
 	var n := 0
 	while not mine().map.is_empty() and n < 20:
+		await aim(g.at(m.at.x, m.at.z))   # das Loch wird tiefer, also mit dem Blick hinterher
 		await mouse(MOUSE_BUTTON_LEFT)
 		await frames(40)
 		n += 1
 	check(n == Treasure.DIGS and have("map") == 0 and g.treasure.here.is_empty(), "Nach %d Spatenstichen ist sie da, die Karte ist verbraucht" % n)
 	var chest: Thing = g.things.values().filter(func(o): return o.type == "treasure")[0]
-	check(chest.position.distance_to(m.at) < 0.01 and chest.lid != null, "Die Truhe steht beim Kreuz")
+	check(Vector2(chest.position.x - m.at.x, chest.position.z - m.at.z).length() < 0.01 and chest.lid != null, "Die Truhe steht beim Kreuz")
+	check(m.at.y - chest.position.y > 0.3 and absf(chest.position.y - g.height(m.at.x, m.at.z)) < 0.01, "Und zwar %.2f m tief in ihrem Loch" % (m.at.y - chest.position.y))
 	await aim(chest.position + Vector3.UP * 0.3)
 	await frames(6)
 	check(hud.prompt.text == "E  Truhe öffnen", "Davor steht: %s" % hud.prompt.text)
@@ -124,6 +147,7 @@ func _flag() -> void:
 	check(g.flags.is_empty() and g.flag_of(1) == null, "Allein und ohne Entwurf weht keine Flagge")
 	pack({"ink": 1})
 	await hold("ink")
+	p.pitch = 0.9   # in den Himmel, am Strand liegt der Krug
 	await frames(6)
 	check(hud.prompt.text == "Rechts klicken: Flagge gestalten", "Mit Tinte in der Hand steht: %s" % hud.prompt.text)
 	await mouse(MOUSE_BUTTON_RIGHT)
