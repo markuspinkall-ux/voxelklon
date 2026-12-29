@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.15.1",
+    "titel": "Erdlöcher ohne weißen Schein",
+    "neu": [],
+    "verbessert": [],
+    "behoben": [
+      "Um gegrabene Löcher leuchtet kein weißer Rand mehr, auch nicht um die, die du schon gegraben hast"
+    ]
+  },
+  {
     "version": "0.15.0",
     "titel": "Die erste Seemonster-Zone",
     "neu": [
