@@ -46,7 +46,10 @@ func _bury(c: Dictionary) -> Dictionary:
 				var spot := Isles.spread(t, game.rng, there.map(func(e): return e[1]), "", 1, 1.0, 14.0, gap, t.form.radius)
 				if spot.is_empty():
 					break
-				if t.slope(spot[0][1].x, spot[0][1].z, 1.0) < 0.95 and t.pits.at(spot[0][1].x - t.mid.x, spot[0][1].z - t.mid.y) == 0.0:
+				var p := Vector2(spot[0][1].x - t.mid.x, spot[0][1].z - t.mid.y)
+				if Game.shaft(t).any(func(k): return Pits.gap(k, p) < 0.7):   # am Stollen bliebe die Truhe oben liegen
+					continue
+				if t.slope(spot[0][1].x, spot[0][1].z, 1.0) < 0.95 and t.pits.at(p.x, p.y) == 0.0:
 					return _draw_up(nr, spot[0][1], there)
 	return {}
 
