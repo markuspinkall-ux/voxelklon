@@ -21,6 +21,19 @@ func _ready() -> void:
 		for nr in 31:
 			n += int(g.has_croc(nr))
 	g.world = was
+	var time := g.clock
+	var hits_ := 0
+	var turns := 0
+	for nr in 31:
+		var last := g.has_croc(nr)
+		for d in 100:
+			g.clock = (d + 0.5) * Catalog.DAY
+			hits_ += int(g.has_croc(nr))
+			turns += int(g.has_croc(nr) != last and d > 0)
+			last = g.has_croc(nr)
+	g.clock = time
+	check(absf(hits_ / 3100.0 - 0.45) < 0.03, "%.1f %% der Tage haben ein Krokodil" % (hits_ / 31.0))
+	check(absf(turns / 3069.0 - 0.495) < 0.04, "Jeder Tag ist ein neues Los, %.1f %% Wechsel" % (turns / 30.69))
 	check(absf(n / 3100.0 - 0.45) < 0.03, "%.1f %% der Inseln haben ein Krokodil" % (n / 31.0))
 	for c in g.crabs.values():
 		c.queue_free()
@@ -64,6 +77,7 @@ func _ready() -> void:
 	check(hits == 7, "Krokodil nach %d Speerhieben erlegt" % hits)
 	g._prowl(g.terrain)
 	check(kinds.call("crocodile").is_empty() and kinds.call("snake").size() == Beast.SNAKES, "Es kommt nicht gleich wieder, Schlangen schon")
+	await _days(kinds)
 	# Angreifen macht es wütend, auch aus der Ferne
 	put(at + Vector3(0, 0.2, 0))
 	var c := g._make_beast(9003, "crocodile", g.terrain.at(at.x + 11.0, at.z))
@@ -74,3 +88,64 @@ func _ready() -> void:
 	check(c.prey == 1, "Nach einem Treffer greift es an")
 	print("ERGEBNIS: %s" % ("alles bestanden" if fails == 0 else "%d Fehler" % fails))
 	get_tree().quit(mini(fails, 1))
+
+## Uhr auf die Mitte des nächsten Tags stellen, an dem die Heimatinsel ein Krokodil hat oder nicht
+func _to_day(with: bool) -> void:
+	g.clock = (floorf(g.clock / Catalog.DAY) + 1.5) * Catalog.DAY
+	while g.has_croc(0) != with:
+		g.clock += Catalog.DAY
+
+## Tageswechsel: erlegt, neu ausgelost, abgezogen, gespeichert
+func _days(kinds: Callable) -> void:
+	var croc := func() -> Beast: return kinds.call("crocodile")[0] if kinds.call("crocodile").size() == 1 else null
+	p.frozen = true
+	g.stats[1].hp = 100.0
+	_to_day(true)
+	g.slain[0] = g.clock - 60.0
+	g._prowl(g.terrain)
+	check(croc.call() == null, "Heute erlegt: Auch mit Los kommt keins")
+	g.slain[0] = floorf(g.clock / Catalog.DAY) * Catalog.DAY - 60.0
+	# Ein Spieler auf der Insel: Es kommt aus dem Meer. Er steht im Haus, damit es ihn nicht jagt
+	var at := g.terrain.at(g.terrain.mid.x, g.terrain.mid.y)
+	var f := g._spawn("h_floor", at + Vector3(0, 0.3, 0), 0.0, 0, 1.0, null, 1)
+	put(at + Vector3(0, 0.6, 0))
+	for i in 20:
+		if croc.call() == null:
+			g._prowl(g.terrain)
+	var c: Beast = croc.call()
+	check(c != null, "Gestern erlegt und neues Los: Es kommt wieder")
+	if c == null:
+		return
+	check(g.unseen(c.position) or (c.position.y < Beast.DEEP and c.position.distance_to(p.net_pos) > Beast.SHY), "Es taucht unter Wasser auf, %.0f m entfernt, %.1f m tief" % [c.position.distance_to(p.net_pos), -c.position.y])
+	await until(func(): return c.position.y > 0.0, 60)
+	check(c.position.y > 0.0, "Es kommt an Land")
+	# Am nächsten Tag mit Los bleibt dasselbe
+	_to_day(true)
+	await wait(3.0)
+	check(croc.call() == c and not c.leaving, "Wieder ein Los: Es bleibt")
+	# Ohne Los geht es ins Meer und verschwindet erst dort
+	_to_day(false)
+	var last := c.position
+	for i in 60 * 90:
+		if not is_instance_valid(c) or c.is_queued_for_deletion():
+			break
+		last = c.position
+		await get_tree().physics_frame
+	check(croc.call() == null and (g.unseen(last) or last.y < Beast.DEEP + 0.5), "Ohne Los taucht es ab, zuletzt %.1f m tief und %.0f m entfernt" % [-last.y, last.distance_to(p.net_pos)])
+	g._prowl(g.terrain)
+	check(croc.call() == null, "Ohne Los kommt keins")
+	# Speichern und laden: gleiches Los, der Stand bleibt ganz
+	var path := "user://test_krokodil.dat"
+	for with in [true, false]:
+		_to_day(with)
+		g.save_path = path
+		g.save()
+		var d := Game.saved(path)
+		check(d.world == g.world and d.clock == g.clock and hash([d.world, 0, int(d.clock / Catalog.DAY) + 1]) % 100 < Beast.CROC == with, "Nach dem Laden gilt dasselbe Los (%s)" % ("ja" if with else "nein"))
+	g.save_path = ""
+	DirAccess.remove_absolute(path)
+	for o in g.crabs.values():
+		o.queue_free()
+	g.crabs.clear()
+	g._all("cl_gone", [f, false])
+	g.stats[1].hp = 100.0

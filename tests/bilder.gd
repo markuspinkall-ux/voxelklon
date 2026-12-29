@@ -974,6 +974,23 @@ func v_krokodil() -> void:
 	await frames(30)
 	free_cam(at + Vector3(2.2, 1.3, 3.6), at + Vector3(0, 0.35, 0.3))
 
+## Kein Los für heute: Es geht ins Meer
+func v_krokodil_geht() -> void:
+	g.clock = Catalog.DAY * 0.25
+	while g.has_croc(0):
+		g.clock += Catalog.DAY
+	var at := shore(0.5, 4.0)
+	clear(at, 8.0)
+	put_away(at)
+	g._make_beast(9100, "crocodile", at).leaving = true
+	var c: Beast = g.crabs[9100]
+	for i in 900:
+		if c.position.y < -0.3:
+			break
+		await get_tree().physics_frame
+	var way := (c.goal - c.position).normalized() * Vector3(1, 0, 1)
+	free_cam(c.position * Vector3(1, 0, 1) - way * 4.5 + way.cross(Vector3.UP) * 2.5 + Vector3.UP * 1.9, c.position + way * 1.5)
+
 func v_krokodil_hand() -> void:
 	g.clock = Catalog.DAY * 0.25
 	own_cam()

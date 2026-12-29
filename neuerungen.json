@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.18.0",
+    "titel": "Jeden Tag ein neues Los fürs Krokodil",
+    "neu": [
+      "Ob auf einer Insel ein Krokodil lebt, wird jetzt an jedem Spieltag neu ausgelost. Bisher stand es für immer fest",
+      "Hat eine Insel am neuen Tag kein Krokodil mehr, geht es ins Meer und taucht ab. Ein neues kommt aus dem Wasser an Land"
+    ],
+    "verbessert": [
+      "Nach einem erlegten Krokodil ist Ruhe bis zur nächsten Auslosung"
+    ]
+  },
+  {
     "version": "0.17.0",
     "titel": "Flagge versetzen",
     "neu": [
