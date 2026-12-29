@@ -466,15 +466,16 @@ func _stock(isle: Terrain) -> void:
 			f.position = f._sea(rng.randf() * TAU, f.out())
 			f.roam()
 
-## Ob auf einer Insel ein Krokodil lebt, steht mit der Welt fest
+## Ob auf einer Insel heute ein Krokodil lebt, wird jeden Spieltag neu ausgelost. Das Los ergibt sich aus Welt, Insel und
+## Tag. So steht nichts im Spielstand, und nach einem Neustart gilt am selben Tag dasselbe.
 func has_croc(nr: int) -> bool:
-	return hash("%d Krokodil %d" % [world, nr]) % 100 < Beast.CROC
+	return hash([world, nr, day()]) % 100 < Beast.CROC
 
-## Schlangen und Krokodil auffüllen. Ein erlegtes Krokodil kommt erst nach zwei Tagen wieder.
+## Schlangen und Krokodil auffüllen. Nach einem erlegten Krokodil ist Ruhe bis zur nächsten Auslosung.
 func _prowl(isle: Terrain) -> void:
 	var n := {"snake": Beast.SNAKES, "crocodile": 0}
 	var nr := isles.find(isle)
-	if Catalog.has_model("crocodile") and has_croc(nr) and clock - slain.get(nr, -1e9) > Catalog.DAY * 2.0:
+	if Catalog.has_model("crocodile") and has_croc(nr) and floorf(slain.get(nr, -1e9) / Catalog.DAY) < floorf(clock / Catalog.DAY):
 		n.crocodile = 1
 	for c in crabs.values():
 		if c is Beast and c.isle == isle:
@@ -486,9 +487,35 @@ func _prowl(isle: Terrain) -> void:
 				var room := 26.0 if k == "crocodile" and tries < 40 else 14.0
 				if p.y > 0.2 and not housed(p, 3.0) and p.distance_to(landing) > room and crews.values().all(func(c): return p.distance_to(c.camp) > room) \
 						and players.values().all(func(q): return q.net_pos.distance_to(p) > 16.0):
-					_make_beast(next_crab, k, p)
+					var from := p
+					if k == "crocodile":
+						if tries < 40 and known.values().any(func(q): return q.get("pos", Vector3.INF).distance_to(p) < 30.0):
+							continue   # dort wacht vielleicht gleich jemand auf
+						if not unseen(p):   # jemand könnte zusehen: Es kommt aus dem Meer an Land
+							from = _deep(isle, isle.angle_of(p))
+							if from == Vector3.INF or players.values().any(func(q): return q.net_pos.distance_to(from) < Beast.SHY):
+								continue
+					_make_beast(next_crab, k, from).home = p
 					next_crab = next_crab % 60000 + 1
 					break
+
+## So weit weg von allen Spielern, dass niemand dort ein Tier sieht
+func unseen(p: Vector3) -> bool:
+	return players.values().all(func(q): return q.net_pos.distance_to(p) > Beast.FAR)
+
+## Die nächste Stelle vor dem Ufer, an der ein Krokodil ganz untertaucht, sonst INF
+func _deep(isle: Terrain, angle: float) -> Vector3:
+	for out in range(4, 40, 2):
+		var p := isle.coast_at(angle, out)
+		if p.y < Beast.DEEP:
+			return p
+	return Vector3.INF
+
+## Hat ein lebendes Krokodil heute kein Los, zieht es ab
+func _dismiss() -> void:
+	for c in crabs.values():
+		if c is Beast and c.kind == "crocodile":
+			c.leaving = not has_croc(isles.find(c.isle))
 
 func _make_beast(id: int, kind: String, p: Vector3) -> Beast:
 	var b := Beast.new()
@@ -1890,6 +1917,7 @@ func _physics_process(dt: float) -> void:
 		if not roster.is_empty():
 			_all("cl_time", [clock])
 			_grow()
+			_dismiss()
 			_watch()
 			_discover()
 			_tidy_invites()

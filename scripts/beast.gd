@@ -5,7 +5,10 @@ extends Crab
 const KINDS := ["snake", "crocodile"]
 const NAME := {"snake": "Schlange", "crocodile": "Krokodil"}
 const SNAKES := 4                # auf jeder Insel
-const CROC := 45                 # Prozent der Inseln mit einem Krokodil
+const CROC := 45                 # Prozent: so oft hat eine Insel an einem Spieltag ein Krokodil
+const FAR := 80.0                # ab hier sieht es niemand mehr, gezeichnet wird es bis 75 m
+const SHY := 30.0                # so weit weg von allen Spielern taucht es aus dem Meer auf oder darin unter
+const DEEP := -2.6               # hier ist es ganz unter Wasser
 const HITS := {"snake": 2, "crocodile": 7}      # Hiebe mit dem Speer
 const SEES := {"snake": 3.6, "crocodile": 8.0}
 const SPEED := {"snake": 2.7, "crocodile": 4.3}
@@ -19,6 +22,7 @@ var home := Vector3.ZERO
 var prey := 0          # wen es gerade jagt
 var bite_t := 0.0      # Biss läuft, dann steht es
 var dead := false
+var leaving := false  # heute lebt hier keins: Es geht ins Meer und verschwindet dort
 
 func _shape() -> Vector3:
 	return Vector3(0.6, 0.35, 1.5) if kind == "snake" else Vector3(1.1, 0.8, 3.4)
@@ -109,7 +113,14 @@ func think(dt: float) -> void:
 				break
 	if bite_t > 0.0:
 		return
+	if leaving and p == null and (game.unseen(position) or (position.y < DEEP + 0.3 and game.players.values().all(func(o): return o.net_pos.distance_to(position) > SHY))):
+		game.crabs.erase(id)
+		queue_free()
+		return
 	var speed := 0.6
+	if p == null and kind == "crocodile" and (leaving or position.y < -1.1):
+		_wade(dt)
+		return
 	if p:
 		speed = SPEED[kind]
 		goal = p.net_pos
@@ -127,6 +138,21 @@ func think(dt: float) -> void:
 	if not _step(goal, speed, dt) and p == null:
 		goal = position
 
+## Vom Land ins tiefe Wasser oder von dort an Land. Ist ein Haus im Weg, sucht es sich eine andere Stelle am Ufer.
+func _wade(dt: float) -> void:
+	angry = 0.0
+	wait = 0.0
+	if not leaving:
+		goal = home
+	elif goal.y >= DEEP:
+		var deep := game._deep(isle, isle.angle_of(position) + game.rng.randf_range(-0.5, 0.5))
+		goal = deep if deep != Vector3.INF else position
+	if not _step(goal, 1.6, dt):
+		goal = position
+		var spot := isle.coast_at(isle.angle_of(position) + game.rng.randf_range(-0.5, 0.5), -4.0)
+		if not leaving and not game.housed(spot, 3.0):
+			home = spot
+
 ## Beißt zu, sobald der Gejagte nah genug ist. Stimmt auch, wenn es gerade ausholt.
 func _strike(p: Player, dt: float) -> bool:
 	if Vector2(p.net_pos.x - position.x, p.net_pos.z - position.z).length() >= REACH[kind]:
@@ -143,7 +169,7 @@ func _step(to_: Vector3, speed: float, dt: float) -> bool:
 	if step.length() < 0.05:
 		return true
 	var to := isle.at(position.x + step.normalized().x * speed * dt, position.z + step.normalized().z * speed * dt)
-	if to.y < (-1.1 if kind == "crocodile" else 0.1) or game.housed(to, 0.5):
+	if (to.y < (-1.1 if kind == "crocodile" else 0.1) and not (kind == "crocodile" and (leaving or to.y > position.y))) or game.housed(to, 0.5):
 		return false
 	position = to
 	rotation.y = lerp_angle(rotation.y, atan2(step.x, step.z), minf(1.0, dt * 6.0))
