@@ -73,12 +73,13 @@ func _ready() -> void:
 	# Einen ebenen Platz im Gras suchen, an dem der Ofen auch wirklich stehen darf
 	var at := Vector3.ZERO
 	var free := false
+	var clutter := ["palm", "bamboo", "pile", "ore_pile", "barrel", "crate"]   # liegt zufällig verteilt, sonst bleibt auf dichten Inseln kein Platz
 	await hold("furnace")
 	for i in 6000:
 		at = g.home.coast_at(i * 0.7, -16.0 - (i % 9))
-		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.type in ["palm", "bamboo"] or t.position.distance_to(at) > 4.0):
-			for t in g.things.values():   # sonst gibt es auf dicht bewachsenen Inseln keinen Platz
-				if t.type in ["palm", "bamboo"] and t.position.distance_to(at) < 4.0:
+		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.type in clutter or t.position.distance_to(at) > 4.0):
+			for t in g.things.values():
+				if t.type in clutter and t.position.distance_to(at) < 4.0:
 					g.cl_gone(t.id, false)
 			await go(at, Vector3(0, 0, 3.0))
 			await aim(at)
