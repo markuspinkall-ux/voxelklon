@@ -107,6 +107,7 @@ func open() -> void:
 	shown = 0
 	sure = false
 	own_name.text = _mine().get("name", "")
+	new_name.text = own_name.text if _mine().get("titled", false) else ""
 
 func _mine() -> Dictionary:
 	return game.crew_list().get(game.crew_of(game.me), {})
@@ -125,7 +126,7 @@ func _fill() -> void:
 	var me := game.crew_of(game.me)
 	var alone: bool = c.get("count", 1) < 2
 	if alone:
-		state.text = "Du spielst allein auf deiner Insel. Lade jemanden ein, dann gehört sie euch beiden."
+		state.text = ("Du spielst allein auf deiner Insel, dein Bündnis heißt „%s“." % c.name if c.get("titled", false) else "Du spielst allein auf deiner Insel.") + " Lade jemanden ein, dann gehört sie euch beiden."
 	else:
 		var here := game.roster.keys().filter(func(id): return id != game.me and game.crew_of(id) == me).map(func(id): return game.roster[id].name)
 		state.text = "Du gehörst zum Bündnis „%s“, %d von %d Mitgliedern. %s" % [c.name, c.count, Game.CREW_MAX,

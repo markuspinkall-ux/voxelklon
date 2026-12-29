@@ -565,7 +565,7 @@ Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit 
 Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server beginnt jeder auf einer eigenen Insel. Unter Esc, Bündnis lädst du Mitspieler ein, die gerade online sind. Wer annimmt, zieht zu dir, dann weht dort eure Flagge. Bis zu 6 gehören zusammen. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
-Tinte und ein Bogen Papier (4 Palmblätter und ein Eimer Wasser ergeben 2) werden zur Schatzkarte: Auf einer anderen Insel liegt eine Truhe vergraben, beim roten Kreuz grabt ihr sie mit dem Spaten aus. Mit Tinte gestaltet ihr auch eure Flagge (Tinte in der Hand, Rechtsklick).
+Tinte und ein Bogen Papier (4 Palmblätter und ein Eimer Wasser ergeben 2) werden zur Schatzkarte: Auf einer anderen Insel liegt eine Truhe vergraben, beim roten Kreuz grabt ihr sie mit dem Spaten aus. Mit Tinte gestaltet ihr auch eure Flagge (Tinte in der Hand, Rechtsklick) und könnt dabei euer Bündnis umbenennen. Sie weht neben eurer Hängematte oder eurem Haus.
 In den Schatztruhen stecken Gold, Holz und Seile, ganz selten auch ein Fernglas."""
 
 func _menus() -> void:

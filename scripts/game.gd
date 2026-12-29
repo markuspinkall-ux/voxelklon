@@ -1241,8 +1241,21 @@ func _crabs(t: Terrain) -> int:
 	return 11 if _is_home(t) else 6
 
 static func _clean(text: String, n: int, other: String) -> String:
-	text = text.replace("\n", " ").strip_edges().left(n)
+	text = text.replace("\n", " ").strip_escapes().strip_edges().left(n).strip_edges()
 	return text if text != "" else other
+
+## Heißt schon ein anderes Bündnis so? Groß und klein zählt nicht
+func name_taken(cname: String, but: int) -> bool:
+	return crews.keys().any(func(c): return c != but and crews[c].name.to_lower() == cname.to_lower())
+
+## Für Namen, die niemand gewählt hat: hängt eine Zahl an, wenn es ihn schon gibt
+func _free_name(cname: String, but := 0) -> String:
+	var n := 1
+	var out := cname
+	while name_taken(out, but):
+		n += 1
+		out = "%s %d" % [cname.left(20), n]
+	return out
 
 ## Kennungen aller Mitglieder, auch der abwesenden
 func _members(crew: int) -> Dictionary:
@@ -1263,7 +1276,7 @@ func crew_list() -> Dictionary:
 	var out := {}
 	for c in crews:
 		var m := _members(c)
-		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {})}
+		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {}), "titled": crews[c].get("titled", false)}
 	return out
 
 func _share_crews() -> void:
@@ -1300,6 +1313,13 @@ func _hoist() -> void:
 			want[all[c].isle] = [c, all[c].camp]
 			for nr in all[c].also:
 				want[nr] = [c, all[c].also[nr].camp]
+	var homes := _homes()
+	for nr in homes:   # auch auf einer Insel, die niemandem gehört, weht sie über der Basis
+		if not want.has(nr):
+			for c in homes[nr]:
+				if all.has(c) and has_flag(all[c]):
+					want[nr] = [c, homes[nr][c]]
+					break
 	for c in cloths.keys():
 		if not all.has(c) or not has_flag(all[c]):
 			cloths[c][0].queue_free()
@@ -1311,19 +1331,94 @@ func _hoist() -> void:
 	for nr in want:
 		if isles.size() <= nr or isles[nr].state != Terrain.AWAKE:
 			continue
-		if flags.has(nr):
-			flags[nr].foe = want[nr][0] != crew_of(me)
+		var c: int = want[nr][0]
+		var at: Vector3 = homes.get(nr, {}).get(c, Vector3.INF)
+		var f: Flag = flags.get(nr)
+		if f == null:
+			f = Flag.new()
+			f.crew = c
+			f.face = flag_of(c)
+			add_child(f)
+			flags[nr] = f
+		elif f.base == at and (at == Vector3.INF or _flag_fits(isles[nr], f.position, f.rotation.y, _around(at), f.tight)):
+			f.foe = c != crew_of(me)
 			continue
-		var f := Flag.new()
-		f.crew = want[nr][0]
-		f.foe = f.crew != crew_of(me)
-		f.face = flag_of(f.crew)
-		var at: Vector3 = want[nr][1]
-		var inland := Vector2(isles[nr].mid.x - at.x, isles[nr].mid.y - at.z).normalized() * 3.2   # neben dem Platz, an dem man aufwacht
-		f.position = Vector3(at.x + inland.x, isles[nr].height(at.x + inland.x, at.z + inland.y), at.z + inland.y)
-		f.rotation.y = -inland.angle()
-		add_child(f)
-		flags[nr] = f
+		f.foe = c != crew_of(me)
+		f.base = at
+		_raise(f, isles[nr], want[nr][1])
+
+## Wo die Bündnisse wohnen: Insel → Bündnis → Ort seiner ältesten Hängematte, sonst mitten in seinem größten Haus
+func _homes() -> Dictionary:
+	var beds := {}
+	var floors := {}
+	for t: Thing in things.values():
+		if t.crew != 0 and t.type in ["hammock", "h_floor"]:
+			var nr := isles.find(isle_of(t.position))
+			var list: Dictionary = (beds if t.type == "hammock" else floors).get_or_add(nr, {})
+			list.get_or_add(t.crew, []).append(t)
+	var out := {}
+	for nr in floors:
+		for c in floors[nr]:
+			var all: Array = floors[nr][c]
+			var key := hash(all.map(func(t): return t.id))
+			if houses.get([nr, c], [0])[0] != key:   # nur rechnen, wenn sich am Haus etwas geändert hat
+				var best: Thing = null
+				var most := 0
+				for t: Thing in all:
+					var n := all.filter(func(o): return o.position.distance_to(t.position) < 7.0).size()
+					if n > most or (n == most and t.id < best.id):
+						most = n
+						best = t
+				houses[[nr, c]] = [key, best.position]
+			out.get_or_add(nr, {})[c] = houses[[nr, c]][1]
+	for nr in beds:
+		for c in beds[nr]:
+			out.get_or_add(nr, {})[c] = beds[nr][c].reduce(func(a, b): return a if a.id < b.id else b).position
+	return out
+
+var houses := {}   # [Insel, Bündnis] → [Prüfzahl der Böden, Mitte], siehe _homes
+
+## Stellt die Flagge neben die Basis, wo Mast und Tuch frei stehen, am liebsten zum Strand hin. Ohne Basis steht sie am Strand
+func _raise(f: Flag, t: Terrain, beach: Vector3) -> void:
+	if f.base != Vector3.INF:
+		var near := _around(f.base)
+		var to := Vector2(beach.x - f.base.x, beach.z - f.base.z).angle()
+		for tight in [false, true]:   # notfalls darf das Tuch zwischen Palmen hängen
+			for r in range(8):
+				for k in 16:
+					var a := to + (k + 1) / 2 * (TAU / 16 if k % 2 else -TAU / 16)
+					var d := Vector2.from_angle(a) * (3.4 + r * 1.6)
+					var at := Vector3(f.base.x + d.x, t.height(f.base.x + d.x, f.base.z + d.y), f.base.z + d.y)
+					for turn in [0.0, 0.8, -0.8, 1.6, -1.6]:
+						if _flag_fits(t, at, -a + turn, near, tight):
+							f.position = at
+							f.rotation.y = -a + turn
+							f.tight = tight
+							return
+	var inland := Vector2(t.mid.x - beach.x, t.mid.y - beach.z).normalized() * 3.2   # neben dem Platz, an dem man aufwacht
+	f.position = Vector3(beach.x + inland.x, t.height(beach.x + inland.x, beach.z + inland.y), beach.z + inland.y)
+	f.rotation.y = -inland.angle()
+
+## Alles, was einer Flagge bei der Basis im Weg stehen kann
+func _around(at: Vector3) -> Array:
+	return things.values().filter(func(t): return absf(t.position.x - at.x) < 24.0 and absf(t.position.z - at.z) < 24.0 and not t.def.has("soft") and t.def.kind != "pickup")
+
+## Steht der Mast auf festem, ebenem Boden und nichts zu nah an ihm oder am Tuch?
+func _flag_fits(t: Terrain, at: Vector3, yaw: float, near: Array, tight: bool) -> bool:
+	if at.y < Terrain.WATER + 0.7 or absf(t.height(at.x, at.z) - at.y) > 0.1 or t.slope(at.x, at.z, 0.8) > 0.7 or t.inside_mine(at) or t.at_mouth(at.x, at.z, 1.0):
+		return false
+	var foot := Vector2(at.x, at.z)
+	var out := Vector2(cos(yaw), -sin(yaw))
+	for o: Thing in near:
+		var p := Vector2(o.position.x, o.position.z)
+		var build: bool = o.def.kind == "build"
+		var d := p.distance_to(foot)
+		if d < (12.0 if o.type == "ship" else 3.6 if o.def.has("door") else 2.6 if build else 1.5):
+			return false
+		if (build and o.position.y > at.y + 1.0) or (o.type == "palm" and not tight):
+			if p.distance_to(Geometry2D.get_closest_point_to_segment(p, foot, foot + out * Flag.SIZE.x)) < 2.4:
+				return false
+	return true
 
 var cloths := {}   # Bündnis → [SubViewport mit dem Bild seiner Flagge, FlagFace, Prüfzahl]
 
@@ -1355,7 +1450,10 @@ func srv_flag(design: Dictionary) -> void:
 		return
 	design = FlagFace.clean(design)
 	var c: Dictionary = crews[stats[id].crew]
-	if design.is_empty() or design == c.get("flag", {}):
+	if design.is_empty():
+		_tell(id, "Diese Flagge lässt sich nicht hissen. Male sie mit einem dickeren Pinsel.")
+		return
+	if design == c.get("flag", {}):
 		return
 	if stats[id].inv.count("ink") < 1:
 		_tell(id, "Dir fehlt Tinte.")
@@ -1400,7 +1498,7 @@ func _found(cname: String) -> int:
 		t.generate(t.form.seed)
 	var c := next_crew
 	next_crew += 1
-	crews[c] = {"name": cname, "isle": best, "camp": landing if best == 0 else Isles.beach(t), "seen": _counted(best)}
+	crews[c] = {"name": _free_name(cname), "isle": best, "camp": landing if best == 0 else Isles.beach(t), "seen": _counted(best)}
 	if Net.args.has("schiff"):
 		_gift.call_deferred()
 	return c
@@ -1443,14 +1541,19 @@ func srv_invite(who: int, cname: String) -> void:
 	var crew: int = stats[id].crew
 	var alone := _members(crew).size() < 2
 	var n: String = roster[who].name
-	if _members(crew).size() >= CREW_MAX:
+	var called: String = crews[crew].name
+	if alone:
+		called = _clean(cname, 24, called if crews[crew].get("titled", false) else _free_name("Bündnis von " + roster[id].name, crew))
+	if name_taken(called, crew):
+		_answer(id, "„%s“ heißt schon ein anderes Bündnis." % called)
+	elif _members(crew).size() >= CREW_MAX:
 		_answer(id, "Euer Bündnis ist voll.")
 	elif invites.has(who):
 		_answer(id, "%s überlegt gerade noch." % n)
 	elif clock - refused.get([stats[id].pid, stats[who].pid], -1e9) < 30.0:
 		_answer(id, "%s hat gerade abgelehnt. Warte einen Moment." % n)
 	else:
-		invites[who] = {"from": id, "crew": crew, "name": _clean(cname, 24, "Bündnis von " + roster[id].name) if alone else crews[crew].name, "until": clock + PATIENCE}
+		invites[who] = {"from": id, "crew": crew, "name": called, "until": clock + PATIENCE}
 		_share_invites()
 		_answer(id, "%s ist eingeladen." % n)
 
@@ -1491,7 +1594,8 @@ func srv_accept(yes: bool) -> void:
 		_answer(id, "Dieses Bündnis ist inzwischen voll.")
 	else:
 		if _members(i.crew).size() < 2:
-			crews[i.crew].name = i.name
+			crews[i.crew].name = _free_name(i.name, i.crew)
+			crews[i.crew].titled = true
 		var old: int = stats[id].crew
 		if _members(old).size() < 2:
 			_merge(old, i.crew, stats[id].pid)
@@ -1501,14 +1605,31 @@ func srv_accept(yes: bool) -> void:
 	_tidy_invites()
 	_share_invites()
 
+## Benennt das Bündnis um, das darf jeder darin und auch, wer allein ist. Alles andere hängt an der Nummer, nicht am Namen
 @rpc("any_peer", "call_local", "reliable")
 func srv_rename(cname: String) -> void:
 	var id := _acting()
-	if id != 0 and _members(stats[id].crew).size() > 1:
-		var c: Dictionary = crews[stats[id].crew]
-		c.name = _clean(cname, 24, c.name)
-		_share_crews()
-		_all("cl_roster", [roster])
+	if id == 0:
+		return
+	var crew: int = stats[id].crew
+	var c: Dictionary = crews[crew]
+	cname = _clean(cname, 24, c.name)
+	if cname == c.name:
+		return
+	if name_taken(cname, crew):
+		_answer(id, "„%s“ heißt schon ein anderes Bündnis." % cname)
+		return
+	c.name = cname
+	c.titled = true
+	for w in invites:   # wer gerade überlegt, soll den neuen Namen sehen
+		if invites[w].crew == crew:
+			invites[w].name = cname
+	_share_invites()
+	_share_crews()
+	_hoist()
+	_all("cl_roster", [roster])
+	_say_crew(crew, "%s hat euer Bündnis umbenannt. Es heißt jetzt „%s“." % [roster[id].name, cname] if allied(crew) else "Dein Bündnis heißt jetzt „%s“." % cname, Color(0.7, 1, 0.8))
+	save()
 
 ## Verlassen: Wer eine eigene Insel mitgebracht hat, bekommt sie samt Schiff zurück, sonst gibt es eine neue
 @rpc("any_peer", "call_local", "reliable")
@@ -1556,6 +1677,8 @@ func _merge(old: int, crew: int, pid: String) -> void:
 	var ship := crew_ship(old)
 	var also: Dictionary = c.get_or_add("also", {})
 	also[o.isle] = {"pid": pid, "camp": o.camp, "ship": ship.id if ship else 0, "flag": o.get("flag", {})}
+	if o.get("titled", false):
+		also[o.isle].name = o.name   # wer wieder geht, bekommt auch den Namen zurück
 	for k in ["flag", "map"]:   # eine eigene Flagge und die Suche nach einem Schatz gehen weiter, wenn das neue Bündnis noch nichts davon hat
 		if c.get(k, {}).is_empty():
 			c[k] = o.get(k, {})
@@ -1580,7 +1703,7 @@ func _take_back(crew: int, pid: String, cname: String) -> int:
 		also.erase(nr)
 	var first: Dictionary = rest[mine[0]]
 	rest.erase(mine[0])
-	crews[n] = {"name": cname, "isle": mine[0], "camp": first.camp, "seen": _counted(mine[0]), "also": rest, "flag": first.get("flag", {})}
+	crews[n] = {"name": _free_name(first.get("name", cname)), "isle": mine[0], "camp": first.camp, "seen": _counted(mine[0]), "also": rest, "flag": first.get("flag", {}), "titled": first.has("name")}
 	for nr in mine:
 		_hand(crew, n, nr)
 	for e in [first] + rest.values():
