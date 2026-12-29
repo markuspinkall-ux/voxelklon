@@ -285,6 +285,7 @@ func _base() -> void:
 	g.save()
 	g._clear()
 	await frames(3)
+	g._clear()   # in der Pause kann eine Krabbe nachgewachsen sein, ihre Insel verschwindet gleich
 	check(g._load(), "Spielstand geladen")
 	for i in 200:
 		await frames(5)
