@@ -89,6 +89,10 @@ func _treasure() -> void:
 		if (o.type == "tuft" or o.def.kind == "pickup") and o.position.distance_to(side) < 4.0:
 			g.cl_gone(o.id, false)
 	await dig_at(side)
+	var struck: Dictionary = p._ray(Player.DIG, Catalog.SOLID)
+	if not struck.is_empty():   # der Spaten sticht, wohin der Blick trifft, am Hang ist das nicht genau die gesuchte Stelle
+		print("        %.2f m neben der gesuchten Stelle, Hang %.2f" % [Vector2(struck.position.x - side.x, struck.position.z - side.z).length(), t.slope(side.x, side.z, 1.6)])
+		side = struck.position
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(40)
 	check(mine().map.left == Treasure.DIGS, "Daneben liegt nichts")

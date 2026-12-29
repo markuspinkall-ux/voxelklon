@@ -338,7 +338,7 @@ const FAINT := """
 shader_type spatial;
 render_mode depth_draw_always, shadows_disabled;
 void fragment() {
-	float rim = pow(1.0 - max(dot(normalize(NORMAL), normalize(VIEW)), 0.0), 1.6);
+	float rim = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 1.6);
 	ALBEDO = vec3(0.55, 0.8, 0.95);
 	EMISSION = vec3(0.2, 0.45, 0.6) * (0.15 + rim);
 	ROUGHNESS = 0.7;
