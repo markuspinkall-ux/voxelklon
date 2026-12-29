@@ -97,6 +97,10 @@ func _member(v: Control, m: Dictionary) -> void:
 		h.add_child(Style.button("Sperren", func(): show_ban(m)))
 	if m.darf_entsperren:
 		h.add_child(Style.button("Entsperren", func(): ask("entsperren", {"konto": m.id}, func(_d): show_list(page)), true))
+	if Account.role == "admin" and m.get("darf_loeschen", false):
+		var remove := Style.button("Löschen", func(): show_delete(m))
+		remove.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
+		h.add_child(remove)
 	for b in h.get_children():
 		if b is Button:
 			b.name = b.text.validate_node_name()
@@ -133,3 +137,23 @@ func show_ban(m: Dictionary) -> void:
 	end.add_child(go)
 	end.add_child(Style.button("Abbrechen", back))
 	why.grab_focus()
+
+## Die Löschung erfordert den exakten Kontonamen und eine bewusste Bestätigung.
+func show_delete(m: Dictionary) -> void:
+	fresh()
+	inside = true
+	text(box, "%s endgültig löschen" % m.name, 24, Color(1, 0.55, 0.45))
+	text(box, "Dieses Konto wird im Spiel und Forum entfernt. Der Spieler wird abgemeldet. Zugangsdaten, Profilbild und private Nachrichten werden gelöscht. Öffentliche Beiträge bleiben anonymisiert erhalten; Häuser, Schiffe und die gespeicherte Spielwelt bleiben unverändert.")
+	text(box, "Zur Bestätigung den Benutzernamen genau eingeben: %s" % m.name, 17, Style.GLOW)
+	var name_field := field(box, "", 32)
+	name_field.name = "loesch_name"
+	var end := row(box)
+	var go := Style.button("Konto endgültig löschen", Callable())
+	go.name = "konto_loeschen"
+	go.disabled = true
+	go.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
+	name_field.text_changed.connect(func(t): go.disabled = t != str(m.name))
+	go.pressed.connect(func(): ask("konto_loeschen", {"konto": m.id, "bestaetigung": name_field.text}, func(_d): show_list(page), go))
+	end.add_child(go)
+	end.add_child(Style.button("Abbrechen", back))
+	name_field.grab_focus()

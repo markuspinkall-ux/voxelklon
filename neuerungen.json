@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.19.0",
+    "titel": "Weltchat und Spielerkonten löschen",
+    "neu": [
+      "Mit T den Weltchat öffnen, mit Enter Nachrichten an alle Mitspieler senden und mit Esc schließen. Der Verlauf der aktuellen Serversitzung enthält bis zu 60 Nachrichten.",
+      "Admins können Spielerkonten in der Verwaltung nach Bestätigung des Benutzernamens endgültig löschen. Öffentliche Beiträge bleiben anonymisiert erhalten, die Spielwelt bleibt bestehen."
+    ],
+    "verbessert": [
+      "Der Server schützt den Chat vor Namensfälschung und schnellen Nachrichtenfolgen. Gelöschte Konten verlieren ihre Anmeldung und werden aus dem Spiel entfernt."
+    ]
+  },
+  {
     "version": "0.18.1",
     "titel": "Kontoserver: zuverlässigere Verbindung und genaue Fehler",
     "verbessert": [

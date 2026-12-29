@@ -34,6 +34,12 @@ var build_box: PanelContainer
 var build_cells: Array = []
 var build_info: Label
 var log_box: VBoxContainer
+var chat_panel: PanelContainer
+var chat_log: RichTextLabel
+var chat_field: LineEdit
+var chat_hint: Label
+var chat_unread := 0
+var chat_sent_at := -1000
 var team: Label
 var ship_box: PanelContainer
 var ship_text: Label
@@ -194,6 +200,8 @@ func _ready() -> void:
 	_ship_panel()
 	_bag()
 	_menus()
+	_make_chat()
+	game.chat_changed.connect(_refresh_chat)
 	game.message.connect(say)
 	game.got.connect(func(item, n): say("+%d %s" % [n, Catalog.ITEMS[item].name], Color(0.92, 0.88, 0.72)))
 	game.inv_changed.connect(refresh)
@@ -538,12 +546,14 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null
+	var free := bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
 
-const HELP := """Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaster aus der Blaupause und segelt zu den 30 unbewohnten Inseln ringsum.
+const HELP := """T   Weltchat öffnen (Enter sendet, Esc schließt)
+
+Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaster aus der Blaupause und segelt zu den 30 unbewohnten Inseln ringsum.
 
 W A S D, Umschalt, Leertaste   laufen, rennen, springen, im Wasser auftauchen
 Strg   abtauchen. Unter Wasser schwimmst du dahin, wohin du schaust
@@ -694,9 +704,102 @@ func _show_pause(v: bool) -> void:
 	pause.visible = v
 	_mouse()
 
+# --- Chat -----------------------------------------------------------------------
+
+func _make_chat() -> void:
+	chat_hint = Style.label("[T] Weltchat", 15, Style.MUTED)
+	chat_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	chat_hint.offset_left = 22
+	chat_hint.offset_top = -34
+	chat_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_hint.visible = Net.online
+	root.add_child(chat_hint)
+	chat_panel = PanelContainer.new()
+	chat_panel.name = "Weltchat"
+	chat_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	chat_panel.offset_left = 22
+	chat_panel.offset_right = 470
+	chat_panel.offset_top = -410
+	chat_panel.offset_bottom = -130
+	chat_panel.add_theme_stylebox_override("panel", Style.box(Color(0.055, 0.085, 0.10, 0.94), 8, 12))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	var header := HBoxContainer.new()
+	var title := Style.label("Weltchat", 19, Style.GLOW)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	header.add_child(Style.button("Schließen", func(): _open_chat(false)))
+	column.add_child(header)
+	chat_log = RichTextLabel.new()
+	chat_log.bbcode_enabled = false
+	chat_log.scroll_following = true
+	chat_log.selection_enabled = true
+	chat_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chat_log.add_theme_font_size_override("normal_font_size", 15)
+	column.add_child(chat_log)
+	var line := HBoxContainer.new()
+	chat_field = LineEdit.new()
+	chat_field.name = "ChatEingabe"
+	chat_field.placeholder_text = "Nachricht an alle Spieler …"
+	chat_field.max_length = Game.CHAT_MAX
+	chat_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chat_field.text_submitted.connect(func(t): _send_chat(t))
+	line.add_child(chat_field)
+	line.add_child(Style.button("Senden", func(): _send_chat(chat_field.text), true))
+	column.add_child(line)
+	chat_panel.add_child(column)
+	root.add_child(chat_panel)
+	chat_panel.visible = false
+	_refresh_chat()
+
+func _open_chat(on: bool) -> void:
+	if on and (not Net.online or not game.ready_to_play or not game.roster.has(game.me)):
+		return
+	chat_panel.visible = on
+	if on:
+		chat_unread = 0
+		chat_hint.text = "[T] Weltchat"
+		chat_field.grab_focus()
+	else:
+		chat_field.release_focus()
+	_mouse()
+
+func _send_chat(text: String) -> void:
+	if text.strip_edges() == "" or not Net.online or not game.ready_to_play or not game.roster.has(game.me):
+		return
+	var now := Time.get_ticks_msec()
+	if now - chat_sent_at < 1100:
+		return
+	chat_sent_at = now
+	game.srv_chat.rpc_id(1, text)
+	chat_field.clear()
+	chat_field.grab_focus()
+
+func _refresh_chat() -> void:
+	if chat_log == null:
+		return
+	chat_log.clear()
+	for entry in game.chat_history:
+		var t := Time.get_datetime_dict_from_unix_time(int(entry.time) + int(Time.get_time_zone_from_system().bias) * 60)
+		chat_log.push_color(Style.MUTED)
+		chat_log.add_text("%02d:%02d " % [t.hour, t.minute])
+		chat_log.pop()
+		chat_log.push_color(Style.ACCENT)
+		chat_log.add_text(str(entry.name) + ": ")
+		chat_log.pop()
+		chat_log.add_text(str(entry.text) + "\n")
+	if not chat_panel.visible and not game.chat_history.is_empty():
+		chat_unread = mini(chat_unread + 1, Game.CHAT_HISTORY)
+		chat_hint.text = "[T] Weltchat (%d)" % chat_unread
+
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
 		return
+	if chat_panel and chat_panel.visible:
+		if e.physical_keycode == KEY_ESCAPE:
+			_open_chat(false)
+			get_viewport().set_input_as_handled()
+		return   # Eingabetasten gehen nur an den Chat, nicht an Spielmenüs
 	if board:   # behandelt Esc selbst
 		return
 	if crews.visible:   # hier wird getippt
@@ -710,6 +813,10 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	match e.physical_keycode:
+		KEY_T:
+			if not Net.online or pause.visible or bag.visible or help.visible or map.visible or sheet.visible:
+				return
+			_open_chat(true)
 		KEY_ESCAPE:
 			if help.visible:
 				help.visible = false
@@ -752,7 +859,7 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not flag.visible and not board and not Net.args.has("bot"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause and not pause.visible and not bag.visible and not crews.visible and not flag.visible and not board and (not chat_panel or not chat_panel.visible) and not Net.args.has("bot"):
 		_show_pause(true)
 
 func say(text: String, c := Color.WHITE) -> void:

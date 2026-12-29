@@ -123,6 +123,12 @@ func s_chef() -> void:
 	check(Account.staff() and main.menu.staff_sign.is_visible_in_tree() and main.menu.member_signs.visible, "Schilder für Forum und Verwaltung")
 	main.menu._play()
 	check(await inside() and await until(func(): return g.roster.size() == 2, 60), "beide spielen")
+	main.hud._open_chat(true)
+	check(main.hud.chat_panel.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Chat lässt sich öffnen")
+	main.hud._send_chat("Ahoi Kalle")
+	main.hud._open_chat(false)
+	check(await until(func(): return g.chat_history.any(func(e): return e.name == "Kalle" and e.text == "Ahoi Anna"), 20), "Weltchat empfängt die Nachricht des Mitspielers")
+	check(g.chat_history.any(func(e): return e.name == "Anna" and e.text == "Ahoi Kalle"), "Chat-Nachricht des Senders mit authentischem Charakternamen")
 	main.hud._show_pause(true)
 	await main.hud._open_board(ForumPanel.new())
 	var b: Board = main.hud.board
@@ -161,6 +167,26 @@ func s_chef() -> void:
 	await wait(12)   # so lange liest er den Grund
 	press(b, "Entsperren")
 	check(await there(b, "Sperren"), "entsperrt")
+	var created := await Account._call("registrieren", {"username": "Loeschtest", "email": "loesch@beispiel.de", "password": PASS, "terms": true})
+	check(created.ok, "Testkonto angelegt")
+	if created.ok:
+		var target := int(created.konto.id)
+		var bad := await Account._call("konto_loeschen", {"token": Account.token, "konto": target, "bestaetigung": "falsch"})
+		check(not bad.ok, "Löschung ohne richtige Bestätigung abgelehnt")
+		var staff := b as StaffPanel
+		staff.wanted = "Loeschtest"
+		staff.show_list(1)
+		check(await shows(b, "Loeschtest") and await there(b, "Löschen"), "Admin sieht Konto-Löschknopf")
+		press(b, "Löschen")
+		check(await there(b, "konto_loeschen") and part(b, "konto_loeschen").disabled, "Löschen muss bestätigt werden")
+		part(b, "loesch_name").text = "Loeschtest"
+		part(b, "loesch_name").text_changed.emit("Loeschtest")
+		press(b, "konto_loeschen")
+		check(await until(func(): return not staff.inside, 10), "Admin löscht Testkonto")
+		var rejected := await Account._call("ich", {"token": created.token})
+		check(not rejected.ok, "Gelöschtes Konto hat keinen gültigen Token mehr")
+		var state := await Account.states([target])
+		check(state.get(target, {}).get("geloescht", false), "Server erkennt gelöschte Konten")
 
 func s_stoerer() -> void:
 	await menu_there()
@@ -173,6 +199,13 @@ func s_stoerer() -> void:
 	g.srv_kick.rpc_id(1, 1)
 	await wait(1.0)
 	check(g.staff_list.is_empty(), "Mitglied erfährt keine Konten und wirft niemanden raus")
+	var denied := await Account._call("konto_loeschen", {"token": Account.token, "konto": 1, "bestaetigung": "Anna.B"})
+	check(not denied.ok, "Mitglied darf keine Konten löschen")
+	check(await until(func(): return g.chat_history.any(func(e): return e.name == "Anna" and e.text == "Ahoi Kalle"), 20), "Globale Nachricht auch auf anderer Insel")
+	g.srv_chat.rpc_id(1, "Ahoi Anna")
+	g.srv_chat.rpc_id(1, "Spamtest")
+	await wait(1.0)
+	check(not g.chat_history.any(func(e): return e.text == "Spamtest"), "Server bremst Chat-Spam")
 	p.pitch = 0.8
 	check(await until(func(): return main.menu != null and "gesperrt" in main.menu.notice, 90), "fliegt durch die Sperre raus")
 	await menu_there()

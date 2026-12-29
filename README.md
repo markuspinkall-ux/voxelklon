@@ -84,6 +84,8 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 - **Wetter:** Klar, bewölkt, Regen und Gewitter wechseln sich ab, für alle Mitspieler gleich.
 - **Tiere:** Auf jeder Insel leben Schlangen (zwei Schläge, ein Biss kostet ein Drittel des Lebens), manchmal auch ein Nilkrokodil (sieben Speerhiebe). Ob eins da ist, wird für jede Insel an jedem Spieltag neu ausgelost, mit 45 % Wahrscheinlichkeit. Hat es am neuen Tag kein Los, geht es ins Meer und taucht ab. Eine erlegte Schlange ersetzt nach ein paar Minuten eine neue. Im Haus ist man vor ihnen sicher. In den Palmen sitzen Aras, rufen und fliegen von Krone zu Krone.
 - **Konto:** Unter „Registrieren“ legt ihr mit E-Mail, Benutzername und Passwort ein Konto an, es gilt auch im Forum von Hijacked Ship. Der Name eures Charakters steht über der Figur, ihr könnt ihn unter „Charakter“ ändern. Jeden gibt es auf dem Server nur einmal. Ihr bleibt angemeldet, bis ihr euch abmeldet. Das Solospiel geht ohne Konto.
+- **Weltchat:** Im Onlinespiel öffnet T den Chat. Enter sendet an alle Spieler, Esc schließt ihn. Die letzten 60 Nachrichten bleiben bis zum Neustart des Servers erhalten.
+- **Konten löschen:** Administratoren finden die Funktion unter Esc → Verwaltung (auch im Startmenü). Der exakte Kontoname muss zur Bestätigung eingegeben werden. Kontodaten und private Nachrichten werden gelöscht, öffentliche Beiträge behalten einen anonymen Autor und die Welt bleibt unverändert.
 - **Forum:** Wer eingeloggt ist, liest und schreibt das Forum direkt im Spiel, im Startmenü oder unter Esc. Zu einer Fehlermeldung kommen auf Wunsch ein Bild vom Spiel, die Version und der Ort.
 - **Verwaltung:** Der Admin ernennt im Startmenü oder unter Esc Moderatoren und sperrt oder entsperrt Konten. Moderatoren sperren höchstens 7 Tage und heben nur eigene Sperren auf. Wer gerade spielt, fliegt nach wenigen Sekunden raus.
 - **Charakter:** Unter „Charakter“ im Startmenü wählt ihr Name, Figur, Hautton, Hut und Weste. Mitspieler sehen euch so, der Name steht über der Figur.
@@ -140,6 +142,8 @@ Auf einem Gibeon OS Server legen diese beiden Befehle es an und fragen nach dem 
 curl -fsSLo hs-forum.py https://raw.githubusercontent.com/markuspinkall-ux/voxelklon/main/server_forum.py
 sudo python3 hs-forum.py
 ```
+
+Für neue Funktionen der Konto-API (z. B. Konten löschen ab 0.19.0) nach dem Release auch das Forum mit den beiden Befehlen oben aktualisieren; der Spielserver-Updater tauscht nur das Spiel aus.
 
 In `server.cfg` nennt `forum="…"` ein anderes Forum, `forum="aus"` schaltet Konten ab. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
 

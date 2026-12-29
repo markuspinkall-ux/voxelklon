@@ -22,5 +22,12 @@
     <p class="muted small">Registriert am <?= date('d.m.Y H:i', strtotime($user['created_at'])) ?> · <?= fmt_num($user['post_count']) ?> Beiträge</p>
     <div class="form-actions"><a class="btn" href="<?= acp_url('users') ?>">Zurück</a><button class="btn btn-primary" type="submit">Speichern</button></div>
   </form>
-  <form class="card-pad danger-zone" method="post" action="<?= acp_url('user', ['id' => $user['id']]) ?>" data-confirm="Benutzer endgültig löschen?"><?= csrf_field() ?><input type="hidden" name="do" value="delete"><button class="btn btn-danger" type="submit">Benutzer löschen</button> <span class="muted small">Nur ohne Beiträge möglich, sonst bitte sperren.</span></form>
+  <?php if ((int)$user['id'] !== (int)current_user()['id'] && !q('SELECT is_admin FROM usergroups WHERE id = ?', [$user['group_id']])->fetchColumn()): ?>
+  <form class="card-pad danger-zone" method="post" action="<?= acp_url('user', ['id' => $user['id']]) ?>" data-confirm="Spielerkonto endgültig löschen?">
+    <?= csrf_field() ?><input type="hidden" name="do" value="delete">
+    <p>Kontodaten, Profilbild und private Nachrichten werden endgültig gelöscht. Öffentliche Beiträge bleiben anonymisiert erhalten; die Spielwelt bleibt bestehen.</p>
+    <label class="field">Zur Bestätigung Benutzername eingeben<input type="text" name="bestaetigung" required maxlength="32" autocomplete="off"></label>
+    <button class="btn btn-danger" type="submit">Spielerkonto endgültig löschen</button>
+  </form>
+  <?php endif; ?>
 </section>

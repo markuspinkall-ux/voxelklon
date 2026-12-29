@@ -14,6 +14,7 @@ declare(strict_types=1);
  *   mitglieder     filter, suche, ids, seite (Moderation) → mitglieder, seiten
  *   rang           konto, moderator          (nur Admin)
  *   sperren        konto, tage (0 = dauerhaft), grund
+ *   konto_loeschen konto, bestaetigung       (nur Admin, Kontodaten endgültig entfernen)
  *   entsperren     konto
  *   protokoll      seite                     → eintraege, seiten
  * Ohne token, für den Spielserver:
@@ -410,10 +411,70 @@ function api_members(array $in): never
         $list[] = ['id' => (int)$r['id'], 'name' => $r['username'], 'rolle' => $r['is_admin'] ? 'admin' : ($r['is_moderator'] ? 'moderator' : 'mitglied'), 'zuletzt' => (int)$r['seen'],
             'gesperrt' => $banned, 'bis' => (int)$r['ends_at'], 'grund' => $banned ? (string)$r['reason'] : '', 'sperrer' => $banned ? (string)$r['by_name'] : '',
             'darf_rang' => $me['is_admin'] && $other && $r['status'] === 'active',
+            'darf_loeschen' => (bool)$me['is_admin'] && $other,
             'darf_sperren' => $other && !$banned && ($me['is_admin'] || !$r['is_moderator']),
             'darf_entsperren' => $banned && ($me['is_admin'] || (int)$r['by_user'] === (int)$me['id'])];
     }
     api_ok(['mitglieder' => $list, 'seite' => $pg['page'], 'seiten' => $pg['pages'], 'tage' => $me['is_admin'] ? 0 : MOD_BAN_DAYS]);
+}
+
+/** Kontodaten endgültig entfernen. Öffentliche Beiträge bleiben unter einem nicht anmeldbaren Ersatzautor.
+ *  Kein Admin und kein technisches Konto darf gelöscht werden. Die ID des ursprünglichen Kontos wird nie wiederverwendet.
+ */
+function delete_player_account(int $id, int $actor, string $confirmation): void
+{
+    // DDL (CREATE TABLE IF NOT EXISTS) darf nicht innerhalb der Transaktion ausgeführt werden.
+    game_tables();
+    api_tables();
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $me = q(API_USER . 'WHERE u.id = ? FOR UPDATE', [$actor])->fetch();
+        $target = q(API_USER . 'WHERE u.id = ? FOR UPDATE', [$id])->fetch();
+        if (!$me || !$me['is_admin'] || $me['status'] !== 'active' || !$target || $id === $actor || $target['is_admin'] || $target['password_hash'] === '') {
+            throw new DomainException('Dieses Konto darf nicht gelöscht werden.');
+        }
+        if ($confirmation !== $target['username']) {
+            throw new DomainException('Gib zur Bestätigung den genauen Benutzernamen ein.');
+        }
+        $posts = (int)q('SELECT COUNT(*) FROM posts WHERE user_id = ?', [$id])->fetchColumn();
+        $threads = (int)q('SELECT COUNT(*) FROM threads WHERE user_id = ?', [$id])->fetchColumn();
+        if ($posts > 0 || $threads > 0) {
+            // Der Name mit # ist für normale Registrierungen nicht zulässig. Keine echten Zugangsdaten speichern.
+            $alias = 'Gelöschtes Konto #' . $id;
+            $email = 'deleted-' . bin2hex(random_bytes(16)) . '@invalid.example';
+            q("INSERT INTO users (username,email,password_hash,group_id,status,post_count) VALUES (?,?,'',6,'banned',?)", [$alias, $email, $posts]);
+            $replacement = (int)$pdo->lastInsertId();
+            q('UPDATE posts SET user_id = ?, ip = NULL WHERE user_id = ?', [$replacement, $id]);
+            q('UPDATE threads SET user_id = ? WHERE user_id = ?', [$replacement, $id]);
+            q('UPDATE threads SET last_post_user_id = ? WHERE last_post_user_id = ?', [$replacement, $id]);
+        } else {
+            q('UPDATE threads SET last_post_user_id = NULL WHERE last_post_user_id = ?', [$id]);
+        }
+        // Fremdschlüssel löschen Token, Tickets, Avatar, private Nachrichten und Moderatorenrechte mit.
+        q('DELETE FROM users WHERE id = ?', [$id]);
+        mod_log('Spielerkonto #' . $id . ' gelöscht');
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+function api_account_delete(array $in): never
+{
+    $me = api_staff($in);
+    if (!$me['is_admin']) {
+        api_fail('rechte', 'Konten darf nur ein Admin löschen.', 403);
+    }
+    try {
+        delete_player_account(api_int($in, 'konto'), (int)$me['id'], api_text($in, 'bestaetigung'));
+    } catch (DomainException $e) {
+        api_fail('eingabe', $e->getMessage(), 422);
+    }
+    api_ok();
 }
 
 function api_rank(array $in): never
@@ -487,6 +548,13 @@ function api_accounts(array $in): never
     if ($ids) {
         foreach (q(API_USER . 'WHERE u.id IN (' . implode(',', $ids) . ')')->fetchAll() as $u) {
             $list[] = api_account($u) + ['gesperrt' => account_blocked($u) !== null];
+        }
+    }
+    // Nur eine erfolgreiche Datenbankantwort darf dem Spielserver ein fehlendes Konto melden.
+    $found = array_column($list, 'id');
+    foreach ($ids as $id) {
+        if ($id > 0 && !in_array($id, $found, true)) {
+            $list[] = ['id' => $id, 'name' => '', 'rolle' => '', 'gesperrt' => true, 'geloescht' => true];
         }
     }
     api_ok(['konten' => $list]);

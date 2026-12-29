@@ -13,6 +13,7 @@ signal got(item: String, n: int)
 signal inv_changed
 signal slept
 signal ended(reason: String)
+signal chat_changed
 signal answered(text: String)   # Antwort auf einen Wunsch rund ums Bündnis
 
 var is_server := true
@@ -56,6 +57,10 @@ var players := {}   # Peer-Nummer → Player
 var roster := {}    # Peer-Nummer → {name, skin}
 var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
 var ready_to_play := false
+const CHAT_MAX := 240
+const CHAT_HISTORY := 60
+var chat_history: Array = []
+var chat_last := {}    # nur Server: letzte Nachricht eines Spielers
 var dead_crabs := {}
 var slain := {}          # Server: wann das Krokodil einer Insel erlegt wurde, unter -1 minus Nummer der Krake, unter 1000 plus Nummer ein Hai
 
@@ -1045,6 +1050,35 @@ func srv_hello(pname: String, version: String, password: String, pid: String, lo
 			return
 	_enter(id, pname, pid, crew, look)
 
+# --- Globaler Chat ---------------------------------------------------------------
+
+## Nur bereits beigetretene Spieler dürfen schreiben. Name und Zeit kommen vom Server.
+@rpc("any_peer", "reliable")
+func srv_chat(text: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_server or not Net.online or not roster.has(id) or not stats.has(id) or text.length() > CHAT_MAX:
+		return
+	var clean := RegEx.create_from_string("[\\p{Cc}\\p{Cf}]").sub(text, " ", true).strip_edges()
+	if clean == "":
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(chat_last.get(id, -1000)) < 1000:
+		return
+	chat_last[id] = now
+	_all("cl_chat", [{"name": roster[id].name, "text": clean, "time": int(Time.get_unix_time_from_system())}])
+
+@rpc("authority", "reliable")
+func cl_chat(entry: Dictionary) -> void:
+	chat_history.append(entry)
+	if chat_history.size() > CHAT_HISTORY:
+		chat_history.pop_front()
+	chat_changed.emit()
+
+@rpc("authority", "reliable")
+func cl_chat_history(entries: Array) -> void:
+	chat_history = entries.slice(maxi(0, entries.size() - CHAT_HISTORY))
+	chat_changed.emit()
+
 # --- Verwaltung ---
 
 signal staff_changed
@@ -1066,7 +1100,10 @@ func _check_accounts() -> void:
 		if s.is_empty():
 			continue
 		ranks[id] = s.rolle
-		if s.gesperrt:
+		if s.get("geloescht", false):
+			_peer_left(id)
+			_turn_away(id, "Dein Konto wurde gelöscht.")
+		elif s.gesperrt:
 			_peer_left(id)
 			_turn_away(id, "Dein Konto ist gesperrt. Tritt noch einmal bei, dann siehst du, wie lange und warum.")
 
@@ -1152,6 +1189,8 @@ func _enter(id: int, pname: String, pid: String, crew: int, look: Dictionary) ->
 
 @rpc("authority", "reliable")
 func cl_denied(why: String) -> void:
+	if why == "Dein Konto wurde gelöscht.":
+		Account._forget()
 	ended.emit(why)
 
 @rpc("authority", "reliable")
@@ -1210,6 +1249,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	treasure.send(id)
 	zones.greet(id)
 	_muster(id)
+	_one(id, "cl_chat_history", [chat_history])
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
@@ -1225,6 +1265,7 @@ func _peer_left(id: int) -> void:
 	roster.erase(id)
 	stats.erase(id)
 	ranks.erase(id)
+	chat_last.erase(id)
 	_all("cl_roster", [roster])
 	_share_crews()
 	_tidy_invites()

@@ -29,7 +29,7 @@ function page_api(): void
         'ausloggen' => 'api_logout', 'ticket' => 'api_ticket', 'pruefen' => 'api_check',
         'foren' => 'api_forums', 'themen' => 'api_threads', 'thema' => 'api_posts', 'bild' => 'api_image', 'schreiben' => 'api_new_thread', 'antworten' => 'api_reply',
         'stand' => 'api_state', 'loeschen' => 'api_delete', 'mitglieder' => 'api_members', 'rang' => 'api_rank', 'sperren' => 'api_ban', 'entsperren' => 'api_unban',
-        'protokoll' => 'api_log', 'konten' => 'api_accounts'];
+        'protokoll' => 'api_log', 'konten' => 'api_accounts', 'konto_loeschen' => 'api_account_delete'];
     $handler = $actions[(string)($_GET['do'] ?? '')] ?? null;
     if ($handler === null) {
         api_fail('unbekannt', 'Diese Funktion gibt es nicht.', 404);

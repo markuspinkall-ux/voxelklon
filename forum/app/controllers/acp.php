@@ -225,6 +225,9 @@ function acp_users(): void
         $me = (int)current_user()['id'];
         $ids = array_values(array_filter($ids, fn($i) => $i !== $me));
         if ($ids) {
+            $ids = array_map('intval', q("SELECT id FROM users WHERE password_hash <> '' AND id IN (" . implode(',', $ids) . ")")->fetchAll(PDO::FETCH_COLUMN));
+        }
+        if ($ids) {
             $in = implode(',', $ids);
             game_tables();
             $action = input('action');
@@ -249,6 +252,7 @@ function acp_users(): void
         'banned' => "u.status = 'banned'",
         default => '1=1',
     };
+    $where = "u.password_hash <> '' AND ($where)";
     $params = [];
     if (($term = input('q')) !== '') {
         $where .= ' AND (u.username LIKE ? OR u.email LIKE ?)';
@@ -262,18 +266,16 @@ function acp_users(): void
 
 function acp_user(): void
 {
-    $user = q('SELECT * FROM users WHERE id = ?', [input_int('id')])->fetch() ?: not_found();
+    $user = q("SELECT * FROM users WHERE id = ? AND password_hash <> ''", [input_int('id')])->fetch() ?: not_found();
     $errors = [];
     if (is_post()) {
         if (input('do') === 'delete') {
-            if ((int)$user['id'] === (int)current_user()['id']) {
-                $errors[] = 'Du kannst dich nicht selbst löschen.';
-            } elseif ((int)$user['post_count'] > 0 || q('SELECT 1 FROM posts WHERE user_id = ?', [$user['id']])->fetchColumn()) {
-                $errors[] = 'Benutzer mit Beiträgen können nicht gelöscht werden. Sperre das Konto stattdessen.';
-            } else {
-                q('DELETE FROM users WHERE id = ?', [$user['id']]);
-                flash('success', 'Benutzer gelöscht.');
+            try {
+                delete_player_account((int)$user['id'], (int)current_user()['id'], input('bestaetigung'));
+                flash('success', 'Spielerkonto gelöscht.');
                 redirect(acp_url('users'));
+            } catch (DomainException $e) {
+                $errors[] = $e->getMessage();
             }
         } else {
             $group = input_int('group_id');

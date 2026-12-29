@@ -112,6 +112,35 @@ jobs:
           name: hijacked-ship
           path: build/paket/
 
+  konto_datenbank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root-only
+          MARIADB_DATABASE: hijacked_test
+          MARIADB_USER: hijacked_test
+          MARIADB_PASSWORD: ci-local-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP und Datenbanktreiber installieren
+        run: sudo apt-get update -q && sudo apt-get install -yq php-cli php-mysql php-mbstring
+      - name: PHP-Dateien prüfen
+        run: find forum -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Kontolöschung mit echten Fremdschlüsseln prüfen
+        env:
+          HS_TEST_DB: hijacked_test
+          HS_TEST_PORT: ${{ job.services.mariadb.ports[3306] }}
+          HS_TEST_PASSWORD: ci-local-only
+        run: php tests/konto_loeschen.php
+
   windows:
     # Startet die fertige Windows-Fassung auf einem echten Windows und prüft den Eintrag im Startmenü.
     needs: bauen
@@ -132,7 +161,7 @@ jobs:
 
   veroeffentlichen:
     # Legt für jede neue Versionsnummer in project.godot ein eigenes Release an. Vorhandene bleiben unberührt.
-    needs: [bauen, windows]
+    needs: [bauen, windows, konto_datenbank]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
