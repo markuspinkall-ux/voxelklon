@@ -74,8 +74,9 @@ func _ready() -> void:
 	var at := Vector3.ZERO
 	await hold("furnace")
 	for i in 6000:
-		at = g.home.coast_at(i * 0.7, -16.0 - (i % 9))
-		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
+		var wide := i >= 3000   # Bäume und Steine stehen jedes Mal woanders: Ist alles Ebene besetzt, darf es etwas schräger sein
+		at = g.home.coast_at(i * 0.7, -12.0 - (i % 30) if wide else -16.0 - (i % 9))
+		if at.y > 2.4 and at.y < (9.0 if wide else 7.0) and g.home.slope(at.x, at.z, 3.0) < (0.6 if wide else 0.4) and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
 			await go(at, Vector3(0, 0, 3.0))
 			await aim(at)
 			await frames(6)
