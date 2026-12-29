@@ -39,8 +39,8 @@ func earth(at: Vector3, inland: Vector3) -> void:
 		await go(at, way)
 		await aim(p.position + inland)
 		await frames(4)
-		# Ein Grasbüschel oder Stein davor, oder der Blick trifft am Hang doch näher an Quelle oder Palme als gerechnet
-		if ["ernten", "aufheben", "Zu nah"].any(func(w): return w in hud.prompt.text):
+		# Ein Grasbüschel oder Stein davor, oder der Blick trifft am Hang doch näher an Quelle, Palme oder Strand als gerechnet
+		if ["ernten", "aufheben", "Zu nah", "weiter oben"].any(func(w): return w in hud.prompt.text):
 			continue
 		check("Erde stechen" in hud.prompt.text, "Im Gras steht: %s" % hud.prompt.text)
 		await mouse(MOUSE_BUTTON_LEFT)
@@ -72,16 +72,22 @@ func _ready() -> void:
 	check(have("furnace") == 1 and have("ore") == 5, "Ofen, Erz, Stein und Bambus im Rucksack")
 	# Einen ebenen Platz im Gras suchen, an dem der Ofen auch wirklich stehen darf
 	var at := Vector3.ZERO
+	var free := false
 	await hold("furnace")
 	for i in 6000:
 		at = g.home.coast_at(i * 0.7, -16.0 - (i % 9))
-		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.position.distance_to(at) > 4.0):
+		if at.y > 2.4 and at.y < 7.0 and g.home.slope(at.x, at.z, 3.0) < 0.4 and g.no_dirt(at) == "" and g.things.values().all(func(t): return t.def.has("soft") or t.def.kind == "pickup" or t.type in ["palm", "bamboo"] or t.position.distance_to(at) > 4.0):
+			for t in g.things.values():   # sonst gibt es auf dicht bewachsenen Inseln keinen Platz
+				if t.type in ["palm", "bamboo"] and t.position.distance_to(at) < 4.0:
+					g.cl_gone(t.id, false)
 			await go(at, Vector3(0, 0, 3.0))
 			await aim(at)
 			await frames(6)
 			if p.spot.get("why", "-") == "":
+				free = true
 				break
 			print("Kein Platz für den Ofen: ", p.spot.get("why", "kein Umriss"))
+	check(free, "Ein freier Platz für den Ofen")
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(30)
 	check(g.things.values().any(func(t): return t.type == "furnace") and have("furnace") == 0, "Ofen aufgestellt")
