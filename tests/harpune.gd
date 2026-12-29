@@ -122,6 +122,9 @@ func _others() -> void:
 
 func _cook() -> void:
 	put(g.terrain.coast_at(0.5, -6.0) + Vector3.UP * 0.2)
+	for c in g.crabs.values():   # sonst kommt manchmal ein Krokodil, eine Schlange oder eine Krabbe, während es brät
+		c.queue_free()
+	g.crabs.clear()
 	g._spawn("fire", p.position + Vector3(1.2, 0, 0), 0.0, 0, 1.0, null, 1)
 	var fire: Thing = all(func(t): return t.type == "fire")[0]
 	g.stats[1].hunger = 30.0
