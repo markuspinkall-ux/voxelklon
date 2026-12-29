@@ -141,6 +141,11 @@ func _ready() -> void:
 	over.set_anchors_preset(Control.PRESET_FULL_RECT)
 	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(over)
+	var foe := FoeBar.new()
+	foe.game = game
+	foe.set_anchors_preset(Control.PRESET_FULL_RECT)
+	foe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(foe)
 	blur = ColorRect.new()   # liegt unter allen Anzeigen, nur die Welt verschwimmt
 	blur.set_anchors_preset(Control.PRESET_FULL_RECT)
 	blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -545,6 +550,7 @@ Strg   abtauchen. Unter Wasser schwimmst du dahin, wohin du schaust
 Linke Maustaste   schlagen, ernten, stechen, schießen, bauen
 Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas schauen, Schatzkarte ansehen
 E   aufheben, benutzen, braten, am Schiff bauen
+Rote Linie auf dem Meer   Seemonster-Zone. Hinein geht es nur mit Kanonen, J sagt ja, N nein
 Tab oder I   Rucksack und Handwerk
 1 bis 9, Mausrad   Schnellleiste
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
@@ -726,6 +732,11 @@ func _input(e: InputEvent) -> void:
 			if (has_chart() or game.base != Vector3.INF) and not pause.visible:
 				map.visible = not map.visible
 		KEY_J, KEY_N:
+			var ask := game.zones.asking()
+			if not ask.is_empty() and ask.mine and not pause.visible and not crews.visible:
+				game.zones.answer(e.physical_keycode == KEY_J)
+				get_viewport().set_input_as_handled()
+				return
 			if game.invited.is_empty() or pause.visible:
 				return
 			if e.physical_keycode == KEY_J:   # erst zeigen, was sich ändert
@@ -851,8 +862,18 @@ func _process(_dt: float) -> void:
 		cursor.global_position = root.get_global_mouse_position()
 	if not p.alive():
 		big.text = "Du bist gestorben.\nZurück in %d s" % ceili(-p.hp)
+	elif not game.zones.asking().is_empty() and not map.visible and not bag.visible and not crews.visible:
+		big.text = _zone_text(game.zones.asking())
 	else:
 		big.text = "" if game.invited.is_empty() or crews.visible else "%s lädt dich ins Bündnis „%s“ ein\nJ  ansehen, N  ablehnen" % [game.invited.by, game.invited.name]
+
+func _zone_text(a: Dictionary) -> String:
+	if a.why != "":
+		return a.why + ("\nN  verstanden" if a.mine else "")
+	if not a.mine:
+		return "Seemonster-Zone „%s“\n%s am Steuer entscheidet, ob ihr hineinfahrt" % [a.z.name, game.roster.get(game.helmsman(), {}).get("name", "Wer")]
+	var n := _balls(game.big)
+	return "Seemonster-Zone „%s“\nHier lauert ein %s. Wollt ihr sie betreten?\nJ  ja, hineinfahren     N  nein, abdrehen\n%s" % [a.z.name, a.z.foe, "Kanonenkugeln an Bord: %d%s" % [n, ", das wird knapp" if n < 30 else ""]]
 
 func _tear_text(p: Player) -> String:
 	if p.doomed.is_empty() or not game.things.has(p.doomed[0]):
@@ -953,7 +974,7 @@ func _hint(p: Player) -> String:
 		if game.helmsman() == p.peer:
 			if ship.data.get("anchor", false):
 				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
-			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ("G  Breitseite zu der Seite, auf die du schaust (Kugeln: %d)" % _balls(ship) if ship.data.aboard.size() == 1 and not ship.data.get("guns", {}).is_empty() and not game.battle.raiders.is_empty() else "")
+			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ("G  Breitseite zu der Seite, auf die du schaust (Kugeln: %d)" % _balls(ship) if ship.data.aboard.size() == 1 and not ship.data.get("guns", {}).is_empty() and (not game.battle.raiders.is_empty() or game.zones.foe(p.position) != null) else "")
 		if p.climb >= 0.0:
 			return "W  hinauf, S  hinunter"
 		if Battle.leak_at(ship, p.deck) >= 0:

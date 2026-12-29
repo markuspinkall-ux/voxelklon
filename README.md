@@ -41,7 +41,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | 1 bis 9, Mausrad | Schnellleiste |
 | Q | Gegenstand fallen lassen |
 | B | Hausbau: 1 bis 9 wählt das Teil, R dreht, Taste 0 reißt ab und gibt alle Rohstoffe zurück |
-| J, N | Einladung in ein Bündnis ansehen oder ablehnen |
+| J, N | Einladung in ein Bündnis ansehen oder ablehnen, an der roten Linie in die Seemonster-Zone fahren oder nicht |
 | F1, Esc | Hilfe, Pause |
 
 ## Handwerk
@@ -60,7 +60,7 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 | Holzkiste | 15 Holz, 3 Erz |
 
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
-- **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie, töten kann sie nur die Harpune. Im tiefen Wasser lauert ein Krake: Vor jedem Schlag holt er aus, nach acht Speerhieben ist er tot und gibt ein Fläschchen Tinte. Delfine und der Blauwal sind friedlich.
+- **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie, töten kann sie nur die Harpune. Im tiefen Wasser lauert ein Krake: Vor jedem Schlag holt er aus, nach acht Speerhieben ist er tot und gibt ein Fläschchen Tinte. Delfine, der Blauwal und die Meeresschildkröten an den Riffen sind friedlich. Rund um jede Insel liegen sechs große Korallenriffe mit Fischschwärmen.
 - **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe, außer der eigene Einmaster liegt woanders: Dann kommt man damit übers offene Meer zu ihm. Karte und Radar zeigen, wo er liegt.
 - **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein. Steinwände verstärken fertige Holzwände: Sie kosten gesammelte Steine, und die Holzwand dahinter lässt sich erst abreißen, wenn der Stein weg ist. Hohe und halbhohe Steinwände haben je ein eigenes Feld (8 und 9). **Lücken:** Wer mit Wand, Boden oder Dach auf ein Loch zielt, bekommt ein Passstück in genau dieser Form, bezahlt wird nach Fläche. Verwinkelte Löcher brauchen mehrere Klicks.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
@@ -154,12 +154,16 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/tiere.gd   # Schlangen und Krokodile
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/papageien.gd   # Papageien
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/gefecht.gd   # Kanonen, Lecks, feindliches Schiff
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/riff.gd      # Riffe und Schildkröten
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd   # Stollen und alte Spielstände
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd      # Schmelzofen, Lehm, Skelette, Wurstfinger
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/saebel.gd   # Säbel, Patronen, Rum
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/kiste.gd  # Holzkiste, kaputt schlagen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/wellen.gd  # Seegang, Brecher, Schwimmen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/brecher.gd  # Folgen der Brecher
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/seemonster.gd  # Seemonster-Zone und Riesenkrake
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --zone --bot=res://tests/seemonster_allein.gd  # Kampf allein, alter Spielstand
+sh tests/seemonster.sh                           # zwei Bündnisse, eins kämpft, eins wartet
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/krake.gd  # Krake und Tinte
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/harpune.gd  # Harpune und Haifischsteak
 xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd  # Schatzkarte, Flagge gestalten, Spielstände

@@ -338,7 +338,7 @@ const FAINT := """
 shader_type spatial;
 render_mode depth_draw_always, shadows_disabled;
 void fragment() {
-	float rim = pow(1.0 - max(dot(normalize(NORMAL), normalize(VIEW)), 0.0), 1.6);
+	float rim = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 1.6);
 	ALBEDO = vec3(0.55, 0.8, 0.95);
 	EMISSION = vec3(0.2, 0.45, 0.6) * (0.15 + rim);
 	ROUGHNESS = 0.7;
@@ -547,7 +547,7 @@ func _sail(dt: float) -> void:
 	# Mit dem Seegang heben und neigen. Weil sich das ganze Schiff bewegt, gehen Besatzung, Kanonen und Laderaum mit.
 	var wave := Waves.pose(position, rotation.y, 7.5, 2.6, 0.85)
 	var hit := Waves.breaker(id, position) if not data.has("sinking") else {}
-	var push := Waves.jolt(hit, rotation.y)
+	var push := Waves.jolt(hit, rotation.y) + game.zones.sway(self)
 	_ride((wave + Vector3(0, push.x, push.y)) * (1.0 - smoothstep(0.0, 4.0, drown)))
 	if model == null:
 		return

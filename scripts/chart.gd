@@ -54,6 +54,54 @@ func _isle(t: Terrain, at: Vector2, k: float) -> void:
 	elif not t.seen:
 		draw_arc(at, r + 3.0, 0, TAU, 32, Color(NEW, 0.55 + 0.45 * sin(beat * 3.0)), 2.0, true)
 
+## Seemonster-Zone auf der großen Karte: roter Kreis mit Krake
+func _zone(at: Vector2, r: float, z: Dictionary) -> void:
+	var glow := 0.6 + 0.4 * sin(beat * 2.2)
+	draw_circle(at, r, Color(0.75, 0.05, 0.04, 0.22 + 0.08 * glow))
+	draw_arc(at, r + 1.5, 0, TAU, 64, Color(1, 0.1, 0.06, 0.35 * glow), 6.0, true)
+	draw_arc(at, r, 0, TAU, 64, Color(1, 0.22, 0.14), 2.0, true)
+	_beast(at, r * 0.62)
+	_write(at + Vector2(0, r + 17), z.name, 13, Color(1, 0.45, 0.36))
+	var e: Dictionary = game.zones.state.get(z.nr, {})
+	var busy := ""
+	if e.get("crew", 0) != 0:
+		busy = "ihr seid drin" if e.crew == game.crew_of(game.me) else "besetzt: „%s“" % game.crews.get(e.crew, {}).get("name", "")
+	elif game.zones.again.get("%d/%d" % [z.nr, game.crew_of(game.me)], 0.0) > game.clock:
+		busy = "besiegt, bald wieder da"
+	if busy != "":
+		_write(at + Vector2(0, r + 32), busy, 12, Color(1, 0.7, 0.55))
+
+func _beast(at: Vector2, r: float) -> void:
+	var c := Color(1, 0.32, 0.22)
+	draw_circle(at - Vector2(0, r * 0.3), r * 0.42, c)
+	for i in 6:
+		var x := (i - 2.5) / 2.5
+		var pts := PackedVector2Array()
+		for j in 7:
+			var u := j / 6.0
+			pts.append(at + Vector2(x * r * (0.25 + 0.6 * u) + sin(u * 5.0 + i) * r * 0.1, u * r * 0.85))
+		draw_polyline(pts, c, maxf(1.5, r * 0.13), true)
+	for s in [-1, 1]:
+		draw_circle(at + Vector2(s * r * 0.16, -r * 0.22), maxf(1.0, r * 0.08), Color(0.15, 0.02, 0.02))
+
+## Dasselbe auf dem Radar, am Rand abgeschnitten
+func _zone_near(at: Vector2, r: float, c: Vector2, most: float) -> void:
+	if at.length() > most + r:
+		return
+	var ring := PackedVector2Array()
+	for i in 65:
+		ring.append(at + Vector2.from_angle(i * TAU / 64) * r)
+	var disc := PackedVector2Array()
+	for i in 64:
+		disc.append(Vector2.from_angle(i * TAU / 64) * most)
+	for part in Geometry2D.intersect_polygons(ring.slice(0, 64), disc):
+		draw_colored_polygon(Transform2D(0, c) * part, Color(0.75, 0.05, 0.04, 0.3))
+	for i in 64:
+		if ring[i].length() < most and ring[i + 1].length() < most:
+			draw_line(c + ring[i], c + ring[i + 1], Color(1, 0.22, 0.14, 0.7 + 0.3 * sin(beat * 2.2)), 2.0, true)
+	if at.length() < most - 8.0:
+		_beast(c + at, 9.0)
+
 func _radar(p: Player) -> void:
 	var c := Vector2(size.x / 2, size.x / 2)
 	var r := size.x / 2 - 4.0
@@ -69,6 +117,8 @@ func _radar(p: Player) -> void:
 	var sweep := beat * 1.4
 	for i in 14:
 		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.5, 0.95, 0.75, 0.2 - i * 0.014), 2.0)
+	for z in game.zones.list:
+		_zone_near((z.mid - me).rotated(spin) * k, z.r * k, c, r - 4.0)
 	var next: Terrain = null
 	var best := 1e9
 	for t in game.isles:
@@ -200,6 +250,8 @@ func _map(p: Player) -> void:
 		draw_line(c + Vector2(i, -3000) * k, c + Vector2(i, 3000) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
 		draw_line(c + Vector2(-3000, i) * k, c + Vector2(3000, i) * k, Color(0.6, 0.85, 0.8, 0.1), 1.0)
 	draw_arc(c, Isles.EDGE * k, 0, TAU, 128, Color(0.72, 0.52, 0.26, 0.7), 2.0, true)
+	for z in game.zones.list:
+		_zone(c + z.mid * k, z.r * k, z)
 	var n := 0
 	for t in game.isles:
 		var at := c + t.mid * k

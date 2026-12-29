@@ -279,7 +279,7 @@ render_mode cull_disabled, shadows_disabled, depth_draw_never;
 varying vec2 at;
 void vertex() { at = VERTEX.xy; }
 void fragment() {
-	float side = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.0);
+	float side = pow(clamp(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 3.0);
 	float d = at.x + at.y * 0.8;
 	float streak = smoothstep(0.95, 1.0, d) * (1.0 - smoothstep(1.17, 1.22, d)) + smoothstep(1.29, 1.32, d) * (1.0 - smoothstep(1.38, 1.41, d));
 	ALBEDO = vec3(0.78, 0.9, 0.95);

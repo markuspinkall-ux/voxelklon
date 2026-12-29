@@ -52,6 +52,8 @@ sketchfab.com/3d-models/harpoon-rifle-5456adeff51947d5bf66a4563bb3821f
 sketchfab.com/3d-models/human-skeleton-asset-9bf40875ede942a9b990099b3489f683
 „Ink Bottle“ von Moons, ohne Feder
 sketchfab.com/3d-models/ink-bottle-107029c71573471e8cfae9467e889ecc
+„Kraken v2“ von lawtrigg, Farben, Haut und Gelenke überarbeitet
+sketchfab.com/3d-models/kraken-v2-4691fa1b881b4d43936b706f18dba169
 „Lurker - Rigged and Animated“ von HighPolyDensity (Greeble3d)
 sketchfab.com/3d-models/lurker-rigged-and-animated-28b3e1a216904de7ad212368fb9d8f59
 „Medieval Study Setup“ von arnart204
@@ -153,6 +155,7 @@ Figuren Barbar und Zwerg (CC0) von Grab3D, grab3d.com: „Barbarian“ und „Dw
 
 Speer, Stein, Holz, Seil und Kleinteile: für dieses Spiel erzeugt (tools/make_models.gd).
 Fischschwärme im flachen Wasser: für dieses Spiel erzeugt (tools/make_fish.py).
+Meeresschildkröte: für dieses Spiel erzeugt (tools/make_turtle.py).
 Haifischsteak: für dieses Spiel erzeugt (tools/make_steak.py).
 Logo „Hijacked Ship“, Himmelsfoto und Musikstück: von Markus gestellt. Foto dem Dateinamen nach von Unsplash,
 Musik im Menü dem Dateinamen nach „Pirate Music“ von audiodollar (Pixabay).

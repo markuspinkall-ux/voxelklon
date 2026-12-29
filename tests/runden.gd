@@ -333,6 +333,11 @@ func _ready() -> void:
 		for k in 24:
 			var q: Vector2 = Vector2.from_angle(k * TAU / 24) * r
 			var y := g.terrain.height(q.x, q.y) + 0.45
+			# Am Hang ragte sonst die Erde durch den Hausboden, und Fallengelassenes läge auf ihr
+			var peak := -INF
+			for i in 77:
+				peak = maxf(peak, g.terrain.height(q.x + (i % 7) * 0.5 - 1.5, q.y + (i / 7) * 0.6 - 1.5))
+			y = maxf(y, peak)
 			put(Vector3(q.x + 2.5, y, q.y))
 			var here := Vector3(q.x, y, q.y)
 			if base != Vector3.INF or g.check_place("h_floor", here, 0.0, 0, p.position) != "":
