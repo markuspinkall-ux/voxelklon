@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.14.0",
+    "titel": "Häuser ohne Lücken",
+    "neu": [
+      "Lücken im Haus lassen sich schließen: Mit Wand, Boden oder Dach auf das Loch zielen, das Holz passt sich in Größe und Form an. Auch schmale Spalten, schräge Stellen am Dach und Lücken zwischen gedrehten Häusern gehen zu",
+      "Halbhohe Steinwände haben ein eigenes Feld im Baumenü, gleich neben den hohen",
+      "Lehm in die Hand nehmen und eine Holzwand anklicken: Schon ist sie verputzt, ganz ohne Baumenü"
+    ],
+    "verbessert": [
+      "Passstücke kosten nur so viel, wie sie groß sind, und beim Abreißen gibt es genau das zurück",
+      "Stein und Lehm gehen jetzt auf beide Seiten einer Holzwand, und über einer halbhohen Steinwand hält auch Lehm"
+    ],
+    "behoben": [
+      "Zwischen zwei Wänden übereinander bleibt kein Spalt mehr offen, auch nicht in alten Häusern"
+    ]
+  },
+  {
     "version": "0.13.0",
     "titel": "Harpune und Haifischsteak",
     "neu": [
