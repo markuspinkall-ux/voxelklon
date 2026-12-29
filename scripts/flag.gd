@@ -1,6 +1,6 @@
 class_name Flag
 extends Node3D
-## Flagge am Strand einer Insel, die einem Bündnis gehört. Nur zum Ansehen, jeder Rechner stellt sie selbst auf. Das Bild zeichnet FlagFace.
+## Flagge eines Bündnisses neben seiner Basis, ohne Haus und Hängematte am Strand seiner Insel. Nur zum Ansehen, jeder Rechner stellt sie selbst auf. Das Bild zeichnet FlagFace.
 
 const SIZE := Vector2(3.2, 2.0)
 const MAST := 6.0
@@ -22,6 +22,8 @@ void fragment() {
 var face: Texture2D   # das fertige Tuch, siehe Game.flag_of
 var crew := 0
 var foe := false
+var base := Vector3.INF   # Hängematte oder Haus, neben dem sie steht
+var tight := false        # nur dort war Platz, wo das Tuch einer Palme nahe kommt
 
 func _ready() -> void:
 	var wood := StandardMaterial3D.new()

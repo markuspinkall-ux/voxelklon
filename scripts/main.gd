@@ -21,6 +21,7 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		_begin()
+		_bot()
 		return
 	if Net.args.has("startmenu"):   # nur eintragen oder entfernen, ohne zu spielen
 		Cfg.menu_entry = Net.args["startmenu"] != "aus"
@@ -43,6 +44,10 @@ func _ready() -> void:
 		play_solo()
 	elif Net.args.has("join"):
 		Net.enter()
+	_bot()
+
+## Automatische Prüfungen aus tests/
+func _bot() -> void:
 	if Net.args.has("bot") and ResourceLoader.exists(Net.args["bot"]):
 		add_child(load(Net.args["bot"]).new())
 
