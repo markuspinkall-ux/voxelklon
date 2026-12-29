@@ -1,18 +1,22 @@
 class_name Shoals
 extends Node3D
-## Fischschwärme im flachen Wasser der Insel, an der man gerade ist. Reine Zierde: Sie haben keinen Körper, deshalb trifft
+## Fischschwärme im flachen Wasser und über den Riffen der Insel, an der man gerade ist. Reine Zierde: Sie haben keinen Körper, deshalb trifft
 ## sie kein Speer, und jeder Rechner lässt seine eigenen schwimmen. Die Fische zum Jagen stehen in fish.gd.
 
-const COUNT := 7
+const COUNT := 20            # die ersten beiden Drittel an den Riffen, die übrigen dicht am Ufer
+const AT_REEF := 12
 const KINDS := {   # Länge in Metern, Fische je Schwarm, Tempo, wie weit der Schwarm auseinandergeht
-	"tang_yellow": {"len": 0.22, "n": [10, 16, 22], "speed": 0.55, "wide": 1.05},
-	"tang_blue": {"len": 0.23, "n": [8, 12, 16], "speed": 0.55, "wide": 1.0},
-	"idol": {"len": 0.21, "n": [4, 6, 8], "speed": 0.45, "wide": 0.8},
-	"clownfish": {"len": 0.12, "n": [4, 6, 8], "speed": 0.3, "wide": 0.6},
+	"tang_yellow": {"len": 0.22, "n": [26, 42, 60], "speed": 0.55, "wide": 1.7},
+	"tang_blue": {"len": 0.23, "n": [22, 34, 48], "speed": 0.55, "wide": 1.6},
+	"idol": {"len": 0.21, "n": [10, 15, 20], "speed": 0.45, "wide": 1.3},
+	"clownfish": {"len": 0.12, "n": [10, 15, 20], "speed": 0.3, "wide": 0.95},
 }
 const OUT := [4.5, 9.0]      # Abstand vom Ufer: 0,6 bis 1,2 m Wasser
+const REEF_OUT := 17.5       # weiter hinaus ziehen auch die Riffschwärme nicht: 2,3 m Wasser
 const SHY := 2.6             # wer näher kommt, scheucht sie auf
 const AWAY := 42.0           # weiter weg stehen sie still und man sieht sie nicht
+const NEAR := 11.0           # weiter weg genügt jedes dritte Bild
+const FINE := 5.5            # und weiter weg als das ein einfacheres Netz
 const MIN_DEEP := 0.45       # flacher wird es ihnen nie
 
 const SHADER := """
@@ -36,6 +40,12 @@ void fragment() {
 
 class Shoal:
 	var kind := ""
+	var reef: Reef                     # leer: zieht am Ufer entlang
+	var floor_up := 0.0                # so hoch ist der Fels unter dem Schwarm
+	var owed := 0.0                    # Zeit, die er in der Ferne noch nachholt
+	var fine: Mesh
+	var plain: Mesh
+	var out := PackedFloat32Array()    # Lage und Takt aller Fische für die Grafikkarte
 	var show: MultiMeshInstance3D
 	var mid := Vector3.ZERO
 	var goal := Vector3.ZERO
@@ -51,6 +61,7 @@ var game: Game
 var isle: Terrain
 var shoals: Array[Shoal] = []
 var clock := 0.0
+var turn := 0        # zählt die Bilder
 var mats: Array[ShaderMaterial] = []
 var threats: Array[Vector4] = []    # Ort und Abstand, den sie halten
 
@@ -72,7 +83,7 @@ func _ready() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = sh
 		mat.set_shader_parameter("tex", mesh.surface_get_material(0).albedo_texture)
-		looks[k] = [mesh, mat]
+		looks[k] = [mesh, mat, Coarse.of(mesh, 350)]
 		mats.append(mat)
 	for i in COUNT:
 		var s := Shoal.new()
@@ -81,13 +92,19 @@ func _ready() -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		mm.mesh = looks[s.kind][0]
+		mm.use_colors = true   # ohne eigene Farbe verrechnet der einfache Grafikweg den Takt mit der Eckpunktfarbe
+		s.fine = looks[s.kind][0]
+		s.plain = looks[s.kind][2]
+		mm.mesh = s.fine
+		s.out.resize(n * 20)
+		for k in n * 4:
+			s.out[k / 4 * 20 + 12 + k % 4] = 1.0
 		mm.instance_count = n
 		s.show = MultiMeshInstance3D.new()
 		s.show.multimesh = mm
 		s.show.material_override = looks[s.kind][1]
 		s.show.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		s.show.custom_aabb = AABB(Vector3(-6, -2, -6), Vector3(12, 4, 12))
+		s.show.custom_aabb = AABB(Vector3(-8, -3, -8), Vector3(16, 6, 16))
 		s.show.visibility_range_end = AWAY
 		add_child(s.show)
 		for j in n:
@@ -100,42 +117,62 @@ func _ready() -> void:
 			s.vel.append(Vector3.ZERO)
 		shoals.append(s)
 
-## Auf eine Insel setzen, die Schwärme rund um die Küste verteilt
+## Auf eine Insel setzen: je zwei Schwärme an einem Riff, die übrigen rund um die Küste
 func settle(on: Terrain) -> void:
 	isle = on
 	var turn := randf() * TAU
 	for i in shoals.size():
-		place(shoals[i], isle.coast_at(turn + (i + randf_range(-0.3, 0.3)) * TAU / shoals.size(), randf_range(OUT[0], OUT[1])))
+		var s := shoals[i]
+		if i < AT_REEF:
+			s.reef = isle.reefs()[i % Reef.COUNT]
+			place(s, _over(s.reef))
+		else:
+			s.reef = null
+			place(s, isle.coast_at(turn + (i - AT_REEF + randf_range(-0.3, 0.3)) * TAU / (shoals.size() - AT_REEF), randf_range(OUT[0], OUT[1])))
+
+## Ein Ort über dem Riff, auf der Seite zum Ufer
+func _over(r: Reef) -> Vector3:
+	var p := isle.mid + r.spot(randf_range(-0.85, 0.85), randf_range(-0.9, (REEF_OUT - r.out) / r.wide))
+	return isle.at(p.x, p.y)
 
 func place(s: Shoal, at: Vector3) -> void:
 	s.mid = at
 	s.scare = 0.0
 	_roam(s)
+	_ground(s)
 	for j in s.pos.size():
-		s.pos[j] = _want(s, j)
+		s.pos[j] = _want(s, j, isle.ground(at.x, at.z))
 		s.vel[j] = s.way * 0.1
 
 func _roam(s: Shoal, side := 0.0) -> void:
+	if s.reef:
+		s.goal = _over(s.reef)
+		if side != 0.0:   # auf der Flucht: ans andere Ende
+			var p := isle.mid + s.reef.spot(clampf(wrapf(isle.angle_of(s.mid) - s.reef.turn, -PI, PI) * s.reef.far / s.reef.long + signf(side) * 0.7, -1.2, 1.2), randf_range(-0.8, 0.0))
+			s.goal = isle.at(p.x, p.y)
+		return
 	if side == 0.0:
 		side = randf_range(0.08, 0.2) * (1.0 if randf() < 0.5 else -1.0)
 	s.goal = isle.coast_at(isle.angle_of(s.mid) + side, randf_range(OUT[0], OUT[1]))
+
+func _ground(s: Shoal) -> void:
+	s.floor_up = s.reef.lump(Vector2(s.mid.x, s.mid.z) - isle.mid) * 0.8 + 0.3 if s.reef else 0.0
 
 func _outward(p: Vector3) -> Vector3:
 	return ((p - Vector3(isle.mid.x, 0, isle.mid.y)) * Vector3(1, 0, 1)).normalized()
 
 ## Erlaubte Höhe über dem Grund und unter der Oberfläche
-func _level(p: Vector3, k: float) -> float:
-	var low := isle.height(p.x, p.z) + 0.16
+func _level(ground: float, k: float) -> float:
+	var low := ground + 0.16
 	return lerpf(low, maxf(Terrain.WATER - 0.22, low), k)
 
-## Platz eines Fischs, der Schwarm wogt dabei langsam
-func _want(s: Shoal, j: int) -> Vector3:
+## Platz eines Fischs, der Schwarm wogt dabei langsam. Über Felsen und Korallen zieht er höher.
+func _want(s: Shoal, j: int, ground: float) -> Vector3:
 	var o := s.slot[j]
 	var wide: float = KINDS[s.kind].wide * (0.75 if s.scare > 0.0 else 1.0)
 	var t := clock * 0.35 + j * 1.7
-	var right := Vector3(-s.way.z, 0, s.way.x)
-	var p := s.mid + right * (o.x + sin(t) * 0.22) * wide + s.way * (o.z + cos(t * 0.8) * 0.25) * wide * 1.4
-	p.y = _level(p, clampf(o.y * 0.8 + 0.1 + sin(t * 0.7) * 0.1, 0.0, 1.0))
+	var p := s.mid + Vector3(-s.way.z, 0, s.way.x) * (o.x + sin(t) * 0.22) * wide + s.way * (o.z + cos(t * 0.8) * 0.25) * wide * 1.4
+	p.y = _level(minf(ground + s.floor_up, Terrain.WATER - 0.9) if s.reef else ground, clampf(o.y * 0.8 + 0.1 + sin(t * 0.7) * 0.1, 0.0, 1.0))
 	return p
 
 func _process(dt: float) -> void:
@@ -149,6 +186,7 @@ func _process(dt: float) -> void:
 		return
 	dt = minf(dt, 0.1)
 	clock += dt
+	turn += 1
 	var warm := (1.0 if cam.global_position.y < Terrain.WATER else 0.15) * _daylight()
 	for m in mats:
 		m.set_shader_parameter("warm", warm)
@@ -161,8 +199,15 @@ func _process(dt: float) -> void:
 	for b in game.ships.values():
 		threats.append(Vector4(b.position.x, Terrain.WATER, b.position.z, 7.0))
 	for s in shoals:
-		if s.mid.distance_to(cam.global_position) < AWAY + 4.0:
-			_swim(s, dt)
+		var d := s.mid.distance_to(cam.global_position)
+		if d > AWAY + 4.0:
+			continue
+		s.show.multimesh.mesh = s.fine if d < FINE else s.plain
+		s.owed += dt
+		if d > NEAR and s.scare <= 0.0 and (turn + shoals.find(s)) % 3 != 0:
+			continue
+		_swim(s, minf(s.owed, 0.1))
+		s.owed = 0.0
 
 func _daylight() -> float:
 	return lerpf(1.0, 0.08, smoothstep(0.5, 1.0, game.env.night)) * lerpf(1.0, 0.6, game.weather.cloud)
@@ -187,24 +232,44 @@ func _swim(s: Shoal, dt: float) -> void:
 	var pace: float = kind.speed * (3.6 if s.scare > 0.0 else 0.8 + sin(clock * 0.4 + s.slot[0].x * 9.0) * 0.35)
 	s.mid += s.way * pace * dt
 	s.show.position = s.mid
-	var mm := s.show.multimesh
+	_ground(s)
+	var near: Array[Vector2] = []   # nur wer den Schwarm erreichen kann, zählt für die einzelnen Fische
+	var reach: Array[float] = []
+	for q in threats:
+		if Vector2(s.mid.x - q.x, s.mid.z - q.z).length() < q.w + 5.0:
+			near.append(Vector2(q.x, q.z))
+			reach.append(q.w)
+	var top: float = kind.speed * (5.0 if s.scare > 0.0 else 2.2)
+	var agile := minf(1.0, dt * (6.0 if s.scare > 0.0 else 2.2))
+	var cruise := s.way * pace
 	for j in s.pos.size():
 		var p := s.pos[j]
-		var push := (_want(s, j) - p) * 1.6
-		for q in threats:
-			var d := (p - Vector3(q.x, 0, q.z)) * Vector3(1, 0, 1)
+		var ground := isle.ground(p.x, p.z)
+		var push := (_want(s, j, ground) - p) * 1.6
+		for i in near.size():
+			var d := Vector2(p.x, p.z) - near[i]
 			var l := d.length()
-			if l < q.w:
-				push += d / maxf(l, 0.05) * (q.w - l) * 5.0
-		if isle.height(p.x, p.z) > Terrain.WATER - MIN_DEEP:
+			if l < reach[i]:
+				var off := Vector3(d.x, 0, d.y) / maxf(l, 0.05)
+				var into := push.dot(off)
+				if into < 0.0:   # der Schwarm wartet hinter dem Schwimmer: außen herum statt an ihm vorbei
+					var side := Vector3(-off.z, 0, off.x)
+					push += -off * into + side * (-into if push.dot(side) >= 0.0 else into)
+				push += off * (reach[i] - l) * 5.0
+		if ground > Terrain.WATER - MIN_DEEP:
 			push += _outward(p) * 1.5
-		var v := s.vel[j].lerp((s.way * pace + push).limit_length(kind.speed * (5.0 if s.scare > 0.0 else 2.2)), minf(1.0, dt * (6.0 if s.scare > 0.0 else 2.2)))
+		var v := s.vel[j].lerp((cruise + push).limit_length(top), agile)
 		s.vel[j] = v
 		p += v * dt
-		p.y = clampf(p.y, _level(p, 0.0), _level(p, 1.0))
+		p.y = clampf(p.y, ground + 0.16, maxf(Terrain.WATER - 0.22, ground + 0.16))
 		s.pos[j] = p
 		var flat := Vector2(v.x, v.z).length()
 		s.beat[j] = fmod(s.beat[j] + dt * (4.0 + flat * 13.0), TAU)
-		var look := Vector3(v.x, clampf(v.y, -flat * 0.4, flat * 0.4), v.z) if flat > 0.03 else s.way
-		mm.set_instance_transform(j, Transform3D(Basis.looking_at(look).scaled_local(Vector3.ONE * s.size[j]), p - s.mid))
-		mm.set_instance_custom_data(j, Color(s.beat[j], clock * 5.0 + j, 0, 0))
+		var b := Basis.looking_at(Vector3(v.x, clampf(v.y, -flat * 0.4, flat * 0.4), v.z) if flat > 0.03 else s.way) * s.size[j]
+		p -= s.mid
+		var k := j * 20
+		s.out[k] = b.x.x; s.out[k + 1] = b.y.x; s.out[k + 2] = b.z.x; s.out[k + 3] = p.x
+		s.out[k + 4] = b.x.y; s.out[k + 5] = b.y.y; s.out[k + 6] = b.z.y; s.out[k + 7] = p.y
+		s.out[k + 8] = b.x.z; s.out[k + 9] = b.y.z; s.out[k + 10] = b.z.z; s.out[k + 11] = p.z
+		s.out[k + 16] = s.beat[j]; s.out[k + 17] = clock * 5.0 + j
+	s.show.multimesh.buffer = s.out

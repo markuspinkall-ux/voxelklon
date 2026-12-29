@@ -17,7 +17,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	for v in Net.args.get("view", "strand").split(","):
 		await call("v_" + v)
-		await frames(40)
+		await frames(int(Net.args.get("warten", "40")))
 		RenderingServer.render_loop_enabled = true
 		for i in 6:
 			await get_tree().process_frame

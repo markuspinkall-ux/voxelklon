@@ -60,7 +60,7 @@ Der Rucksack (Tab) zeigt rechts alle Gegenstände mit den nötigen Rohstoffen un
 | Holzkiste | 15 Holz, 3 Erz |
 
 - **Essen:** Krabben und Fische brauchen auf dem Feuer 10 Sekunden. Gebraten füllen sie Hunger und Wasser. Dazu gibt es Kokosnüsse und eine Quelle, der Krug nimmt Wasser mit.
-- **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Im tiefen Wasser lauert ein Krake: Vor jedem Schlag holt er aus, nach acht Speerhieben ist er tot und gibt ein Fläschchen Tinte. Delfine und der Blauwal sind friedlich.
+- **Meer:** Fische erwischt man nur mit dem Speer. Die Luft reicht für 35 Sekunden. Weiße Haie greifen Schwimmer an, ein Stich vertreibt sie. Im tiefen Wasser lauert ein Krake: Vor jedem Schlag holt er aus, nach acht Speerhieben ist er tot und gibt ein Fläschchen Tinte. Delfine, der Blauwal und die Meeresschildkröten an den Riffen sind friedlich. Rund um jede Insel liegen sechs große Korallenriffe mit Fischschwärmen.
 - **Fischerboot:** schnell gebaut, trägt drei Leute und schützt vor Haien. W und S rudern, A und D lenken, E steigt ein und aus, X packt es ein. Es fährt nur in Küstennähe, außer der eigene Einmaster liegt woanders: Dann kommt man damit übers offene Meer zu ihm. Karte und Radar zeigen, wo er liegt.
 - **Haus:** Der erste Boden steht frei, Wände, Türen, Fenster, Treppen, Decken, Dächer und Giebel rasten daran ein. Steinwände verstärken fertige Holzwände: Sie kosten gesammelte Steine, und die Holzwand dahinter lässt sich erst abreißen, wenn der Stein weg ist. R wechselt zwischen voller und halber Höhe.
 - **Hängematte:** hängt zwischen zwei Wänden, die sich gegenüberstehen und höchstens 4,5 m auseinander sind. Wer darin schläft, wacht nach dem Tod dort auf. Fehlt sie, geht es am Strand weiter.
@@ -153,6 +153,7 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/tiere.gd   # Schlangen und Krokodile
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/papageien.gd   # Papageien
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/gefecht.gd   # Kanonen, Lecks, feindliches Schiff
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/riff.gd      # Riffe und Schildkröten
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd   # Stollen und alte Spielstände
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd      # Schmelzofen, Lehm, Skelette, Wurstfinger
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/saebel.gd   # Säbel, Patronen, Rum

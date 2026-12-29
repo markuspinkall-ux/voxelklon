@@ -23,7 +23,7 @@ func _ready() -> void:
 	var steps := 0
 	for s in sh.shoals:
 		put(g.terrain.coast_at(g.terrain.angle_of(s.mid), -9.0) + Vector3.UP * 0.2)
-		for i in 60 * 17:
+		for i in 60 * 6:
 			await get_tree().physics_frame
 			if i % 10:
 				continue
