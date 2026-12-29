@@ -27,6 +27,7 @@ var weather: Weather
 var fx: Fx
 var battle: Battle
 var treasure: Treasure
+var zones: Zones
 ## Jedes Bündnis hat eine Heimatinsel. Alles Gebaute trägt die Nummer seines Bündnisses, jeder Spieler ebenso.
 ## Rundherum liegen unbewohnte Inseln, sie schlafen, solange niemand in der Nähe ist.
 const CREW_MAX := 6
@@ -98,6 +99,10 @@ func _ready() -> void:
 	battle.name = "Battle"   # derselbe Name auf jedem Rechner, sonst finden sich die Aufrufe nicht
 	battle.game = self
 	add_child(battle)
+	zones = Zones.new()
+	zones.name = "Zones"
+	zones.game = self
+	add_child(zones)
 	treasure = Treasure.new()
 	treasure.game = self
 	add_child(treasure)
@@ -184,6 +189,7 @@ func _build_world(map: Dictionary, number: int) -> void:
 		add_child(t)
 		isles.append(t)
 	_near = terrain
+	zones.build(world)
 
 var _near: Terrain
 
@@ -373,6 +379,7 @@ func _new_island() -> void:
 	regrow = []
 	known = {}
 	crews = {}
+	zones.again = {}
 	next_crew = 1
 	clock = 120.0
 	var t := Terrain.new()
@@ -616,7 +623,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -647,6 +654,7 @@ func _load() -> bool:
 	if not d.has("wide"):
 		_widen(d)
 	slain = d.get("slain", {})
+	zones.again = d.get("zones", {})
 	quiet = true
 	for nr in d.get("isles", {}):
 		var t := isles[nr]
@@ -670,6 +678,7 @@ func _load() -> bool:
 			continue   # lag bis 0.2.1 auf der Insel herum
 		if t[1] == "boat":
 			t[6] = []   # niemand sitzt mehr darin
+			t[2] = zones.outside(t[2])
 		if t[1] == "ship":
 			t[6].merge({"aboard": [], "helm": 0}, true)
 			if not d.has("wide"):   # der Einmaster ist seitdem doppelt so groß: neu an den Strand legen
@@ -682,6 +691,7 @@ func _load() -> bool:
 					t[3] = s.yaw
 				else:
 					t[2].y = Catalog.SHIP_Y
+			t[2] = zones.outside(t[2])   # mitten in einer Seemonster-Zone lädt kein Schiff
 		cl_thing(t)
 	for e in mines:
 		_spawn(e[0], e[1], e[2])
@@ -823,8 +833,20 @@ func _gift() -> void:
 				data.guns = {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}
 				data.store = [["ball", 20], ["wood", 40], ["fish_cooked", 5]]
 				battle.calm = 3.0
+			if Net.args.has("zone"):   # ebenso: bewaffnet und mit Besatzung vor der ersten Seemonster-Zone
+				var z: Dictionary = zones.list[0]
+				data.guns = {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}
+				data.store = [["ball", 32], ["ball", 32], ["ball", 32], ["wood", 60], ["fish_cooked", 5]]
+				battle.calm = 1e9
+				s = {"pos": zones.outside(Vector3(z.mid.x, Catalog.SHIP_Y, z.mid.y), 45.0), "yaw": -PI / 2}
 			_spawn("ship", s.pos, s.yaw, 0, 1.0, data, c)
+			for id in players:
+				_muster(id)
 			return
+
+func _muster(id: int) -> void:
+	if Net.args.has("zone") and crew_ship(stats[id].crew):
+		_board(id, crew_ship(stats[id].crew))
 
 # --- Dinge: anlegen, entfernen, ändern --------------------------------------------
 
@@ -1159,6 +1181,8 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	_share_invites()
 	_send_base(id)
 	treasure.send(id)
+	zones.greet(id)
+	_muster(id)
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
@@ -1992,7 +2016,8 @@ func boat_room(p: Vector3, yaw: float) -> float:
 		room = minf(room, Terrain.WATER - 0.2 - height(q.x, q.z))
 	for s in ships.values():
 		room = minf(room, ShipDeck.gap(s.position, s.rotation.y, p) - 1.6)
-	return room
+	var z := zones.near(p)   # ein Fischerboot hat in der Seemonster-Zone nichts verloren
+	return room if z.is_empty() else minf(room, Zones.edge(z, p) - 4.0)
 
 ## Das Fischerboot bleibt an der Küste. Nur wenn der eigene Einmaster woanders liegt, darf es hinaus, um ihn zu holen.
 func boat_free(p: Vector3, crew: int) -> bool:
@@ -2163,7 +2188,7 @@ func srv_sails() -> void:
 
 ## Wie schnell das Schiff höchstens fährt: mit Anker gar nicht, ohne Segel treibt es nur, voll Wasser schleicht es
 func ship_limit(s: Thing) -> float:
-	return 0.0 if s.data.get("anchor", false) or s.data.has("sinking") else (Catalog.SHIP_SPEED if s.data.get("sails", true) else 1.5) * (1.0 - 0.85 * s.data.get("water", 0.0))
+	return 0.0 if s.data.get("anchor", false) or s.data.has("sinking") or zones.gripped(s) else (Catalog.SHIP_SPEED if s.data.get("sails", true) else 1.5) * (1.0 - 0.85 * s.data.get("water", 0.0))
 
 var drift_t := 0.0
 
@@ -2177,6 +2202,11 @@ func _drift(dt: float) -> void:
 		s.net_speed = move_toward(s.net_speed, clampf(s.net_speed, -top, top), dt * (4.0 if top == 0.0 else 1.5))
 		s.net_turn = move_toward(s.net_turn, 0.0, dt * 2.0)
 		var to: Vector3 = s.net_pos + Vector3(sin(s.net_yaw), 0, cos(s.net_yaw)) * s.net_speed * dt
+		if zones.hold(s, s.net_pos, to) != to:   # an der roten Linie wartet das Schiff auf eine Antwort
+			_halt(s)
+			for o in s.data.aboard:
+				_tell(o, "Vor der Seemonster-Zone hält das Schiff an.")
+			continue
 		var room := ship_room(to, s.net_yaw, s)
 		var ground := room < 0.0 and room < ship_room(s.net_pos, s.net_yaw, s)
 		if ground or s.net_speed == 0.0 or Vector2(to.x, to.z).length() > Isles.EDGE:
@@ -2225,6 +2255,7 @@ func srv_ship(pos: Vector3, yaw: float, speed: float, turn: float) -> void:
 		pos.y = clampf(pos.y, -1.7, -0.8)
 		var since := minf((Time.get_ticks_msec() - s.heard_at) / 1000.0, 5.0)   # nach einem Aussetzer kommt der Weg in einem Stück
 		if (s.data.get("anchor", false) and pos.distance_to(s.net_pos) > 6.0) or pos.distance_to(s.net_pos) > 4.0 + since * (Catalog.SHIP_SPEED + 2.0) or Vector2(pos.x, pos.z).length() > Isles.EDGE + 5.0 \
+				or zones.hold(s, s.net_pos + (s.net_pos - pos).normalized() * 3.0, pos).distance_to(pos) > 4.0 \
 				or ship_room(pos, yaw, s) < minf(ship_room(s.net_pos, s.net_yaw, s), 0.0) - 0.4:
 			cl_halt.rpc_id(id, s.id, s.net_pos, s.net_yaw)
 			return

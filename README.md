@@ -41,7 +41,7 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | 1 bis 9, Mausrad | Schnellleiste |
 | Q | Gegenstand fallen lassen |
 | B | Hausbau: 1 bis 9 wählt das Teil, R dreht, Taste 0 reißt ab und gibt alle Rohstoffe zurück |
-| J, N | Einladung in ein Bündnis ansehen oder ablehnen |
+| J, N | Einladung in ein Bündnis ansehen oder ablehnen, an der roten Linie in die Seemonster-Zone fahren oder nicht |
 | F1, Esc | Hilfe, Pause |
 
 ## Handwerk
@@ -161,6 +161,9 @@ godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/kiste.gd  # Holzkiste, kaputt schlagen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/wellen.gd  # Seegang, Brecher, Schwimmen
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/brecher.gd  # Folgen der Brecher
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/seemonster.gd  # Seemonster-Zone und Riesenkrake
+godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --zone --bot=res://tests/seemonster_allein.gd  # Kampf allein, alter Spielstand
+sh tests/seemonster.sh                           # zwei Bündnisse, eins kämpft, eins wartet
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/krake.gd  # Krake und Tinte
 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/harpune.gd  # Harpune und Haifischsteak
 xvfb-run godot --path . --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd  # Schatzkarte, Flagge gestalten, Spielstände
