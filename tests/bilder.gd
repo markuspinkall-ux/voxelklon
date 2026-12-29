@@ -824,6 +824,37 @@ func v_radar_flagge() -> void:   # ohne Schiff, nur mit Haus und Hängematte
 	hud_.set_process(false)   # das Radar gibt es erst mit einem Schiff
 	hud_.radar.visible = true
 
+func v_flagge_versetzen() -> void:   # in der Hand, vor dem Haus
+	await v_flagge_basis()
+	own_cam()
+	var f: Flag = g.flags[0]
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_floor")[0].position
+	var way := (g.camp - o) * Vector3(1, 0, 1)
+	var at := o + way.normalized() * 13.0
+	clear(g.at(at.x, at.z), 8.0)
+	stand(g.at(at.x, at.z), g.at(at.x, at.z) + (f.position - at).normalized() * 5.0)
+	await frames(10)
+	p.turn = PI
+	p.lift_flag(true)
+	p.turn = PI
+	p.lifting = true
+	p.pitch = -0.1
+
+func v_flagge_dach() -> void:   # auf dem Dach
+	var o: Vector3 = g.things.values().filter(func(t): return t.type == "h_floor")[0].position
+	get_node("/root/Main").hud.show_flag(false)
+	p.lift_flag(false)
+	var top: Dictionary = p.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o + Vector3(1.5, 12, 1.4), o + Vector3(1.5, 3, 1.4), Catalog.SOLID))
+	print("Dach: ", top.get("collider"), " ", g.check_post(1, top.position, top.collider.id, top.position))
+	g.crews[1].posts = {0: {"at": top.position, "yaw": 0.4, "on": top.collider.id}}
+	g._hoist()
+	free_cam(o + Vector3(12, 3.5, 14), o + Vector3(2, 4.0, 1))
+
+func v_flagge_seekarte() -> void:
+	own_cam()
+	g.base = g.things.values().filter(func(t): return t.type == "h_floor")[0].position
+	v_karte_fremd()
+
 func v_hilfe() -> void:
 	own_cam()
 	get_node("/root/Main").hud.show_flag(false)

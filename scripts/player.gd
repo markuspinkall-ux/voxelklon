@@ -56,6 +56,7 @@ var ghost_type := ""
 var ghost_fit := PackedVector2Array()
 var ghost_mat: StandardMaterial3D
 var spot := {}
+var lifting := false     # versetzt gerade die Flagge
 var hurt := 0.0
 var hurt_dir := 0.0
 var hitmark := 0.0
@@ -196,10 +197,12 @@ func on_hurt(from: Vector3) -> void:
 	Sfx.play("hurt", 0.1)
 
 func select(i: int) -> void:
+	lift_flag(false)
 	sel = posmod(i, Inv.BAR)
 	set_building(false)
 
 func set_building(v: bool) -> void:
+	lift_flag(false)
 	building = v
 	turn = 0.0
 
@@ -228,7 +231,9 @@ func _unhandled_input(e: InputEvent) -> void:
 					swing = 1.0
 					game.srv_demolish.rpc_id(1, look.id)
 			MOUSE_BUTTON_RIGHT:
-				if building:
+				if lifting:
+					lift_flag(false)
+				elif building:
 					turn += PI / 2
 				elif alive():
 					_eat()
@@ -246,7 +251,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		match k:
 			KEY_B: set_building(not building)
 			KEY_R:
-				if alive() and not building and reload():
+				if lifting:
+					turn += PI / 4
+				elif alive() and not building and reload():
 					pass
 				else:
 					turn += PI / 2
@@ -269,7 +276,63 @@ func _unhandled_input(e: InputEvent) -> void:
 				if item() != "" and alive():
 					game.srv_inv.rpc_id(1, "dropall" if e.ctrl_pressed else "drop", sel)
 
+## Nimmt die Flagge in die Hand, um sie anderswo aufzustellen, oder lässt sie doch stehen
+func lift_flag(on: bool) -> void:
+	if on == lifting or (on and (game.my_flag() == null or not alive() or game.aboard(peer) or game.boat_of(peer) != null)):
+		return
+	if on:
+		set_building(false)
+		turn = 0.0
+	lifting = on
+	var f := game.my_flag()
+	if f:
+		f.visible = not on
+
+## Schaut man auf den Mast der eigenen Flagge?
+func at_flag() -> bool:
+	var f := game.my_flag()
+	if f == null or lifting or not alive() or f.position.distance_to(position) > 5.0:
+		return false
+	var from := cam.global_position
+	var hit := Geometry3D.get_closest_points_between_segments(from, from - cam.global_basis.z * 4.0, f.position, f.position + Vector3.UP * Flag.MAST)
+	var h := _ray(4.0, Catalog.SOLID)
+	return hit[0].distance_to(hit[1]) < 0.3 and (h.is_empty() or from.distance_to(hit[0]) < from.distance_to(h.position) + 0.3)
+
+func _flag_spot() -> void:
+	var f := game.my_flag()
+	if f == null or not alive() or game.aboard(peer) or game.boat_of(peer) != null:
+		for o in game.flags.values():
+			o.visible = true
+		lifting = false
+		_drop_ghost()
+		return
+	f.visible = false
+	if ghost_type != "flag":
+		_drop_ghost()
+		ghost = Flag.new()
+		ghost.face = f.face
+		game.add_child(ghost)
+		ghost_type = "flag"
+	var from := cam.global_position
+	var h := _ray(6.5, Catalog.SOLID)
+	var on := 0
+	var at := from - cam.global_basis.z * 4.5
+	if h.is_empty():
+		at = game.at(at.x, at.z)
+	else:
+		at = h.position
+		if h.collider is Thing and h.collider.def.kind == "build" and h.normal.y > 0.4:
+			on = h.collider.id
+	spot = {"pos": at, "yaw": rotation.y + turn, "on": on, "why": game.check_post(game.crew_of(peer), at, on, position)}
+	ghost.position = at
+	ghost.rotation.y = spot.yaw
+	ghost_mat.albedo_color = Color(1, 0.35, 0.25, 0.35)
+	for m in ghost.find_children("*", "MeshInstance3D", true, false):   # wie später, oder rot, wenn es dort nicht geht
+		m.material_override = ghost_mat if spot.why != "" else null
+
 func use() -> void:
+	if lifting:
+		return
 	if game.aboard(peer) and alive():
 		if is_instance_valid(look) and look is Thing and look.def.kind == "pickup":
 			game.srv_use.rpc_id(1, look.id, sel)
@@ -281,6 +344,9 @@ func use() -> void:
 		return
 	if is_instance_valid(near) and alive():
 		game.srv_use.rpc_id(1, near.id, sel)
+		return
+	if at_flag():
+		lift_flag(true)
 		return
 	if is_instance_valid(look) and look is Thing and look.type == "box" and alive():
 		opened.emit(look.id)
@@ -991,6 +1057,9 @@ func _build_spot(type: String, from: Vector3, dir: Vector3, p: Vector3, seen: fl
 	return _aim_was.duplicate()
 
 func _update_ghost() -> void:
+	if lifting:
+		_flag_spot()
+		return
 	var type := plan()
 	var at := {} if type == "" else find_spot(type)
 	if at.is_empty():   # auch: Lehm in der Hand, aber keine Wand im Blick
@@ -1032,6 +1101,10 @@ func _place() -> void:
 		game.message.emit(spot.why, Color(1, 0.8, 0.55))
 		return
 	swing = 1.0
+	if lifting:
+		game.srv_post.rpc_id(1, spot.pos, spot.yaw, spot.on)
+		lift_flag(false)
+		return
 	if spot.has("deck"):
 		game.srv_box_down.rpc_id(1, spot.deck, spot.side, sel)
 		return
