@@ -18,6 +18,7 @@ const AWAY := 42.0           # weiter weg stehen sie still und man sieht sie nic
 const NEAR := 11.0           # weiter weg genügt jedes dritte Bild
 const FINE := 5.5            # und weiter weg als das ein einfacheres Netz
 const MIN_DEEP := 0.45       # flacher wird es ihnen nie
+const MAX_DEEP := 2.3        # ab hier drängt es sie zurück ins Flache
 
 const SHADER := """
 shader_type spatial;
@@ -258,6 +259,8 @@ func _swim(s: Shoal, dt: float) -> void:
 				push += off * (reach[i] - l) * 5.0
 		if ground > Terrain.WATER - MIN_DEEP:
 			push += _outward(p) * 1.5
+		elif ground < Terrain.WATER - MAX_DEEP:   # am Rand des Schwarms abgetrieben: zurück Richtung Ufer
+			push += _outward(p) * (ground + MAX_DEEP) * 6.0
 		var v := s.vel[j].lerp((cruise + push).limit_length(top), agile)
 		s.vel[j] = v
 		p += v * dt
