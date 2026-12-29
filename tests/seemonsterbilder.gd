@@ -24,8 +24,9 @@ func _ready() -> void:
 	d.merge({"guns": {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}, "store": [["ball", 32], ["ball", 28], ["wood", 60]]}, true)
 	g._set_data(s.id, d)
 	g.clock = float(Net.args.get("uhr", "130"))
-	g.srv_helm(true)
 	p.deck = ShipDeck.HELM
+	await frames(30)
+	g.srv_helm(true)
 	await frames(5)
 	if Net.args.has("film"):
 		await film(Net.args.film)
@@ -90,15 +91,16 @@ func shot(v: String) -> void:
 	print("Bild ", v, ", Dreiecke ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	RenderingServer.render_loop_enabled = false
 
-## Eine Szene als Bilderfolge, 30 je Sekunde: --film=frage, auftauchen, breitseite, schlag, griff oder ende
+## Eine Szene als Bilderfolge, 15 je Sekunde: --film=frage, auftauchen, breitseite, schlag, griff oder ende
 func film(name_: String) -> void:
-	var secs: float = {"frage": 5.0, "auftauchen": 6.5, "breitseite": 5.0, "schlag": 6.0, "griff": 7.5, "ende": 8.0}[name_]
+	var secs: float = {"frage": 4.6, "auftauchen": 5.5, "breitseite": 4.4, "schlag": 5.2, "griff": 6.0, "ende": 6.0}[name_]
 	var main := get_node("/root/Main")
+	main.hud.prompt.modulate.a = 0.0
 	if name_ == "frage":
 		p.deck = ShipDeck.HELM
 		await frames(20)
 		g.srv_helm(true)
-		g.cl_halt(s.id, Vector3(z.mid.x + z.r + 44, Catalog.SHIP_Y, z.mid.y), -PI / 2 + 0.1)
+		g.cl_halt(s.id, Vector3(z.mid.x + z.r + 37, Catalog.SHIP_Y, z.mid.y), -PI / 2 + 0.1)
 		p.way = 7.0
 		p.sail = 0.7
 		p.bot_wish = Vector3(0, 0, -1)
@@ -117,18 +119,19 @@ func film(name_: String) -> void:
 			k.hp = 17
 		elif name_ == "griff":
 			k.hp = 11
-	for i in int(secs * 30):
-		var t := i / 30.0
+	for i in int(secs * 15):
+		var t := i / 15.0
 		var side := k.side if k else 1.0
 		var at: Vector3 = k.net_pos if k else Vector3.ZERO
 		match name_:
 			"frage":
-				if i == 110:
+				p.rotation.y = s.rotation.y + PI
+				if i == 48:
 					g.zones.answer(true)
 			"auftauchen":
 				look_from(ShipDeck.HELM, at + Vector3.UP * lerpf(3.0, 13.0, smoothstep(0.5, 4.0, t)))
 			"breitseite":
-				if i in [12, 90]:
+				if i in [6, 42]:
 					g.battle.loading.clear()
 					p.deck = ShipDeck.HELM
 					for n in ShipDeck.GUNS.size():
@@ -137,18 +140,18 @@ func film(name_: String) -> void:
 							g.battle._fire(s, n, a.x, a.y + 0.06)
 				look_from(ShipDeck.HELM, at + Vector3.UP * 9.0)
 			"schlag":
-				if i == 3:
+				if i == 2:
 					k._act(k._nearest(s)[0], Giant.SLAM, 3.6, 0.0)
 				var deck := smoothstep(0.6, 2.4, t) * (1.0 - smoothstep(2.9, 3.3, t))
 				look_from(ShipDeck.HELM, (s.to_global(Vector3(side * 3.0, 6.0, 3.6))).lerp(at + Vector3.UP * 20.0, 0.25 + 0.5 * deck))
 			"griff":
-				if i == 3:
+				if i == 2:
 					for n in 3:
 						k._act(k._nearest(s)[n], Giant.GRIP, n, Giant.HOLD)
 				free_cam(s.global_position * Vector3(1, 0, 1) + Vector3(-side * 24, 15, 34).rotated(Vector3.UP, s.rotation.y + t * 0.05), (s.global_position * Vector3(1, 0, 1) + at) / 2 + Vector3.UP * 7)
 				main.hud.visible = true
 			"ende":
-				if i == 15:
+				if i == 8:
 					k.wound(at + Vector3.UP * 12, s.id)
 				free_cam(s.global_position * Vector3(1, 0, 1) + Vector3(-side * 22, 13, 30).rotated(Vector3.UP, s.rotation.y + t * 0.04), (s.global_position * Vector3(1, 0, 1) + at) / 2 + Vector3.UP * 7)
 				main.hud.visible = true
@@ -156,7 +159,7 @@ func film(name_: String) -> void:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		RenderingServer.render_loop_enabled = false
-		await get_tree().process_frame   # zwei Schritte je Bild
+		await frames(3)   # vier Schritte je Bild
 		get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, name_, i], 0.9)
 
 func look_from(at: Vector3, to: Vector3) -> void:
@@ -164,5 +167,5 @@ func look_from(at: Vector3, to: Vector3) -> void:
 	if get_viewport().get_camera_3d() != p.cam:
 		own_cam()
 	var d := to - p.cam.global_position
-	p.rotation.y = lerp_angle(p.rotation.y, atan2(-d.x, -d.z), 0.25)
-	p.pitch = lerpf(p.pitch, atan2(d.y, Vector2(d.x, d.z).length()), 0.25)
+	p.rotation.y = lerp_angle(p.rotation.y, atan2(-d.x, -d.z), 0.45)
+	p.pitch = lerpf(p.pitch, atan2(d.y, Vector2(d.x, d.z).length()), 0.45)

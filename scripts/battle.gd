@@ -344,13 +344,17 @@ func leak(s: Thing, at: Vector3, text: String) -> void:
 	if leaks.size() >= LEAKS:
 		return
 	var side := 1.0 if at.x > 0.0 else -1.0
-	var z := clampf(at.z, -3.3, 6.3)
-	for g in ShipDeck.GUNS:   # neben die Kanonen, damit man herankommt
-		if signf(g.x) == side and absf(g.z - z) < 0.75:
-			z = g.z + (0.95 if z >= g.z else -0.95)
-	at = Vector3(side * (2.72 if z < 5.0 else 2.45), 2.05, clampf(z, -3.4, 6.7))
-	if leaks.any(func(o): return o.distance_to(at) < 0.6):
-		at.z = clampf(at.z + 0.7, -3.4, 6.7)
+	var from := clampf(at.z, -3.3, 6.3)
+	var free := false
+	for i in 200:   # die nächste Stelle neben Kanonen und anderen Lecks, damit man immer herankommt
+		var z := from + 0.05 * ((i + 1) / 2) * (1.0 if i % 2 else -1.0)
+		at = Vector3(side * (2.72 if z < 5.0 else 2.45), 2.05, z)
+		free = z >= -3.4 and z <= 6.7 and not ShipDeck.GUNS.any(func(g): return signf(g.x) == side and absf(g.z - z) < 0.9) \
+			and not leaks.any(func(o): return o.distance_to(at) < 0.6)
+		if free:
+			break
+	if not free:
+		return
 	leaks.append(at)
 	_change(s, {"leaks": leaks})
 	for o in s.data.get("aboard", []):

@@ -28,7 +28,7 @@ func _ready() -> void:
 	var worst := 0.0
 	var patched := 0
 	var balls := 0
-	while k.mode != Giant.DIE and g.stats[1].alive and t < 900.0:
+	while is_instance_valid(s) and k.mode != Giant.DIE and g.stats[1].alive and t < 900.0:
 		worst = maxf(worst, s.data.get("water", 0.0))
 		if s.data.leaks.size() >= 2 or (not s.data.leaks.is_empty() and k.mode == Giant.DIVE):
 			g.srv_helm(false)
@@ -41,17 +41,19 @@ func _ready() -> void:
 					if s.data.store[i] != null and s.data.store[i][0] == "wood":
 						g.battle.srv_store("out", i)
 						break
-			while not s.data.leaks.is_empty():
+			while is_instance_valid(s) and g.stats[1].alive and not s.data.leaks.is_empty():
 				var at: Vector3 = s.data.leaks[0]
 				p.deck = Vector3(signf(at.x) * 1.6, ShipDeck.HOLD, at.z)
 				await wait(1.5)
 				t += 1.5
 				g.battle.srv_patch()
 				patched += 1
-				if patched > 80:
-					break
+				if Net.args.has("laut"):
+					print("  flicken ", at, " Leben ", g.stats[1], " Holz ", g.bag.count("wood"), " Deck ", p.deck)
 			await wait(6.0)
 			t += 6.0
+			if not is_instance_valid(s) or not g.stats[1].alive:
+				break
 			p.deck = ShipDeck.HELM
 			await wait(0.4)
 			g.srv_helm(true)
@@ -62,7 +64,13 @@ func _ready() -> void:
 			balls += g.battle.shots.size() - flying
 		await wait(1.5)
 		t += 1.5
+		if Net.args.has("laut"):
+			print("%d s, Modus %d, Leben %d, Lecks %d, Wasser %d %%, Kugeln %d" % [t, k.mode, k.hp, s.data.leaks.size() if is_instance_valid(s) else -1, worst * 100, balls])
 	check(k.mode == Giant.DIE and g.stats[1].alive, "Allein besiegt nach %d s, %d Lecks geflickt, höchstens %d %% Wasser, %d Kugeln" % [t, patched, worst * 100, balls])
+	if fails > 0:
+		print("ERGEBNIS: verloren, ", g.stats[1])
+		get_tree().quit(1)
+		return
 	# Ein Spielstand, den es vor den Zonen gab
 	await wait(Giant.DEATH + 1.0)
 	g.save_path = "user://zonentest.dat"

@@ -215,6 +215,17 @@ func _away() -> void:
 	await wait(0.2)
 
 func _sink() -> void:
+	# An jedes Leck kommt man heran, nie sitzt eines hinter einer Kanone
+	var hidden := 0
+	for i in 300:
+		if i % Battle.LEAKS == 0:
+			g._set_data(s.id, s.data.merged({"leaks": []}, true))
+		g.battle.leak(s, Vector3([-2.7, 2.7][i % 4 / 2], 2.0, randf_range(-8, 9)), "")
+		for l in s.data.leaks:
+			for c in ShipDeck.GUNS:
+				hidden += int(signf(c.x) == signf(l.x) and absf(c.z - l.z) < 0.85)
+	check(hidden == 0 and s.data.leaks.size() == Battle.LEAKS, "Jedes Leck ist erreichbar")
+	g._set_data(s.id, s.data.merged({"leaks": [], "water": 0.0}, true))
 	await _enter()
 	var nr := s.id
 	var t := 0.0
