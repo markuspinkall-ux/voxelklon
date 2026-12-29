@@ -550,11 +550,14 @@ void fragment() {
 	float edge = clamp(COLOR.a + (rough - 0.5) * 0.5 * (1.0 - abs(COLOR.a * 2.0 - 1.0)), 0.0, 1.0);
 	edge = smoothstep(0.25, 0.75, edge);
 	// Gegrabenes: UV2.x sagt, ob hier Erde offen liegt, UV2.y, wie tief
-	float bare = smoothstep(0.12, 0.5, UV2.x + (rough - 0.5) * 0.5 * (1.0 - UV2.x));
+	// Am Rand des Lochs rundet die Grafikkarte zwischen den Ecken knapp unter null. pow() macht daraus einen ungültigen
+	// Wert, und das Leuchten (glow) zieht ihn zu einem weißen Schein auseinander. Deshalb die Grenzen
+	vec2 dug = clamp(UV2, 0.0, 1.0);
+	float bare = smoothstep(0.12, 0.5, dug.x + (rough - 0.5) * 0.5 * (1.0 - dug.x));
 	vec3 crumb = texture(sand, b * 3.1).rgb;
 	float grain = dot(crumb, vec3(0.3, 0.6, 0.1)) * mix(1.3, 2.9, rough);
-	vec3 soil = mix(vec3(0.115, 0.075, 0.047), vec3(0.185, 0.128, 0.082), clamp(UV2.y + (patch_ - 0.5) * 0.6, 0.0, 1.0)) * grain;
-	soil = mix(soil, s * vec3(0.60, 0.54, 0.48), edge) * mix(1.0, 0.34, pow(UV2.y, 0.75));   // unten ist es dunkler
+	vec3 soil = mix(vec3(0.115, 0.075, 0.047), vec3(0.185, 0.128, 0.082), clamp(dug.y + (patch_ - 0.5) * 0.6, 0.0, 1.0)) * grain;
+	soil = mix(soil, s * vec3(0.60, 0.54, 0.48), edge) * mix(1.0, 0.34, pow(dug.y, 0.75));   // unten ist es dunkler
 	ALBEDO = mix(mix(grass, s, edge), soil, bare) * mix(1.0, 0.7, soaked);
 	vec3 n = mix(texture(sand_n, a).xyz, texture(sand_n, b).xyz, m);
 	n = mix(mix(texture(lawn_n, a * 1.2).xyz, texture(lawn_n, b * 1.2).xyz, m), n, edge);
