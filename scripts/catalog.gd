@@ -25,6 +25,7 @@ const ITEMS := {
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
 	"saber": {"name": "Säbel", "max": 1, "model": "saber", "dmg": 40.0, "hold": [Vector3(0.66, 1.18, 0.5), Vector3(-34, 62, 6), 0.8]},
+	"harpoon": {"name": "Harpune", "max": 1, "model": "harpoon", "hold": [Vector3(0.44, 0.95, 0.42), Vector3(3, 5, 0), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
 	"shovel": {"name": "Spaten", "max": 1, "model": "shovel", "dmg": 10.0, "hold": [Vector3(0.52, 1.5, 0.5), Vector3(-18, 20, 8), 0.8]},
 	"grass": {"name": "Gras", "max": 64, "model": "grass", "zoom": 0.4},
@@ -40,6 +41,8 @@ const ITEMS := {
 	"fish_cooked": {"name": "Gebratener Fisch", "max": 16, "model": "fish", "tint": Color(0.75, 0.5, 0.3), "food": [40.0, 20.0]},
 	"tuna_raw": {"name": "Roher Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "cooks": "tuna_cooked"},
 	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
+	"shark_raw": {"name": "Rohes Haifischsteak", "max": 8, "model": "steak", "cooks": "shark_cooked", "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
+	"shark_cooked": {"name": "Gebratenes Haifischsteak", "max": 8, "model": "steak_cooked", "food": [40.0, 40.0], "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
 	"mussel_raw": {"name": "Rohe Muscheln", "max": 32, "model": "mussel", "cooks": "mussel_cooked"},
 	"mussel_cooked": {"name": "Gebratene Muscheln", "max": 32, "model": "mussel_open", "food": [18.0, 12.0]},
 	"coconut": {"name": "Kokosnuss", "max": 16, "model": "coconut", "food": [8.0, 30.0]},
@@ -84,6 +87,7 @@ const RECIPES := [
 	{"out": "bucket", "need": {"ore": 5}, "at": "furnace"},
 	{"out": "clay", "n": 4, "need": {"bucket_full": 1, "earth": 4}, "back": "bucket"},
 	{"out": "saber", "need": {"ore": 6, "wood": 2, "rope": 1}, "at": "furnace"},
+	{"out": "harpoon", "need": {"ore": 8, "wood": 3, "bamboo": 1, "rope": 2}, "at": "furnace"},
 	{"out": "bullet", "need": {"ore": 3}, "at": "furnace"},
 	{"out": "paper", "n": 2, "need": {"bucket_full": 1, "leaf": 4}, "back": "bucket"},
 	{"out": "cartridge", "need": {"bullet": 1, "powder": 2, "paper": 1}},
@@ -174,6 +178,10 @@ const RUM_CHANCE := 0.2      # je Truhe und je aufgeschlagener Kiste
 const BONES_SABER := 0.35    # sonst hat das Skelett ein paar Münzen bei sich
 const DRUNK := 6.0           # so lange ist nach dem Rum alles verschwommen
 const RELOAD := 4.0          # Sekunden, um die Pistole neu zu laden
+const HARPOON := 45.0        # Schaden je Treffer. Zwei töten einen Hai, und nur sie, siehe Fish.hurt
+const HARPOON_RANGE := 35.0  # so lang ist das Seil
+const HARPOON_SPEED := 45.0
+const HARPOON_LOAD := 3.0    # Sekunden, bis das Seil wieder aufgewickelt ist
 const MUSSELS := 16   # Büschel je Insel
 
 ## Eine Hängematte hängt zwischen zwei Wänden, die sich in diesem Abstand gegenüberstehen
@@ -204,7 +212,7 @@ const FLOTSAM := [["wood", 1, 4], ["rope", 1, 2], ["leaf", 2, 5], ["bamboo", 1, 
 const FLOTSAM_POWDER := 0.2
 
 ## Langes liegt am Boden, statt aufrecht zu stehen: Länge des Modells
-const LONG := {"spear": 2.02, "saber": 0.9, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
+const LONG := {"spear": 2.02, "saber": 0.9, "harpoon": 1.15, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:

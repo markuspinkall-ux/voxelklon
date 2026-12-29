@@ -53,7 +53,7 @@ jobs:
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/stollen.gd | tee -a lauf.txt
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/graben.gd | tee -a lauf.txt
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd | tee -a lauf.txt
-          for t in wellen brecher kiste krake ablegen schiff_bleibt saebel; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
+          for t in wellen brecher kiste krake ablegen schiff_bleibt saebel harpune; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           ! grep "SCRIPT ERROR" lauf.txt
 
       - name: Tastatur und Maus prüfen
@@ -78,6 +78,8 @@ jobs:
         run: sh tests/buendnis.sh
       - name: Flagge und Schatzkarte zu zweit
         run: sh tests/flagge.sh
+      - name: Zu zweit auf Haijagd
+        run: sh tests/harpune.sh
       - name: Löcher graben zu zweit
         run: sh tests/graben.sh
 
