@@ -28,6 +28,12 @@ func _ready() -> void:
 	streams["splash"] = make(0.6, func(t): return noise() * exp(-t * 7) * minf(1.0, t * 30) * 0.35)
 	streams["hiss"] = make(0.7, func(t): return noise() * minf(1.0, t * 14) * exp(-t * 3.2) * (0.7 + 0.3 * sin(t * 260)) * 0.3)
 	streams["growl"] = make(1.5, func(t): return (signf(sin(t * TAU * (46.0 + 6.0 * sin(t * 5)))) * 0.35 + sin(t * TAU * 70.0) * 0.4 + noise() * 0.2) * (0.6 + 0.4 * sin(t * TAU * 19)) * sin(PI * t / 1.5) * 0.7)
+	var low := [0.0]
+	streams["bellow"] = make(4.2, func(t):   # tiefes Brüllen des Riesenkraken
+		var f := 38.0 + 17.0 * sin(PI * minf(t / 3.0, 1.0)) + 2.5 * sin(t * 23.0)
+		low[0] = lerpf(low[0], noise(), 0.16)
+		var body := sin(t * TAU * f) * 0.5 + sin(t * TAU * f * 2.02 + sin(t * 31.0) * 1.5) * 0.3 + sin(t * TAU * f * 3.1) * 0.14
+		return (body + low[0] * 0.8) * (0.7 + 0.3 * sin(t * TAU * 13.0)) * smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(2.4, 4.2, t)))
 	streams["snap"] = make(0.35, func(t): return noise() * exp(-t * 45) + sin(t * TAU * 95) * exp(-t * 16) * 0.8)
 	streams["shark"] = make(1.4, func(t): return sin(t * TAU * (82.0 if fmod(t, 0.7) < 0.35 else 87.0)) * exp(-fmod(t, 0.35) * 5) * 0.7)
 	streams["step"] = make(0.09, func(t): return noise() * sin(PI * t / 0.09) * 0.07)
@@ -167,8 +173,8 @@ func at(n: String, pos: Vector3, parent: Node, db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
 	p.bus = "Ton"
 	p.stream = _one_of(n)
-	p.unit_size = 45.0 if n == "cannon" else (22.0 if n == "breaker" else 14.0)
-	p.max_distance = 700.0 if n == "cannon" else (220.0 if n in ["hull", "plunge", "breaker"] else 130.0)
+	p.unit_size = 45.0 if n in ["cannon", "bellow"] else (22.0 if n == "breaker" else 14.0)
+	p.max_distance = 700.0 if n in ["cannon", "bellow"] else (220.0 if n in ["hull", "plunge", "breaker"] else 130.0)
 	p.volume_db = db
 	p.pitch_scale = randf_range(0.92, 1.08)
 	p.finished.connect(p.queue_free)
