@@ -21,6 +21,7 @@ func _ready() -> void:
 	streams["build"] = make(0.25, func(t): return (noise() * 0.6 + sin(t * 700)) * exp(-fmod(t, 0.12) * 45) * 0.6)
 	streams["deny"] = make(0.18, func(t): return signf(sin(t * TAU * 130)) * exp(-t * 12) * 0.2)
 	streams["empty"] = make(0.05, func(t): return noise() * exp(-t * 120) * 0.4)
+	streams["harpoon"] = make(0.45, func(t): return noise() * exp(-t * 26) * 0.7 + sin(t * TAU * 150 * exp(-t * 5)) * exp(-t * 13) * 0.7 + noise() * exp(-t * 6) * 0.08)
 	streams["hurt"] = make(0.3, func(t): return sin(t * 700 * exp(-t * 4)) * exp(-t * 11) * 0.7 + noise() * exp(-t * 30) * 0.4)
 	streams["sizzle"] = make(1.6, func(t): return noise() * (0.6 + 0.4 * sin(t * 71)) * minf(1.0, (1.6 - t) * 1.5) * 0.22)
 	streams["done"] = make(0.5, func(t): return sin(t * TAU * (780.0 if t < 0.14 else 1040.0)) * exp(-fmod(t, 0.14 if t < 0.14 else 2.0) * 9) * 0.35)

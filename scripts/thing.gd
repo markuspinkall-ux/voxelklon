@@ -143,6 +143,8 @@ func _visual() -> void:
 	if def.kind == "pickup" and Catalog.LONG.has(def.item):
 		var size: float = Catalog.LONG[def.item]
 		model.transform = _lie() * Transform3D(Basis(Vector3.RIGHT, PI / 2).scaled(model.scale), Vector3(0, 0, -size / 2))
+		if def.item == "harpoon":   # ihr Modell liegt schon, sie kippt nur auf die Seite
+			model.transform = _lie() * Transform3D(Basis(Vector3.BACK, PI / 2), Vector3(0, 0.06, 0.17))
 	if def.kind == "node":
 		var rng := RandomNumberGenerator.new()
 		rng.seed = id

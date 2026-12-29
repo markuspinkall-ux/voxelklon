@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.16.0",
+    "titel": "Große Riffe, Fischschwärme und Meeresschildkröten",
+    "neu": [
+      "Meeresschildkröten: Drei Stück schwimmen an den Riffen jeder Insel ihre Runden und tauchen zum Luftholen auf. Sie sind friedlich"
+    ],
+    "verbessert": [
+      "Sechs große Korallenriffe rund um jede Insel, jedes mindestens 30 m lang, mit bewachsenen Felsen",
+      "20 statt 7 Fischschwärme je Insel, jeder mit zwei- bis dreimal so vielen Fischen"
+    ]
+  },
+  {
+    "version": "0.13.0",
+    "titel": "Harpune und Haifischsteak",
+    "neu": [
+      "Harpune: Am Schmelzofen aus 8 Erz, 3 Holz, 1 Bambus und 2 Seilen. Sie schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil am Seil selbst zurück",
+      "Haie lassen sich jetzt erlegen: Zwei Treffer mit der Harpune genügen. Andere Waffen vertreiben sie nur",
+      "Haifischsteak: Jeder erlegte Hai gibt eins. Gebraten füllt es Hunger und Durst um je 40 %",
+      "Deine Mitspieler sehen die Harpune in deiner Hand und den Schuss"
+    ]
+  },
+  {
     "version": "0.12.0",
     "titel": "Echte Löcher",
     "neu": [
