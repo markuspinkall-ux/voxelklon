@@ -111,6 +111,11 @@ const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09,
 const STONE_HALF := [[Vector3(-1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(0, 2.43, 0.2), Vector3(1.44, 0.54, 0.22)]]
 const CLAY_HALF := [[Vector3(-1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(0, 2.43, 0.1), Vector3(1.44, 0.54, 0.12)]]
 const THINGS := {
+	"admin_chest":{"kind":"chest","name":"Schatztruhe","model":"chest","col":[[Vector3(0,.4,0),Vector3(.9,.8,.66)]]},
+	"admin_fern":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Farn","model":"fern","soft":true},
+	"admin_bush":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Busch","model":"bush","soft":true},
+	"admin_grass":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Wildgras","model":"wildgrass","soft":true},
+	"admin_parrot":{"kind":"deco","name":"Papagei","model":"parrot","col":[[Vector3(0,.2,0),Vector3(.3,.4,.3)]]},
 	# Zum Ernten
 	"palm": {"kind": "node", "name": "Palme", "model": "palm", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 2, 0), Vector3(0.55, 4, 0.55)]]},
 	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
@@ -222,6 +227,7 @@ const LONG := {"spear": 2.02, "saber": 0.9, "harpoon": 1.15, "shovel": 1.35, "ba
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
+	if type in NavyOutpost.PARTS:return NavyOutpost.definition(type)
 	if type.begins_with("p_"):
 		var item := type.substr(2)
 		return {"kind": "pickup", "item": item, "name": ITEMS[item].name, "model": ITEMS[item].model}

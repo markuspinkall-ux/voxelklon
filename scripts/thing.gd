@@ -58,6 +58,12 @@ func setup(d: Array, visual: bool) -> void:
 	crew = d[7]
 	name = "T%d" % id
 	collision_mask = 0
+	if def.kind=="navy_build":
+		collision_layer=0
+		data=d[6]
+		model=NavyOutpost.model(type,visual,float(data.get("width",6.0)))
+		add_child(model)
+		return
 	match def.kind:
 		"pickup":
 			collision_layer = Catalog.L_PICKUP
@@ -90,10 +96,11 @@ func setup(d: Array, visual: bool) -> void:
 		var bar := BoxShape3D.new()
 		bar.size = Vector3(3, 0.12, 0.2)
 		_shape(bar, Vector3(0, -0.05, 0))
+	var harbor_scale:Vector3=d[6].get("harbor_scale",Vector3.ONE) if d[6] is Dictionary and def.kind=="build" else Vector3.ONE
 	for c in (def.get("col", []) if fit.is_empty() else []):
 		var b := BoxShape3D.new()
-		b.size = c[1]
-		door_shape = _shape(b, c[0])
+		b.size = c[1]*harbor_scale
+		door_shape = _shape(b, c[0]*harbor_scale)
 	if type == "h_pier":
 		for x in [-1.4,1.4]:
 			for z in [-1.4,1.4]:
@@ -105,12 +112,13 @@ func setup(d: Array, visual: bool) -> void:
 			var v := ConvexPolygonShape3D.new()
 			var pts := PackedVector3Array()
 			for p in def[k]:
-				pts.append(p)
-				pts.append(p * (Vector3(-1, 1, 1) if k == "hull" else Vector3(1, 1, -1)))
+				pts.append(p*harbor_scale)
+				pts.append(p * harbor_scale * (Vector3(-1, 1, 1) if k == "hull" else Vector3(1, 1, -1)))
 			v.points = pts
 			_shape(v, Vector3.ZERO)
 	if visual:
 		_visual(fit)
+		if model and def.kind=="build":model.scale *= harbor_scale
 	set_data(d[6])
 
 func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
@@ -571,7 +579,7 @@ func _process(dt: float) -> void:
 	if door:
 		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if data == true else 0.0, minf(1, dt * 8))
 	if lid:
-		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if data != null else 0.0, minf(1, dt * 5))
+		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if (data.get("opened",false) if type=="admin_chest" else data!=null) else 0.0, minf(1, dt * 5))
 	if light:
 		light.light_energy = 2.2 + sin(Time.get_ticks_msec() * 0.011) * 0.25 + sin(Time.get_ticks_msec() * 0.027) * 0.2
 

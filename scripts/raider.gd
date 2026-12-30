@@ -9,6 +9,7 @@ var game: Game
 var id := 0
 var hp := HITS
 var navy := -1
+var admin_anchor:=Vector2.INF
 var top: int = HITS
 var disabled: bool:
 	get: return navy >= 0 and hp > 0 and hp*3 <= top
@@ -32,6 +33,12 @@ func _ready() -> void:
 	var cloth := ShipLook.apply(model)
 	cloth.set_shader_parameter("dye", Color(.88,.9,.95) if navy >= 0 else Color(0.1, 0.09, 0.1))
 	if navy >= 0:
+		# Visible sailors on the moving original deck; the final defender is playable after boarding.
+		for i in 3:
+			var sailor:=NavyUniform.build(i)
+			sailor.position=Vector3((-1.4 if i%2==0 else 1.4),ShipDeck.MAIN,-3.0+float(i)*3.2)
+			sailor.rotation.y=float(i)*PI*.5
+			model.add_child(sailor)
 		var flag := Node3D.new()
 		flag.position = Vector3(0,14.4,-.8)
 		model.add_child(flag)

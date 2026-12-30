@@ -116,6 +116,8 @@ func srv_gun(i: int, yaw: float, pitch: float) -> void:
 		return
 	var id: int = who[0]
 	var s: Thing = who[1]
+	if game.neutral_at(s.net_pos):
+		return
 	if game.foreign(s, game.stats[id].crew):
 		return
 	var guns: Dictionary = s.data.get("guns", {}).duplicate()
@@ -148,6 +150,8 @@ func srv_broadside(right: bool) -> void:
 	var id := game._acting()
 	var s := game.ship_of(id) if id != 0 else null
 	if s == null or game.helmsman(s) != id or s.data.has("sinking") or s.data.get("boarding_hp", 0.0) > 0.0:
+		return
+	if game.neutral_at(s.net_pos):
 		return
 	if s.data.aboard.size() > 1:
 		game._tell(id, "Mit Mannschaft feuert ihr unter Deck, jeder an seiner Kanone.")
@@ -411,6 +415,8 @@ func _fly(dt: float) -> void:
 			shots.remove_at(n)
 
 func _hit(s: Node3D, p: Vector3, by: int) -> void:
+	if game.neutral_at(s.global_position):
+		return
 	if (s is Thing and s.data.has("sinking")) or (s is Raider and s.sinking > 0.0):
 		return
 	if not (s is Thing or s is Raider):   # ein Seemonster
@@ -440,6 +446,8 @@ func _hit(s: Node3D, p: Vector3, by: int) -> void:
 
 ## Ein Leck nahe einem Ort im Schiff
 func leak(s: Thing, at: Vector3, text: String) -> void:
+	if game.neutral_at(s.net_pos):
+		return
 	if s.data.has("sinking"):
 		return
 	var leaks: Array = s.data.get("leaks", []).duplicate()
@@ -645,6 +653,8 @@ func _lookout() -> void:
 
 ## Schickt einem Schiff einen Feind entgegen
 func attack(s: Thing) -> Raider:
+	if game.neutral_at(s.net_pos):
+		return null
 	for tries in 40:
 		var a := s.net_yaw + game.rng.randf_range(-1.6, 1.6)
 		var p := s.net_pos + Vector3(sin(a), 0, cos(a)) * game.rng.randf_range(150.0, 210.0)
@@ -836,7 +846,7 @@ func _navy_ships() -> void:
 		if not t.form.has("navy"):
 			continue
 		var active := game.players.values().any(func(p): return t.from_mid(p.net_pos)<480.0)
-		var present := raiders.values().filter(func(r): return r.navy == nr)
+		var present := raiders.values().filter(func(r): return r.navy == nr and not r.admin_anchor.is_finite())
 		if not active:
 			for r in present:
 				if r.hp == r.top and r.sinking<=0.0:
@@ -855,9 +865,11 @@ func _navy_ships() -> void:
 
 func _navy_sail(r: Raider,dt: float) -> void:
 	var t: Terrain = game.isles[r.navy]
-	var radial := Vector2(r.net_pos.x,r.net_pos.z)-t.mid
+	var center:=r.admin_anchor if r.admin_anchor.is_finite() else t.mid
+	var radius:=35.0 if r.admin_anchor.is_finite() else 145.0
+	var radial := Vector2(r.net_pos.x,r.net_pos.z)-center
 	var a := radial.angle()+.35
-	var q := t.mid+Vector2.from_angle(a)*145.0
+	var q := center+Vector2.from_angle(a)*radius
 	var way := q-Vector2(r.net_pos.x,r.net_pos.z)
 	var want := atan2(way.x,way.y)
 	r.net_yaw = wrapf(r.net_yaw+clampf(angle_difference(r.net_yaw,want),-.45*dt,.45*dt),-PI,PI)
@@ -899,23 +911,17 @@ func srv_board_navy(rid: int,sel: int) -> void:
 	game.slain["navyship:%d"%nr] = game.clock
 	_drop(rid)
 	var data := {"stage":Catalog.SHIP.size(),"have":{},"aboard":[],"helm":0,"guns":{0:true,1:true,2:true,3:true,4:true,5:true},"anchor":false,"hull":remaining}
-	if solo_mode():
-		data["boarding_hp"] = SOLO_BOARD_HP
+	data["boarding_hp"] = SOLO_BOARD_HP if solo_mode() else NavyGuard.HEALTH
 	var sid := game._spawn("ship",at,yaw,0,1.0,data,game.stats[id].crew)
 	var ship: Thing = game.ships.get(sid)
 	if ship == null:
 		return
 	for i in mini(damage, 2 if solo_mode() else LEAKS):
 		leak(ship, Vector3(3.0 if i%2 == 0 else -3.0, 2.0, -3.0 + i), "")
-	if not solo_mode():
-		_navy_loot(ship)
 	game._leave_ship(id)
 	game._board(id,ship)
-	if solo_mode():
-		_board_guard(ship)
-		game._tell(id,"Marine-Schiff geentert! Besiege den letzten verwundeten Verteidiger, dann gehört dir die Beute.",Color(1,.9,.5))
-	else:
-		game._tell(id,"Marine-Schiff geentert! Die Beute liegt in der Vorratskiste.",Color(1,.9,.5))
+	_board_guard(ship)
+	game._tell(id,"Marine-Schiff geentert! Besiege den letzten Verteidiger, dann gehört dir die Beute.",Color(1,.9,.5))
 
 func _navy_loot(s: Thing) -> void:
 	stow(s,[["gold",35,70],["powder",10,18],["ball",8,15],["wood",12,20],["rum",2,4]])

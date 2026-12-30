@@ -1,0 +1,240 @@
+class_name PiratesHarbor
+## Original tavern, assembled from the game's actual house and pier pieces.
+const SAFE_RADIUS := 112.0
+const WIDTH := 21.0
+const DEPTH := 15.0
+const TABLES := [Vector2(-6.0,3.8),Vector2(-6.0,-.8),Vector2(5.8,3.8),Vector2(5.8,-1.0)]
+const POKER := Vector2(0,-2.5)
+const SEATS := [Vector2(0,1.30),Vector2(1.42,0),Vector2(0,-1.30),Vector2(-1.42,0)]
+static var _wood:StandardMaterial3D
+static var _dark:StandardMaterial3D
+static var _green:StandardMaterial3D
+static var _brass:StandardMaterial3D
+
+static func _material(color:Color,wood:bool=false)->StandardMaterial3D:
+	var m:=StandardMaterial3D.new()
+	m.albedo_color=color
+	m.roughness=.84
+	if wood:
+		m.albedo_texture=load("res://textures/ship_deck.jpg")
+		m.uv1_triplanar=true
+		m.uv1_scale=Vector3.ONE*.65
+	return m
+
+static func _materials()->void:
+	if _wood!=null:return
+	_wood=_material(Color(.88,.70,.47),true)
+	_dark=_material(Color(.48,.32,.20),true)
+	_green=_material(Color("#175c43"))
+	_brass=_material(Color("#d8a34c"))
+
+static func _solid(parent:Node3D,p:Vector3,s:Vector3,yaw:float=0.0)->void:
+	var body:=StaticBody3D.new()
+	body.position=p
+	body.rotation.y=yaw
+	body.collision_layer=Catalog.L_STRUCT
+	body.collision_mask=0
+	var c:=CollisionShape3D.new()
+	var shape:=BoxShape3D.new()
+	shape.size=s
+	c.shape=shape
+	body.add_child(c)
+	parent.add_child(body)
+
+static func _box(parent:Node3D,p:Vector3,s:Vector3,m:Material,visual:bool,solid:bool=false,yaw:float=0.0)->void:
+	if visual:
+		var mesh:=MeshInstance3D.new()
+		var b:=BoxMesh.new()
+		b.size=s
+		b.material=m
+		mesh.mesh=b
+		mesh.position=p
+		mesh.rotation.y=yaw
+		parent.add_child(mesh)
+	if solid:_solid(parent,p,s,yaw)
+
+static func _asset(parent:Node3D,id:String,p:Vector3,visual:bool,yaw:float=0.0,scale_:Vector3=Vector3.ONE)->void:
+	if not visual:return
+	var part:=Catalog.scene(id)
+	part.position=p
+	part.rotation.y=yaw
+	part.scale=scale_
+	parent.add_child(part)
+
+static func _piece(parent:Node3D,type:String,p:Vector3,visual:bool,yaw:float=0.0,scale_:Vector3=Vector3.ONE)->void:
+	_asset(parent,Catalog.THINGS[type].model,p,visual,yaw,scale_)
+	for c in Catalog.THINGS[type].get("col",[]):
+		var d:Vector3=c[0]*scale_
+		# Doorways are open in the neutral tavern.
+		if type=="h_doorway" and absf(d.x)<.1 and d.y<1.6:continue
+		_solid(parent,p+d.rotated(Vector3.UP,yaw),c[1]*scale_,yaw)
+
+static func _label(parent:Node3D,caption:String,p:Vector3,sz:float,visual:bool)->void:
+	if not visual:return
+	var l:=Label3D.new()
+	l.text=caption
+	l.position=p
+	l.font_size=96
+	l.pixel_size=sz/96.0
+	l.modulate=Color("#f5d69c")
+	l.outline_size=8
+	l.outline_modulate=Color("#3a2515")
+	l.no_depth_test=false
+	parent.add_child(l)
+
+static func _lantern(parent:Node3D,p:Vector3,visual:bool)->void:
+	if not visual:return
+	_box(parent,p,Vector3(.34,.48,.34),_dark,true)
+	var glow:=_material(Color("#ffb458"))
+	glow.emission_enabled=true
+	glow.emission=Color("#ffb458")
+	glow.emission_energy_multiplier=1.5
+	_box(parent,p,Vector3(.25,.33,.36),glow,true)
+	_box(parent,p+Vector3.UP*.28,Vector3(.46,.13,.46),_dark,true)
+	var lamp:=OmniLight3D.new()
+	lamp.position=p
+	lamp.light_color=Color("#ffb861")
+	lamp.light_energy=1.8
+	lamp.omni_range=7.6
+	lamp.shadow_enabled=false
+	parent.add_child(lamp)
+
+static func _chair(parent:Node3D,p:Vector3,yaw:float,visual:bool)->void:
+	_box(parent,p+Vector3.UP*.48,Vector3(.58,.12,.58),_wood,visual,true,yaw)
+	for x in [-.23,.23]:
+		for z in [-.23,.23]:
+			var q:=Vector3(x,.23,z).rotated(Vector3.UP,yaw)
+			_box(parent,p+q,Vector3(.10,.48,.1),_dark,visual)
+	for x in [-.23,.23]:
+		_box(parent,p+Vector3(x,.8,.24).rotated(Vector3.UP,yaw),Vector3(.10,.72,.10),_dark,visual)
+	_box(parent,p+Vector3(0,.98,.24).rotated(Vector3.UP,yaw),Vector3(.54,.18,.1),_wood,visual)
+
+static func _table(parent:Node3D,p:Vector3,poker:bool,visual:bool)->void:
+	var span:=Vector3(2.0,.13,1.58) if poker else Vector3(1.65,.13,1.65)
+	_box(parent,p+Vector3.UP*.87,span,_wood,visual,true)
+	for x in [-.60,.60]:
+		for z in [-.49,.49]:
+			_box(parent,p+Vector3(x,.43,z),Vector3(.16,.84,.16),_dark,visual)
+	for s in SEATS:
+		var point:=p+Vector3(s.x,0,s.y)
+		# The backrest faces away from the table.
+		var yaw:=atan2(s.x,s.y)
+		_chair(parent,point,yaw,visual)
+	if poker:
+		_box(parent,p+Vector3.UP*.95,Vector3(1.80,.025,1.38),_green,visual)
+		for j in 5:
+			var card:=_material(Color("#e8d8b8"))
+			_box(parent,p+Vector3((j-2)*.22,.976,0),Vector3(.17,.012,.27),card,visual)
+		for k in 4:
+			_box(parent,p+Vector3(-.72+k*.13,.99,.43),Vector3(.1,.06,.10),_brass,visual)
+	else:
+		_asset(parent,"rum",p+Vector3(-.3,.96,.15),visual,0,Vector3.ONE*.8)
+		_asset(parent,"rum",p+Vector3(.31,.96,-.12),visual,1.2,Vector3.ONE*.75)
+
+static func seat_local(table:int,seat:int)->Vector3:
+	var t:Vector2=POKER if table==4 else TABLES[table]
+	var s:Vector2=SEATS[seat]
+	return Vector3(t.x+s.x,.64,t.y+s.y)
+
+static func bar(t:Terrain,visual:bool)->Node3D:
+	_materials()
+	var root:=Node3D.new()
+	root.name="PiratesBar"
+	root.position.y=3.12
+	# Strong timber eaves and the main sign.
+	_box(root,Vector3(0,4.27,7.68),Vector3(8.7,1.42,.22),_dark,visual)
+	_box(root,Vector3(0,4.98,7.84),Vector3(9.0,.12,.20),_brass,visual)
+	_box(root,Vector3(0,3.56,7.84),Vector3(9.0,.12,.20),_brass,visual)
+	_label(root,"Pirates Bar",Vector3(0,4.27,7.86),.85,visual)
+	_label(root,"NEUTRALER HAFEN",Vector3(0,3.22,7.72),.24,visual)
+	for x in [-9.7,-4.5,4.5,9.7]:
+		_box(root,Vector3(x,1.4,10.25),Vector3(.22,2.8,.22),_dark,visual,true)
+		_lantern(root,Vector3(x,2.65,7.91),visual)
+	# Canopy and low veranda rails, central entrance remains wide open.
+	for s in [-1,1]:
+		for x in [5.1,8.5]:
+			_box(root,Vector3(s*x,.88,10.35),Vector3(3.0,.14,.15),_dark,visual,true)
+		_asset(root,"flotsam#barrel",Vector3(s*8.6,.12,8.8),visual)
+	# Open, high-ceiling taproom with full bar counter and shelving.
+	_box(root,Vector3(0,.53,-5.45),Vector3(14.2,1.06,.86),_dark,visual,true)
+	_box(root,Vector3(0,1.10,-5.45),Vector3(14.6,.16,1.16),_wood,visual,true)
+	for x in [-5.8,-3.9,-1.95,0.0,1.95,3.9,5.8]:
+		_box(root,Vector3(x,.55,-4.44),Vector3(.62,.10,.62),_wood,visual,true)
+		_box(root,Vector3(x,.27,-4.44),Vector3(.18,.54,.18),_dark,visual)
+	for y in [1.35,2.08,2.8]:
+		_box(root,Vector3(0,y,-7.12),Vector3(13.5,.13,.62),_wood,visual)
+		for i in range(-7,8):
+			_asset(root,"rum",Vector3(i*.87,y+.12,-7.04),visual,i*.6,Vector3.ONE*.81)
+	for x in [-8.65,8.65]:
+		for z in [-5.5,-4.6]:
+			_asset(root,"flotsam#barrel",Vector3(x,.12,z),visual)
+		_asset(root,"flotsam#crate",Vector3(x,.12,-6.8),visual)
+	for p in TABLES:
+		_table(root,Vector3(p.x,.10,p.y),false,visual)
+	_table(root,Vector3(POKER.x,.10,POKER.y),true,visual)
+	_box(root,Vector3(POKER.x,3.24,POKER.y),Vector3(3.3,.8,.16),_dark,visual)
+	_label(root,"POKER",Vector3(POKER.x,3.24,POKER.y+.11),.47,visual)
+	for x in [-6.0,0.0,6.0]:
+		for z in [-3.6,3.2]:
+			_lantern(root,Vector3(x,3.7,z),visual)
+	# Beams across the room below the open roof.
+	for x in [-7.5,-2.5,2.5,7.5]:
+		_box(root,Vector3(x,5.0,0),Vector3(.26,.26,15),_dark,visual)
+	t.add_child(root)
+	return root
+
+## Native build objects, created once by the server and persisted in the island save.
+## Each record has an independent root so an administrator can selectively renovate.
+static func structure(t:Terrain)->Array:
+	var out:=[]
+	var center:=Vector3(t.mid.x,3.12,t.mid.y)
+	var put:=func(type:String,p:Vector3,yaw:float=0.0,scale_:Vector3=Vector3.ONE):
+		out.append([type,center+p,yaw,scale_])
+	for x in range(-3,4):
+		for z in range(-2,3):
+			put.call("h_floor",Vector3(x*3,0,z*3))
+		put.call("h_floor",Vector3(x*3,0,9))
+	for side in [-1,1]:
+		for i in range(-3,4):
+			for level in 2:
+				if side==1 and level==0 and abs(i)<=1:
+					if i!=0:put.call("h_doorway",Vector3(i*3,.1,side*7.5))
+				else:
+					var kind:="h_window" if abs(i)%2==1 or (level==1 and i==0 and side==-1) else "h_wall"
+					put.call(kind,Vector3(i*3,.1+level*2.6,side*7.5))
+		for j in range(-2,3):
+			for level in 2:
+				put.call("h_window" if j%2==0 else "h_wall",Vector3(side*10.5,.1+level*2.6,j*3),PI/2)
+	for x in range(-3,4):
+		for side in [-1,1]:
+			for row in 2:
+				put.call("h_roof",Vector3(x*3,5.3+row*2.1,side*(5.625-row*3.75)),0.0 if side==1 else PI,Vector3(1,1,1.25))
+		put.call("h_roof",Vector3(x*3,2.72,9.1),0.0,Vector3(1,.32,.88))
+	for side in [-1,1]:
+		for k in [-1,1]:
+			put.call("h_gable",Vector3(side*10.5,5.3,k*5.625),-PI/2 if k==1 else PI/2,Vector3(1.25,1,1))
+			put.call("h_wall",Vector3(side*10.5,5.3,k*1.875),PI/2,Vector3(1.25,2.1/2.6,1))
+			put.call("h_gable",Vector3(side*10.5,7.4,k*1.875),-PI/2 if k==1 else PI/2,Vector3(1.25,1,1))
+	for a in [PI*.5,PI*.09,PI*.91]:
+		var shore:=t.coast_at(a,-4.0)
+		var heading:float=PI/2-a
+		for i in 10:
+			var p:=shore+Vector3(cos(a),0,sin(a))*float(i*3)
+			p.y=Building.PIER_Y
+			out.append(["h_pier",p,heading,Vector3.ONE])
+			if i==9:
+				for side in [-1,1]:
+					out.append(["h_pier",p+Vector3(side*3,0,0).rotated(Vector3.UP,heading),heading,Vector3.ONE])
+	return out
+
+## Keep the front plaza, access routes and building footprint free of vegetation.
+static func clear_path(p:Vector2)->bool:
+	if absf(p.x)<14.0 and p.y>-10.0 and p.y<15.0:return true
+	for a in [PI*.5,PI*.09,PI*.91]:
+		var d:=Vector2.from_angle(a)
+		if p.dot(d)>9.0 and absf(p.cross(d))<3.2:return true
+	return false
+
+static func build(t:Terrain,visual:bool)->void:
+	# The shell and docks are native Things, only furniture remains in this scene.
+	bar(t,visual)

@@ -14,7 +14,7 @@ func _ready() -> void:
 	put(Vector3(t.mid.x,3.2,t.mid.y))
 	g._watch()
 	for i in 600:
-		if t.state == Terrain.AWAKE:
+		if t.state == Terrain.AWAKE and g.waiting.is_empty():
 			break
 		await get_tree().physics_frame
 	check(t.state == Terrain.AWAKE,"Navy island awake")

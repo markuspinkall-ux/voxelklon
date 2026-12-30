@@ -11,6 +11,7 @@ var hp := HEALTH
 var target := 0
 var ship_id := 0
 var ship_deck := Vector3.ZERO
+var admin_home:=Vector3.INF
 var alarm := 0.0
 var strike := 0.0
 var net_pos := Vector3.ZERO
@@ -72,7 +73,7 @@ func think(dt: float) -> void:
 	var hour := fmod(game.daytime()*24.0+6.0,24.0)
 	var q := post(hour,slot,int(game.clock/18.0))
 	var home := Vector3(t.mid.x+q.x,0,t.mid.y+q.y)
-	var want := home
+	var want := admin_home if admin_home.is_finite() else home
 	alarm = maxf(0,alarm-dt)
 	strike = maxf(0,strike-dt)
 	var nearest := 9.0 if alarm <= 0.0 else 20.0
@@ -80,7 +81,7 @@ func think(dt: float) -> void:
 	for peer in game.players:
 		var p: Player = game.players[peer]
 		var d := p.net_pos.distance_to(position)
-		if game.stats[peer].alive and not game.aboard(peer) and t.from_mid(p.net_pos)<30.0 and d<nearest and sight(p.net_pos):
+		if game.stats[peer].alive and not game.aboard(peer) and (admin_home.is_finite() or t.from_mid(p.net_pos)<30.0) and d<nearest and sight(p.net_pos):
 			nearest = d
 			target = peer
 	if target != 0:
@@ -144,4 +145,4 @@ func _process(dt: float) -> void:
 		for m in mats:
 			m.set_shader_parameter("amount",minf(net_speed*.25,1.0))
 			m.set_shader_parameter("step_",stride)
-		label.text = ("Verwundete Wache  %d/%d" % [int(hp),int(Battle.SOLO_BOARD_HP)]) if ship_id!=0 else ("Royal Navy  %d%%" % int(hp))
+		label.text = ("Verwundete Wache  %d/%d" % [int(hp),int(Battle.SOLO_BOARD_HP if Battle.solo_mode() else HEALTH)]) if ship_id!=0 else ("Royal Navy  %d%%" % int(hp))

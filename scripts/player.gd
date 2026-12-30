@@ -64,6 +64,29 @@ var hurt := 0.0
 var hurt_dir := 0.0
 var hitmark := 0.0
 var frozen := false
+var admin_flying:=false
+var admin_bird:Node3D
+func set_admin_flight(on:bool)->void:
+	if on==admin_flying:return
+	admin_flying=on
+	if not game.visual:return
+	if on and Parrots.present():
+		admin_bird=Catalog.scene("parrot")
+		admin_bird.position.y=.9
+		add_child(admin_bird)
+		var anim:=admin_bird.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if anim:
+			for n in anim.get_animation_list():
+				if "fly" in n.to_lower():
+					anim.get_animation(n).loop_mode=Animation.LOOP_LINEAR
+					anim.play(n)
+					break
+	elif is_instance_valid(admin_bird):
+		admin_bird.queue_free()
+		admin_bird=null
+	if model:model.visible=not on
+	if cam:cam.position.z=3.0 if on else 0.0
+
 var wet := false
 var bot_wish := Vector3.ZERO   # nur für automatische Tests
 
@@ -289,7 +312,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_X:
 				if near_box() > 0 and alive():
 					game.srv_box_up.rpc_id(1, near_box(), false, sel)
-				elif is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) and alive():
+				elif is_instance_valid(look) and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED or (look.def.kind=="node" and game.can_edit_harbor(peer) and game.neutral_at(look.position))) and alive():
 					game.srv_demolish.rpc_id(1, look.id)
 			KEY_Q:
 				if item() != "" and alive():
@@ -418,7 +441,7 @@ func _key(k: Key) -> float:
 
 func _physics_process(dt: float) -> void:
 	var boat := game.boat_of(peer)
-	shape.disabled = not alive() or boat != null or game.aboard(peer)
+	shape.disabled = not alive() or boat != null or game.aboard(peer) or admin_flying
 	if not local:
 		if not game.visual:
 			position = net_pos
@@ -431,7 +454,12 @@ func _physics_process(dt: float) -> void:
 	var on_ship := game.aboard(peer) and alive()
 	if cannon_aim >= 0 and (not on_ship or game.helmsman() == peer or game.big == null):
 		_end_cannon()
-	if on_ship:
+	if admin_flying and alive():
+		var vertical:=float(_key(KEY_SPACE)-_key(KEY_CTRL)) if active else 0.0
+		var sp:=36.0 if active and _key(KEY_SHIFT)>0 else 13.0
+		position=(position+(wish+Vector3.UP*vertical).normalized()*sp*dt).clamp(Vector3(-3300,.4,-3300),Vector3(3300,175,3300))
+		velocity=Vector3.ZERO
+	elif on_ship:
 		if cannon_aim >= 0:
 			velocity = Vector3.ZERO
 			_stand()
@@ -460,7 +488,7 @@ func _physics_process(dt: float) -> void:
 		if reel <= 0.0 and item() == "harpoon":
 			Sfx.play("empty")
 	drunk = maxf(0.0, drunk - dt) if alive() else 0.0
-	if active and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if active and not admin_flying and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		if (cannon_aim < 0 and not item() in ["pistol", "harpoon"]) or not trigger_held:
 			attack()
 		trigger_held = true
@@ -843,6 +871,7 @@ var doom_mat: StandardMaterial3D
 ## Färbt alles rot, was beim Klick fällt
 func _mark_doomed() -> void:
 	var t: Thing = look if tearing() and look is Thing and (look.def.kind == "build" or look.type in Game.PLACED) else null
+	if t and (game.neutral_at(t.position) or game.navy_at(t.position)) and not game.can_edit_harbor(peer):t=null
 	if t and t.def.kind == "build":
 		t = Building.target(game, t) if not game.foreign(t) else null
 	var key := hash([t.id, game.things.size()]) if t else 0
@@ -935,8 +964,11 @@ func _aim_at() -> void:
 	look = null
 	if alive():
 		var h := _ray(reach(), Catalog.SOLID | Catalog.L_PICKUP | Catalog.L_CRAB)
-		if not h.is_empty() and (h.collider is Thing or h.collider is Crab or h.collider is Fish or h.collider is NavyGuard):
-			look = h.collider
+		if not h.is_empty():
+			var n:Node=h.collider
+			while n and not (n is Thing or n is Crab or n is Fish or n is NavyGuard):
+				n=n.get_parent()
+			if n:look=n
 	near = _grab() if alive() and not game.aboard(peer) and not game.boat_of(peer) else null
 	_mark_doomed()
 	_update_ghost()
@@ -1141,7 +1173,7 @@ func _update_ghost() -> void:
 	spot = at
 	var build: bool = Catalog.THINGS[type].kind == "build"
 	if not spot.has("deck") and (type != "hammock" or spot.why == "") and spot.get("why", "") == "":
-		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position, 0, line)
+		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position, 0, line, peer)
 	if build:
 		spot["cost"] = Fit.cost(type, line)
 		if spot.why == "" and not game.bag.has_all(spot.cost):
@@ -1265,7 +1297,7 @@ func _process(dt: float) -> void:
 	var spy := alive() and not building and item() == "spyglass" and raise <= 0.0 \
 		and (scope_wish or (not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)))
 	scope = move_toward(scope, 1.0 if spy else 0.0, dt * 5.0)
-	hand.visible = scope < 0.6
+	hand.visible = scope < 0.6 and not admin_flying
 	cam.fov = lerpf(Cfg.fov, 11.0, smoothstep(0.4, 1.0, scope))
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
 	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift

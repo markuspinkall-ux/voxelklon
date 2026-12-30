@@ -10,6 +10,7 @@ const WAKE := 200.0     # so nah an der Mitte erwacht eine Insel
 const DOZE := 260.0     # und so weit weg schläft sie wieder ein
 
 const HOMES := 7        # weitere Heimatinseln für Bündnisse, neben der Insel in der Mitte
+const HARBOR := 1
 const NAVY := 2         # neue Marineinseln, nach sämtlichen bestehenden Inseln
 const HOME_NAMES := ["Strandgut", "Treibholz", "Nordstern", "Kompassrose", "Salzkrone", "Laternenfels", "Südwind"]
 
@@ -74,6 +75,25 @@ static func plan(world: int) -> Array:
 		spots.append(best)
 		out.append({"nr": out.size()+1, "mid": best.round()*WIDE, "seed": int(rng.randi()%1000000),
 			"name": ["Fort Crown", "Port Royal Navy"][n], "radius": 72.0, "tall": 8.0, "look": 3, "kind": 4, "navy": n})
+	# Neutral harbor near the geographical center; no existing island is moved.
+	var harbor := Vector2.ZERO
+	var chosen := false
+	var best_clearance := -1.0
+	for radius in range(170,351,5):
+		for step in 180:
+			var candidate := Vector2.from_angle(step*TAU/180.0)*float(radius)
+			var clearance := INF
+			for q in spots:
+				clearance = minf(clearance, q.distance_to(candidate))
+			if clearance > best_clearance:
+				best_clearance = clearance
+				harbor = candidate
+			if clearance >= 155.0:
+				harbor=candidate
+				chosen=true
+				break
+		if chosen:break
+	out.append({"nr":out.size()+1,"mid":harbor.round()*WIDE,"seed":world%999983+71,"name":"Pirates Bar","radius":58.0,"tall":7.0,"look":3,"kind":4,"harbor":true})
 	return out
 
 ## Strand, an dem ein Bündnis aufwacht
@@ -152,6 +172,15 @@ static func stock(t: Terrain) -> Array:
 	var k: Dictionary = KINDS[t.form.kind]
 	var size: float = pow(t.form.radius / 60.0, 2.0)
 	var taken := NavyOutpost.reserved(t) if t.form.has("navy") else []
+	if t.form.has("harbor"):
+		for x in range(-65,66,2):
+			for z in range(-65,66,2):
+				if PiratesHarbor.clear_path(Vector2(x,z)):
+					taken.append(t.at(t.mid.x+x,t.mid.y+z))
+		var trees := spread(t,rng,taken,"palm",110,1.0,20.0,3.8,t.form.radius+2.0)
+		trees.append_array(spread(t,rng,taken,"bamboo",55,1.5,20.0,2.8,t.form.radius))
+		trees.append_array(spread(t,rng,taken,"tuft",65,1.6,20.0,1.8,t.form.radius))
+		return trees
 	var out := mine(t)
 	var put := func(type: String, count: float, lo: float, hi: float, gap: float) -> void:
 		out.append_array(spread(t, rng, taken, type, roundi(count), lo, hi, gap, t.form.radius + 14.0))

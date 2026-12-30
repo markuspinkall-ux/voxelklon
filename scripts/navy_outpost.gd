@@ -81,43 +81,44 @@ static func loot_spots(t: Terrain) -> Array:
 			out.append(["navy_chest", at + q.rotated(Vector3.UP,yaw), yaw])
 	return out
 
-static func build(t: Terrain, visual: bool) -> void:
+static func build(t: Terrain, visual: bool, shell:=true) -> void:
 	var village := Node3D.new()
 	village.name = "RoyalNavy"
 	t.add_child(village)
-	for e in layout(t):
-		var p: Vector2 = e[1]
-		var b := NavyArchitecture.build(e[0], visual)
-		b.position = Vector3(p.x,t.height(t.mid.x+p.x,t.mid.y+p.y),p.y)
-		b.rotation.y = e[2]
-		village.add_child(b)
-	var pier := NavyArchitecture.build("pier", visual)
-	var coast := t.coast_at(PI*.5,-1.0)
-	pier.position = Vector3(coast.x-t.mid.x,coast.y,coast.z-t.mid.y)
-	village.add_child(pier)
-	var walls := Node3D.new()
-	walls.name = "CityWalls"
-	village.add_child(walls)
-	for i in CORNERS.size():
-		var a: Vector2 = CORNERS[i]
-		var b: Vector2 = CORNERS[(i+1)%CORNERS.size()]
-		var d := b-a
-		var length := d.length()
-		var yaw := atan2(-d.y,d.x)
-		var count := ceili(length/6.0)
-		if i%2 == 0:
-			# Four open city gates; their arches do not obstruct players or guards.
-			count = 9
-		for j in count:
-			var p := a+d*(j+.5)/count
-			var segment := NavyArchitecture.city_wall(length/count,visual,i%2==0 and j==floori(count/2.0))
-			segment.position = Vector3(p.x,t.height(t.mid.x+p.x,t.mid.y+p.y)-.35,p.y)
-			segment.rotation.y = yaw
-			segment.name = "%s_%d_%d" % [segment.name,i,j]
-			walls.add_child(segment)
-		var tower := NavyArchitecture.city_corner(visual)
-		tower.position = Vector3(a.x,t.height(t.mid.x+a.x,t.mid.y+a.y)-.45,a.y)
-		walls.add_child(tower)
+	if shell:
+		for e in layout(t):
+			var p: Vector2 = e[1]
+			var b := NavyArchitecture.build(e[0], visual)
+			b.position = Vector3(p.x,t.height(t.mid.x+p.x,t.mid.y+p.y),p.y)
+			b.rotation.y = e[2]
+			village.add_child(b)
+		var pier := NavyArchitecture.build("pier", visual)
+		var coast := t.coast_at(PI*.5,-1.0)
+		pier.position = Vector3(coast.x-t.mid.x,coast.y,coast.z-t.mid.y)
+		village.add_child(pier)
+		var walls := Node3D.new()
+		walls.name = "CityWalls"
+		village.add_child(walls)
+		for i in CORNERS.size():
+			var a: Vector2 = CORNERS[i]
+			var b: Vector2 = CORNERS[(i+1)%CORNERS.size()]
+			var d := b-a
+			var length := d.length()
+			var yaw := atan2(-d.y,d.x)
+			var count := ceili(length/6.0)
+			if i%2 == 0:
+				# Four open city gates; their arches do not obstruct players or guards.
+				count = 9
+			for j in count:
+				var p := a+d*(j+.5)/count
+				var segment := NavyArchitecture.city_wall(length/count,visual,i%2==0 and j==floori(count/2.0))
+				segment.position = Vector3(p.x,t.height(t.mid.x+p.x,t.mid.y+p.y)-.35,p.y)
+				segment.rotation.y = yaw
+				segment.name = "%s_%d_%d" % [segment.name,i,j]
+				walls.add_child(segment)
+			var tower := NavyArchitecture.city_corner(visual)
+			tower.position = Vector3(a.x,t.height(t.mid.x+a.x,t.mid.y+a.y)-.45,a.y)
+			walls.add_child(tower)
 	if visual:
 		var tiles := []
 		for x in range(-30,31,2):
@@ -145,3 +146,46 @@ static func build(t: Terrain, visual: bool) -> void:
 				prop.position = Vector3(p.x,t.height(t.mid.x+p.x,t.mid.y+p.y),p.y)
 				village.add_child(prop)
 
+
+
+# Complete original architecture modules, separate from player-buildable items.
+const PARTS := ["navy_fort","navy_watchtower","navy_barracks","navy_headquarters","navy_warehouse","navy_chapel","navy_townhouse","navy_shop","navy_pier","navy_wall","navy_gate","navy_corner"]
+const NAMES := ["Festung","Wachturm","Kaserne","Hauptquartier","Lagerhaus","Kapelle","Wohnhaus","Laden","Marine-Steg","Stadtmauer","Stadttor","Bastion"]
+
+static func definition(type:String)->Dictionary:
+	return {"kind":"navy_build","name":NAMES[PARTS.find(type)]}
+
+static func model(type:String,visual:bool,width:=6.0)->Node3D:
+	match type:
+		"navy_wall","navy_gate":return NavyArchitecture.city_wall(width,visual,type=="navy_gate")
+		"navy_corner":return NavyArchitecture.city_corner(visual)
+	return NavyArchitecture.build(type.trim_prefix("navy_"),visual)
+
+static func records(t:Terrain)->Array:
+	var out:=[]
+	for e in layout(t):
+		var p:Vector2=t.mid+e[1]
+		out.append(["navy_"+e[0],t.at(p.x,p.y),e[2],6.0])
+	out.append(["navy_pier",t.coast_at(PI*.5,-1.0),0.0,6.0])
+	for i in CORNERS.size():
+		var a:Vector2=CORNERS[i]
+		var b:Vector2=CORNERS[(i+1)%CORNERS.size()]
+		var d:=b-a
+		var length:=d.length()
+		var count:=9 if i%2==0 else ceili(length/6.0)
+		for j in count:
+			var p:=t.mid+a+d*(j+.5)/count
+			out.append(["navy_gate" if i%2==0 and j==floori(count/2.0) else "navy_wall",t.at(p.x,p.y)-Vector3.UP*.35,atan2(-d.y,d.x),length/count])
+		var q:=t.mid+a
+		out.append(["navy_corner",t.at(q.x,q.y)-Vector3.UP*.45,0.0,6.0])
+	return out
+
+static func footprint(type:String,pos:Vector3,yaw:float,width:=6.0)->PackedVector2Array:
+	var kind:=type.trim_prefix("navy_")
+	var size:Vector2=SIZES.get(kind,Vector2(width,1.8) if kind in ["wall","gate"] else (Vector2(4,12) if kind=="pier" else Vector2(5,5)))
+	var out:=PackedVector2Array()
+	for p in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		var q:Vector2=p*size*.5
+		if kind=="pier":q.y+=5.5
+		out.append(Vector2(pos.x,pos.z)+q.rotated(-yaw))
+	return out

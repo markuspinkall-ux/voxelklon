@@ -48,6 +48,9 @@ var radar: Chart
 var map: Chart
 var sail_text: Label
 var hull_bar: ProgressBar
+var admin_panel:AdminPanel
+var admin_button:Button
+var admin_status:Label
 var pause: PanelContainer
 var help: PanelContainer
 var crews: CrewPanel
@@ -638,7 +641,7 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
+	var free := (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
@@ -698,6 +701,14 @@ func _menus() -> void:
 		b.visible = e[1].call()
 		pause.visibility_changed.connect(func(): b.visible = e[1].call())
 		v.add_child(b)
+	admin_button=Style.button("Adminmodus aktivieren (F2)",func():_admin_toggle();_show_pause(false))
+	admin_button.visible=false
+	v.add_child(admin_button)
+	admin_panel=AdminPanel.new()
+	admin_panel.hud=self
+	root.add_child(admin_panel)
+	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,70))
+	admin_status.visible=false
 	v.add_child(Style.button("Steuerung", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
 	fresh.visible = false
@@ -905,6 +916,29 @@ func _input(e: InputEvent) -> void:
 			show_flag(false)
 			get_viewport().set_input_as_handled()
 		return
+	if admin_panel and admin_panel.visible:
+		if e.physical_keycode in [KEY_ESCAPE,KEY_F4]:
+			admin_panel.close()
+			get_viewport().set_input_as_handled()
+		return
+	if game.is_admin():
+		match e.physical_keycode:
+			KEY_F2:
+				_admin_toggle()
+				get_viewport().set_input_as_handled()
+				return
+			KEY_F3,KEY_F4,KEY_F5,KEY_F6,KEY_F7:
+				if game.admin_mode and not bag.visible and not help.visible and not pause.visible and not map.visible:
+					match e.physical_keycode:
+						KEY_F3:_admin_fly()
+						KEY_F4:admin_panel.open()
+						KEY_F5:admin_panel.place()
+						KEY_F6:admin_panel.remove()
+						KEY_F7:
+							var p:=_me()
+							if p:p.turn+=PI/2
+					get_viewport().set_input_as_handled()
+					return
 	match e.physical_keycode:
 		KEY_T:
 			if not Net.online or pause.visible or bag.visible or help.visible or map.visible or sheet.visible:
@@ -996,6 +1030,13 @@ func _process(_dt: float) -> void:
 		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
+	if admin_button:
+		admin_button.visible=game.is_admin()
+		admin_button.text="Adminmodus beenden (F2)" if game.admin_mode else "Adminmodus aktivieren (F2)"
+	if admin_status:
+		admin_status.visible=game.admin_mode and game.is_admin()
+		admin_status.text="ADMIN · %s  |  F3 Flug · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
+	if admin_panel and admin_panel.visible and not game.admin_mode:admin_panel.close()
 	if not p.alive():
 		open_bag(false)
 	if crews.visible and crew_was != game.crew_of(game.me):   # aufgenommen
@@ -1241,6 +1282,8 @@ func _hint(p: Player) -> String:
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: %s, %s (du hast %d)" % ["Lücke mit Lehm schließen" if Catalog.THINGS[p.ghost_type].slot != "stone" else "Holz mit Lehm verputzen", Catalog.cost_text(p.spot.cost), game.bag.count("clay")]
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
+		if t.def.kind=="navy_build":return (t.def.name+" · F6 entfernen") if game.admin_mode else ""
+		if t.type=="admin_chest":return "Bereits geplündert" if t.data.get("opened",false) else "E  Schatztruhe öffnen"
 		if game.foreign(t) and t.def.kind == "build":
 			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke geht es am schnellsten")
 		if game.foreign(t) and t.def.kind == "ship":
@@ -1315,3 +1358,11 @@ func _hint(p: Player) -> String:
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
 		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""
+
+
+func _admin_toggle()->void:
+	if not game.is_admin():return
+	game.srv_admin_mode.rpc_id(1,not game.admin_mode)
+func _admin_fly()->void:
+	var p:=_me()
+	if game.admin_mode and p:game.srv_admin_fly.rpc_id(1,not p.admin_flying)

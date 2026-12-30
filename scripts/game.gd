@@ -201,7 +201,9 @@ var _near: Terrain
 ## Die nächste Insel. Meist ist es dieselbe wie beim letzten Mal.
 func isle_at(x: float, z: float) -> Terrain:
 	var p := Vector2(x, z)
-	if _near and p.distance_to(_near.mid) < Isles.GAP / 2.0:
+	if not isles.is_empty() and isles.back().form.has("harbor") and p.distance_to(isles.back().mid)<PiratesHarbor.SAFE_RADIUS:
+		return isles.back()
+	if _near and not _near.form.has("harbor") and p.distance_to(_near.mid) < Isles.GAP / 2.0:
 		return _near
 	var best := 1e9
 	for t in isles:
@@ -210,6 +212,15 @@ func isle_at(x: float, z: float) -> Terrain:
 			best = d
 			_near = t
 	return _near
+
+## Friedenszone einschließlich der Anlegestege und des Hafenbeckens.
+func navy_at(p:Vector3)->bool:
+	for t in isles:
+		if t.form.has("navy") and t.from_mid(p)<100.0:return true
+	return false
+
+func neutral_at(p: Vector3) -> bool:
+	return not isles.is_empty() and isles.back().form.has("harbor") and isles.back().from_mid(p) <= PiratesHarbor.SAFE_RADIUS
 
 func height(x: float, z: float) -> float:
 	return isle_at(x, z).height(x, z)
@@ -241,13 +252,14 @@ func _awake(nr: int) -> void:
 		for e in t.found:
 			list.append([next_id, e[0], e[1], e[2], float(Catalog.thing(e[0]).get("hp", 1)), 0, null, 0])
 			next_id += 1
-	elif clock - t.left > Catalog.DAY:   # nach einem Tag hat das Meer etwas Neues gebracht
+	elif not t.form.has("harbor") and clock - t.left > Catalog.DAY:   # nach einem Tag hat das Meer etwas Neues gebracht
 		var rng_ := RandomNumberGenerator.new()
 		rng_.randomize()
 		if t.form.has("navy"):
 			list = list.filter(func(o): return o[1] != "navy_chest" or o[6] == null or clock - float(o[6]) < 150.0)
 		var finds := NavyOutpost.loot_spots(t).filter(func(e): return not list.any(func(o): return o[1] == "navy_chest" and o[2].distance_to(e[1]) < 1.0)) if t.form.has("navy") else Isles.spread(t, rng_, list.map(func(o): return o[2]), "chest", 1, 1.1, 30.0, 5.0, t.form.radius)
 		for e in finds:
+			if t.form.has("navy") and t.navy_edit_revision>0 and not list.any(func(o):return o[1] in NavyOutpost.PARTS and o[1] not in ["navy_wall","navy_gate","navy_corner","navy_pier"] and Geometry2D.is_point_in_polygon(Vector2(e[1].x,e[1].z),NavyOutpost.footprint(o[1],o[2],o[3]))):continue
 			list.append([next_id, e[0], e[1], e[2], 1.0, 0, null, 0])
 			next_id += 1
 	if t.form.has("navy") and t.navy_revision < NavyOutpost.REVISION:
@@ -276,6 +288,23 @@ func _awake(nr: int) -> void:
 				list.append([next_id,e[0],e[1],e[2],float(Catalog.thing(e[0]).get("hp",1)),0,null,0])
 				next_id+=1
 		t.navy_revision=NavyOutpost.REVISION
+	if t.form.has("navy") and t.navy_edit_revision<1:
+		for e in NavyOutpost.records(t):
+			list.append([next_id,e[0],e[1],e[2],1.0,0,{"width":e[3]},0])
+			next_id+=1
+		t.navy_edit_revision=1
+	# Convert the preview's static shell into persistent native build pieces once.
+	if t.form.has("harbor") and t.harbor_revision < 1:
+		if not t.fresh:
+			for e in Isles.stock(t):
+				if not list.any(func(o):return o[2].distance_to(e[1])<2.8):
+					list.append([next_id,e[0],e[1],e[2],float(Catalog.thing(e[0]).get("hp",1)),0,null,0])
+					next_id+=1
+		for e in PiratesHarbor.structure(t):
+			var data = true if e[0]=="h_doorway" else {"harbor_scale":e[3]}
+			list.append([next_id,e[0],e[1],e[2],1.0,0,data,0])
+			next_id+=1
+		t.harbor_revision=1
 	t.known = true
 	t.found = []
 	t.stored = []
@@ -376,6 +405,11 @@ const ROOM := {"build": 2.4, "ship": 11.0, "fire": 2.4, "desk": 2.4, "furnace": 
 
 func _plant(t: Terrain) -> void:
 	t.taken.clear()
+	if t.form.has("harbor"):
+		for x in range(-65,66,3):
+			for z in range(-65,66,3):
+					if PiratesHarbor.clear_path(Vector2(x,z)):
+						t.keep_free(t.at(t.mid.x+x,t.mid.y+z),2.0)
 	if t.form.has("navy"):
 		for p in NavyOutpost.reserved(t):
 			t.keep_free(p, 2.2)
@@ -473,6 +507,8 @@ func _populate() -> void:
 
 ## Muschelbänke im flachen Wasser auffüllen
 func _sow(isle: Terrain, most := 99) -> void:
+	if isle.form.has("harbor"):
+		return
 	var near := []
 	for d in _thing_list():
 		if d[1] == "p_mussel_raw" and isle_of(d[2]) == isle:
@@ -490,6 +526,8 @@ func _sow(isle: Terrain, most := 99) -> void:
 
 ## Fische, Haie und Kraken auffüllen. Auch ein erlegter Krake kommt erst nach zwei Tagen wieder.
 func _stock(isle: Terrain) -> void:
+	if isle.form.has("harbor"):
+		return
 	var n := (Fish.COUNT if _is_home(isle) else Fish.ABROAD).duplicate()
 	if clock - slain.get(-1 - isles.find(isle), -1e9) < Catalog.DAY * 2.0:
 		n.kraken = 0
@@ -513,6 +551,8 @@ func has_croc(nr: int) -> bool:
 
 ## Schlangen und Krokodil auffüllen. Nach einem erlegten Krokodil ist Ruhe bis zur nächsten Auslosung.
 func _prowl(isle: Terrain) -> void:
+	if isle.form.has("harbor"):
+		return
 	var n := {"snake": Beast.SNAKES, "crocodile": 0}
 	var nr := isles.find(isle)
 	if Catalog.has_model("crocodile") and has_croc(nr) and floorf(slain.get(nr, -1e9) / Catalog.DAY) < floorf(clock / Catalog.DAY):
@@ -664,8 +704,12 @@ func world_state(crew: int) -> Array:
 
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
+	var remembered:Vector3=players[id].net_pos
+	if s.get("admin_flight",false):
+		var island:=isle_of(remembered)
+		remembered=Vector3(remembered.x,island.height(remembered.x,remembered.z)+.3,remembered.z) if island.state==Terrain.AWAKE and island.height(remembered.x,remembered.z)>0.0 else spawn_point(id)
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "equipment":true, "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
+		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": remembered, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
 func save() -> void:
 	if save_path == "" or terrain == null:
@@ -1115,9 +1159,70 @@ func cl_chat_history(entries: Array) -> void:
 
 signal staff_changed
 const WATCH := 10.0        # so oft fragt der Server nach Sperren und Rängen
-var ranks := {}            # Server: Verbindung → Rang im Forum
-var staff_list := {}       # Client: Konto → [Charakter, spielt gerade], nur für Admin und Moderatoren
+var harbor_admin := false # confirmed account permission, not an active mode
+var admin_mode := false
+var ranks := {}
+var staff_list := {}
 var watch_t := WATCH
+
+func is_admin(id:int=0)->bool:
+	if not is_server:return harbor_admin and (id==0 or id==me)
+	if id==0:id=me
+	return (not Net.online and id==1) or ranks.get(id,"")=="admin"
+
+func can_edit_harbor(id:int=0)->bool:
+	if not is_admin(id):return false
+	if not is_server:return admin_mode
+	if id==0:id=me
+	return stats.get(id,{}).get("admin_mode",false)
+
+@rpc("authority","reliable")
+func cl_harbor_admin(allowed:bool)->void:
+	harbor_admin=allowed
+	if not allowed:admin_mode=false
+
+@rpc("authority","reliable")
+func cl_admin_mode(on:bool,flying:bool)->void:
+	admin_mode=on
+	if players.has(me):players[me].set_admin_flight(flying)
+
+func _land_admin(id:int)->void:
+	var p:Player=players.get(id)
+	if p==null:return
+	var at:=p.net_pos
+	var t:=isle_of(at)
+	if t.state==Terrain.AWAKE and t.height(at.x,at.z)>0.0:
+		var ray:=PhysicsRayQueryParameters3D.create(Vector3(at.x,180,at.z),Vector3(at.x,-5,at.z),Catalog.SOLID)
+		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+		at.y=(hit.position.y if not hit.is_empty() else t.height(at.x,at.z))+.22
+	else:at=spawn_point(id)
+	p.set_admin_flight(false)
+	_put(id,at)
+
+func _set_admin(id:int,on:bool)->void:
+	if not stats.has(id):return
+	var s:Dictionary=stats[id]
+	if not on and s.get("admin_flight",false):_land_admin(id)
+	s.admin_mode=on
+	if not on:s.admin_flight=false
+	_one(id,"cl_admin_mode",[on,s.get("admin_flight",false)])
+
+@rpc("any_peer","call_local","reliable")
+func srv_admin_mode(on:bool)->void:
+	var id:=_acting()
+	if id==0 or not is_admin(id):return
+	_set_admin(id,on)
+
+@rpc("any_peer","call_local","reliable")
+func srv_admin_fly(on:bool)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id):return
+	if on and (aboard(id) or boat_of(id)!=null):return
+	var s:Dictionary=stats[id]
+	if not on and s.get("admin_flight",false):_land_admin(id)
+	s.admin_flight=on
+	players[id].set_admin_flight(on)
+	_one(id,"cl_admin_mode",[true,on])
 
 func _account_of(id: int) -> int:
 	return int(stats[id].pid.trim_prefix("konto:")) if stats.has(id) and stats[id].pid.begins_with("konto:") else 0
@@ -1131,7 +1236,11 @@ func _check_accounts() -> void:
 		var s: Dictionary = now.get(_account_of(id), {})
 		if s.is_empty():
 			continue
+		var before := is_admin(id)
 		ranks[id] = s.rolle
+		if before != is_admin(id):
+			if not is_admin(id):_set_admin(id,false)
+			_one(id,"cl_harbor_admin",[is_admin(id)])
 		if s.get("geloescht", false):
 			_peer_left(id)
 			_turn_away(id, "Dein Konto wurde gelöscht.")
@@ -1268,6 +1377,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	roster[id] = {"name": pname, "skin": skin, "look": look, "crew": crew}
 	stats[id] = s
 	_one(id, "cl_pid", [pid])
+	_one(id,"cl_harbor_admin",[is_admin(id)])
 	_share_crews()
 	_all("cl_roster", [roster])
 	_put(id, old.pos + Vector3.UP * 0.2 if not old.is_empty() else spawn_point(id))
@@ -1289,6 +1399,10 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 func _peer_left(id: int) -> void:
 	if not roster.has(id):
 		return
+	if stats[id].get("admin_flight",false):
+		var at:Vector3=players[id].net_pos
+		var t:=isle_of(at)
+		players[id].net_pos=Vector3(at.x,t.height(at.x,at.z)+.3,at.z) if t.state==Terrain.AWAKE and t.height(at.x,at.z)>0.0 else spawn_point(id)
 	stats[id].inv.close()
 	_leave_boat(id)
 	_remember(id)
@@ -1365,6 +1479,8 @@ func _is_home(t: Terrain) -> bool:
 	return t == terrain or owner_of(isles.find(t)) != 0
 
 func _crabs(t: Terrain) -> int:
+	if t.form.has("harbor"):
+		return 0
 	return 11 if _is_home(t) else 6
 
 static func _clean(text: String, n: int, other: String) -> String:
@@ -1546,6 +1662,8 @@ func my_flag() -> Flag:
 
 ## Kann ein Bündnis seine Flagge hier aufstellen? on: Bauteil, auf dem sie stehen soll, 0: Boden. Leer: ja, sonst der Grund
 func check_post(crew: int, at_: Vector3, on: int, from: Vector3) -> String:
+	if neutral_at(at_):
+		return "Der Hafen bleibt neutral."
 	var t := isle_of(at_)
 	var nr := isles.find(t)
 	if owner_of(nr) != crew and (owner_of(nr) != 0 or not _homes().get(nr, {}).has(crew)):
@@ -2507,6 +2625,7 @@ func _players_tick(dt: float) -> void:
 			s.hp = minf(100.0, s.hp + dt * 1.2)
 
 func _die(id: int, how: String) -> void:
+	if stats[id].get("admin_mode",false):_set_admin(id,false)
 	_leave_boat(id)
 	_leave_ship(id)
 	stats[id].hp = 0.0
@@ -2515,6 +2634,8 @@ func _die(id: int, how: String) -> void:
 	_say_crew(stats[id].crew, "%s %s." % [roster[id].name, how], Color(1, 0.5, 0.4))
 
 func hurt_player(id: int, dmg: float, from: Vector3, how := "wurde von einer Krabbe besiegt") -> void:
+	if players.has(id) and (neutral_at(players[id].net_pos) or neutral_at(from)):
+		return
 	var s: Dictionary = stats.get(id, {})
 	if s.is_empty() or not s.alive:
 		return
@@ -2549,7 +2670,7 @@ func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> 
 			p.deck = pos.clamp(Vector3(-3.4, 0, -10.4), Vector3(3.4, 16, 10.4))
 		p.net_pos = ship_of(p.peer).to_global(p.deck)
 	elif not flags & 1:
-		p.net_pos = pos.clamp(Vector3(-3300, -20, -3300), Vector3(3300, 60, 3300))
+		p.net_pos = pos.clamp(Vector3(-3300, -20, -3300), Vector3(3300, 180 if stats[p.peer].get("admin_flight",false) and can_edit_harbor(p.peer) else 60, 3300))
 	p.net_yaw = yaw
 	p.net_pitch = pitch
 	p.sel = sel if Inv.selectable(sel) else 0
@@ -2561,7 +2682,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -2605,6 +2726,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 			p.net_yaw = e[2]
 			p.net_pitch = e[3]
 			p.flags = e[4]
+			p.set_admin_flight(bool(e[4]&4))
 	if is_server or terrain == null:
 		return
 	var seen := {}
@@ -2825,6 +2947,10 @@ func srv_dig(pos: Vector3, sel: int) -> void:
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or stats[id].hit_t > 0.0 or _held(id, sel) != "shovel" or players[id].net_pos.distance_to(pos) > 5.0 or aboard(id):
 		return
+	if navy_at(pos) and not can_edit_harbor(id):return
+	if (neutral_at(players[id].net_pos) or neutral_at(pos)) and not (can_edit_harbor(id) and neutral_at(players[id].net_pos) and neutral_at(pos)):
+		_tell(id, "Im neutralen Hafen ist das nicht erlaubt.")
+		return
 	stats[id].hit_t = 0.45
 	if treasure.dig(id, pos):
 		return
@@ -2850,6 +2976,10 @@ func srv_dig(pos: Vector3, sel: int) -> void:
 func srv_fill(pos: Vector3, sel: int) -> void:
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or stats[id].hit_t > 0.0 or _held(id, sel) != "earth" or players[id].net_pos.distance_to(pos) > 5.0 or aboard(id):
+		return
+	if navy_at(pos) and not can_edit_harbor(id):return
+	if (neutral_at(players[id].net_pos) or neutral_at(pos)) and not (can_edit_harbor(id) and neutral_at(players[id].net_pos) and neutral_at(pos)):
+		_tell(id, "Im neutralen Hafen ist das nicht erlaubt.")
 		return
 	stats[id].hit_t = 0.3
 	var isle := isle_of(pos)
@@ -2991,6 +3121,10 @@ func srv_hit(tid: int, sel: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
 	if id == 0 or not _reach(id, t) or stats[id].hit_t > 0.0 or not (t.def.kind in ["node", "build"] or t.type in PLACED + FLOTSAM):
+		return
+	if navy_at(t.position) and t.def.kind=="build" and not can_edit_harbor(id):return
+	if neutral_at(players[id].net_pos) or neutral_at(t.position):
+		_tell(id, "Im neutralen Hafen ist das nicht erlaubt.")
 		return
 	stats[id].hit_t = 0.3
 	if t.def.kind != "node":
@@ -3253,6 +3387,8 @@ func _nut(t: Thing) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func srv_stab(cid: int, sel: int) -> void:
 	var id := _acting()
+	if id != 0 and neutral_at(players[id].net_pos):
+		return
 	if id != 0 and cid < 0:
 		if stats[id].hit_t <= 0.0:
 			stats[id].hit_t = .55
@@ -3323,6 +3459,9 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 	var id := _acting()
 	if id == 0 or _held(id, sel) != "pistol" or not stats[id].loaded or not from.is_finite() or not to.is_finite():
 		return
+	if neutral_at(players[id].net_pos) or neutral_at(to):
+		_tell(id, "Im neutralen Hafen ist das nicht erlaubt.")
+		return
 	stats[id].loaded = false
 	stats[id].shot_at = clock
 	_send_inv(id)
@@ -3345,6 +3484,9 @@ func srv_harpoon(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 	var id := _acting()
 	if id == 0 or _held(id, sel) != "harpoon" or not from.is_finite() or not to.is_finite() or clock - stats[id].get("harpoon_at", -99.0) < Catalog.HARPOON_LOAD - 0.5 \
 			or from.distance_to(players[id].net_pos) > 8.0 or from.distance_to(to) > Catalog.HARPOON_RANGE + 1.0:
+		return
+	if neutral_at(players[id].net_pos) or neutral_at(to):
+		_tell(id, "Im neutralen Hafen ist das nicht erlaubt.")
 		return
 	stats[id].harpoon_at = clock
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
@@ -3478,6 +3620,18 @@ func srv_use(tid: int, sel: int) -> void:
 				s.thirst = minf(100.0, s.thirst + 25.0)
 			_all("cl_sound", ["drink", t.position])
 		"chest":
+			if t.type == "admin_chest":
+				var feet:Vector3=players[id].net_pos
+				if feet.distance_to(t.position)>3.3:return
+				var ray:=PhysicsRayQueryParameters3D.create(feet+Vector3.UP*1.35,t.position+Vector3.UP*.4,Catalog.SOLID)
+				var obstruction:=get_world_3d().direct_space_state.intersect_ray(ray)
+				if not obstruction.is_empty() and obstruction.collider!=t:return
+				if t.data.get("opened",false):return
+				var contents:Dictionary=t.data.get("contents",{}).duplicate()
+				_set_data(tid,{"opened":true,"contents":{}})
+				for k in contents:_give(id,k,int(contents[k]))
+				_tell(id,"Schatztruhe geplündert.")
+				return
 			if t.type == "navy_chest":
 				var feet: Vector3 = players[id].net_pos
 				if feet.distance_to(t.position) > 3.3 or absf(feet.y-t.position.y) > 1.6:
@@ -3619,7 +3773,11 @@ func ship_spot(p: Vector3) -> Dictionary:
 	var d := isle.coast_at(a, 9.0)
 	return {"pos": Vector3(d.x, Terrain.WATER + Catalog.SHIP_LAND, d.z), "yaw": PI / 2 - a, "parent": 0}
 
-func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0, fit := PackedVector2Array()) -> String:
+func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0, fit := PackedVector2Array(), actor:=0) -> String:
+	if (navy_at(pos) or navy_at(who)) and not (navy_at(pos) and navy_at(who) and can_edit_harbor(actor)):
+		return "Nur Administratoren dürfen Marineinseln umbauen."
+	if (neutral_at(pos) or neutral_at(who)) and not (neutral_at(pos) and neutral_at(who) and can_edit_harbor(actor)):
+		return "Im neutralen Hafen darf nicht gebaut werden."
 	if things.has(parent) and foreign(things[parent], crew):
 		return "Das gehört „%s“." % crews[things[parent].crew].name
 	if isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5):
@@ -3691,7 +3849,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		if why == "" and not inv.has_all(cost):
 			why = "Dir fehlt %s." % Catalog.stuff(type)
 	if why == "":
-		why = check_place(type, pos, yaw, parent, players[id].net_pos, stats[id].crew, fit)
+		why = check_place(type, pos, yaw, parent, players[id].net_pos, stats[id].crew, fit, id)
 	if why != "":
 		_tell(id, why)
 		return
@@ -3717,7 +3875,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		var flat := Vector2(t.position.x - pos.x, t.position.z - pos.z).length()
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and ShipDeck.gap(pos, yaw, t.position) < 1.0):
 			_all("cl_gone", [t.id, false])
-	_spawn(type, pos, yaw, parent, 1.0, data, stats[id].crew)
+	_spawn(type, pos, yaw, parent, 1.0, data, 0 if neutral_at(pos) else stats[id].crew)
+	if neutral_at(pos):save()
 	if type == "h_floor":
 		_unearth()
 	if type == "ship":
@@ -3727,8 +3886,26 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 func srv_demolish(tid: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
-	if id == 0 or not _reach(id, t) or not ((t.def.kind == "build" or t.type in PLACED)):
+	if id == 0 or not _reach(id, t) or not (t.def.kind in ["build","node"] or t.type in PLACED):
 		return
+	if navy_at(t.position) and not can_edit_harbor(id):
+		_tell(id,"Nur Administratoren dürfen Marineinseln umbauen.")
+		return
+	if neutral_at(players[id].net_pos) or neutral_at(t.position):
+		if not (can_edit_harbor(id) and neutral_at(players[id].net_pos) and neutral_at(t.position)):
+			_tell(id,"Nur Administratoren dürfen den neutralen Hafen umbauen.")
+			return
+		if t.def.kind=="build":
+			_tear(Building.target(self,t).id)
+		elif t.def.kind=="node":
+			_all("cl_gone",[t.id,true])
+		else:
+			if t.type in ["boat","box","ship"]:return
+			_all("cl_gone",[t.id,true])
+		# Public materials are not a source of private inventory.
+		save()
+		return
+	if t.def.kind=="node":return
 	if t.type == "boat" and not t.data.is_empty():
 		_tell(id, "Es sitzt noch jemand im Boot.")
 		return
@@ -3821,3 +3998,135 @@ func _use_ship(id: int, t: Thing) -> void:
 	_send_inv(id)
 	_all("cl_sound", ["build", t.position])
 	_set_data(t.id, d)
+
+
+func navy_place_why(type:String,pos:Vector3,yaw:float,who:Vector3,actor:int=0)->String:
+	if not can_edit_harbor(actor) or type not in NavyOutpost.PARTS:return "Nur Administratoren."
+	if not pos.is_finite() or not is_finite(yaw) or not navy_at(pos) or not navy_at(who) or isle_of(pos)!=isle_of(who):return "Nur auf der Marineinsel."
+	if pos.distance_to(who)>26.0:return "Zu weit weg."
+	if absf(pos.y-height(pos.x,pos.z))>0.6:return "Das Bauteil braucht Boden."
+	var poly:=NavyOutpost.footprint(type,pos,yaw)
+	for v in poly:
+		if not navy_at(Vector3(v.x,pos.y,v.y)):return "Außerhalb der Marineinsel."
+		if type!="navy_pier" and absf(height(v.x,v.y)-pos.y)>1.4:return "Hier ist das Gelände zu uneben."
+	for t in things.values():
+		if t.def.kind=="navy_build":
+			if t.position.distance_to(pos)>45.0:continue
+			for r in Geometry2D.intersect_polygons(poly,NavyOutpost.footprint(t.type,t.position,t.rotation.y,float(t.data.get("width",6.0)))):
+				if absf(Fit.area(r))>.1:return "Dort steht bereits ein Marinegebäude."
+		elif t.def.kind in ["build","ship"] and Geometry2D.is_point_in_polygon(Vector2(t.position.x,t.position.z),poly):
+			return "Dort steht bereits ein Bauwerk."
+	return ""
+
+@rpc("any_peer","call_local","reliable")
+func srv_navy_place(type:String,pos:Vector3,yaw:float)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or aboard(id):return
+	var why:=navy_place_why(type,pos,yaw,players[id].net_pos,id)
+	if why!="":
+		_tell(id,why)
+		return
+	var poly:=NavyOutpost.footprint(type,pos,yaw)
+	for t in things.values():
+		if t.def.kind=="node" and Geometry2D.is_point_in_polygon(Vector2(t.position.x,t.position.z),poly):
+			_all("cl_gone",[t.id,false])
+	_spawn(type,pos,yaw,0,1.0,{"width":6.0},0)
+	save()
+
+@rpc("any_peer","call_local","reliable")
+func srv_navy_remove(tid:int)->void:
+	var id:=_acting()
+	var t:Thing=things.get(tid)
+	if id==0 or not can_edit_harbor(id) or t==null or t.def.kind!="navy_build" or not navy_at(t.position) or not navy_at(players[id].net_pos) or t.position.distance_to(players[id].net_pos)>26.0:return
+	var poly:=NavyOutpost.footprint(t.type,t.position,t.rotation.y,float(t.data.get("width",6.0)))
+	for o in things.values():
+		if o.type=="navy_chest" and Geometry2D.is_point_in_polygon(Vector2(o.position.x,o.position.z),poly):
+			_all("cl_gone",[o.id,false])
+	_all("cl_gone",[tid,false])
+	save()
+
+
+# Admin catalog actions; the server decides every target and quantity.
+const ADMIN_FLORA := ["palm","bamboo","tuft","admin_fern","admin_bush","admin_grass","admin_parrot"]
+const ADMIN_ANIMALS := ["crab","snake","crocodile","fish","shark","kraken"]
+@rpc("any_peer","call_local","reliable")
+func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or not at_.is_finite() or not is_finite(yaw) or players[id].net_pos.distance_to(at_)>100.0:return
+	var t:=isle_of(at_)
+	if t.state!=Terrain.AWAKE:return
+	var p:=at_
+	var ground:=t.height(p.x,p.z)
+	if kind in NavyOutpost.PARTS:
+		srv_navy_place(kind,Vector3(p.x,ground,p.z),yaw)
+		return
+	if kind in ADMIN_FLORA or kind=="admin_chest":
+		if ground<.1:return
+		p.y=ground
+		if things.values().any(func(o):return o.position.distance_to(p)<.7):return
+		var data=null
+		if kind=="admin_chest":
+			if contents.size()>24:return
+			var clean:={}
+			for k in contents:
+				if not k is String or not Catalog.ITEMS.has(k) or not (contents[k] is int) or contents[k]<1 or contents[k]>999:return
+				clean[k]=contents[k]
+			data={"opened":false,"contents":clean}
+		_spawn(kind,p,yaw,0,1.0 if kind.begins_with("admin_") else float(Catalog.thing(kind).get("hp",1)),data,0)
+		save()
+		return
+	if neutral_at(p):return # preserve the peaceful bar
+	if kind in ADMIN_ANIMALS:
+		if crabs.size()+fishes.size()>400:return
+		var cid:=next_crab
+		next_crab=next_crab%60000+1
+		if crabs.has(cid) or fishes.has(cid):return
+		if kind in ["fish","shark","kraken"]:
+			if ground>-.8:return
+			p.y=-.5
+			_make_fish(cid,kind,p).roam()
+		else:
+			if ground<.1:return
+			p.y=ground
+			if kind=="crab":_make_crab(cid,p)
+			else:_make_beast(cid,kind,p).home=p
+	elif kind=="navy_soldier":
+		if ground<.1 or battle.guards.size()>100:return
+		var cid:= -100000-int(next_id)
+		next_id+=1
+		p.y=ground
+		var g:=battle._make_guard(cid,isles.find(t),0,p)
+		g.admin_home=p
+	elif kind=="navy_ship":
+		if ground> -3.0 or not battle.open_sea(Vector3(p.x,Catalog.SHIP_Y,p.z)) or battle.raiders.size()>60:return
+		p.y=Catalog.SHIP_Y
+		var nr:=isles.find(t)
+		var r:=battle._add(battle.next_raider,p,yaw,nr)
+		battle.next_raider+=1
+		r.admin_anchor=Vector2(p.x,p.z)
+
+@rpc("any_peer","call_local","reliable")
+func srv_admin_remove(kind:String,tid:int)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id):return
+	var o:Node3D=null
+	match kind:
+		"thing":o=things.get(tid)
+		"animal":o=crabs.get(tid,fishes.get(tid))
+		"soldier":o=battle.guards.get(tid)
+		"ship":o=battle.raiders.get(tid)
+	if o==null or players[id].net_pos.distance_to(o.position)>100.0:return
+	match kind:
+		"thing":
+			if o.def.kind=="navy_build":srv_navy_remove(tid)
+			elif o.def.kind=="build":_tear(tid)
+			elif o.def.kind in ["node","chest","deco"]:_all("cl_gone",[tid,false])
+			save()
+		"animal":
+			crabs.erase(tid)
+			fishes.erase(tid)
+			o.queue_free()
+		"soldier":
+			slain["navy:%d"%tid]=clock
+			battle._remove_guard(tid)
+		"ship":battle._drop(tid)

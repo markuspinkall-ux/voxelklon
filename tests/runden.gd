@@ -523,7 +523,7 @@ func _ready() -> void:
 			e[6] = {"stage": e[6].stage, "have": {}}
 	_store(lone)
 	g._clear()
-	check(g._load() and g.isles.size() == Isles.COUNT + Isles.HOMES + Isles.NAVY + 1 and g.ship_stage() == Catalog.SHIP.size() and g.big.data.aboard == [], "Stand aus 0.2.6 bekommt die neuen Inseln dazu")
+	check(g._load() and g.isles.size() == Isles.COUNT + Isles.HOMES + Isles.NAVY + Isles.HARBOR + 1 and g.ship_stage() == Catalog.SHIP.size() and g.big.data.aboard == [], "Stand aus 0.2.6 bekommt die neuen Inseln dazu")
 	# 0.19 had the same world seed but no Navy islands. Old island IDs and saved ship survive.
 	var before := Isles.plan(int(old.world))
 	var first_navy := Isles.COUNT + Isles.HOMES + 1
@@ -533,7 +533,7 @@ func _ready() -> void:
 	_store(old)
 	g._clear()
 	var ok := g._load()
-	check(ok and g.isles.size() == first_navy + Isles.NAVY and g.isles[first_navy].form.get("navy", -1) == 0 and g.isles[first_navy+1].form.get("navy", -1) == 1, "Stand aus 0.19 erhält beide Marineinseln")
+	check(ok and g.isles.size() == first_navy + Isles.NAVY + Isles.HARBOR and g.isles[first_navy].form.get("navy", -1) == 0 and g.isles[first_navy+1].form.get("navy", -1) == 1, "Stand aus 0.19 erhält beide Marineinseln")
 	var same := true
 	for existing_isle_id in range(1, first_navy):
 		same = same and g.isles[existing_isle_id].mid == before[existing_isle_id-1].mid
@@ -586,7 +586,7 @@ func _helm() -> void:
 ## Mit dem Einmaster zu einer unbewohnten Insel und zurück. Die Heimat bleibt dabei, wie sie war.
 func _voyage(here: Vector3) -> void:
 	p.set_physics_process(true)
-	check(g.isles.size() == Isles.COUNT + Isles.HOMES + Isles.NAVY + 1, "%d Inseln ringsum" % (g.isles.size() - 1))
+	check(g.isles.size() == Isles.COUNT + Isles.HOMES + Isles.NAVY + Isles.HARBOR + 1, "%d Inseln ringsum" % (g.isles.size() - 1))
 	var tight := 1e9
 	for a in g.isles:
 		for b in g.isles:

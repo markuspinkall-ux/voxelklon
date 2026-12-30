@@ -82,7 +82,7 @@ func _shaper(map_seed: int) -> Callable:
 		var d := radius + coast.get_noise_2d(cos(a), sin(a)) * 26.0 * k - p.length()
 		var h := d * 0.085 if d > 0.0 else maxf(d * 0.13, -7.0)
 		h = minf(h, 1.5) + smoothstep(13.0 * k, 40.0 * k, d) * (3.0 + noise.get_noise_2d(p.x, p.y) * tall)
-		if form.has("navy"):
+		if form.has("navy") or form.has("harbor"):
 			h = lerpf(3.0, h, smoothstep(36.0, 48.0, p.length()))
 		return maxf(h, 0.35) if d > 4.0 else h
 
@@ -124,13 +124,15 @@ func coast_at(angle: float, out: float) -> Vector3:
 	return at(d.x, d.y)
 
 var navy_revision := 0
+var navy_edit_revision:=0
+var harbor_revision := 0
 
 func pack() -> Dictionary:
 	var b := PackedByteArray()
 	b.resize(N * N * 2)
 	for i in N * N:
 		b.encode_s16(i * 2, roundi(heights[i] * 100))
-	var out := {"h": b, "look": look, "mine": mine, "navy_revision":navy_revision}
+	var out := {"h": b, "look": look, "mine": mine, "navy_revision":navy_revision,"navy_edit_revision":navy_edit_revision,"harbor_revision":harbor_revision}
 	if not pits.is_empty():
 		out.pits = pits.pack()
 	return out
@@ -141,6 +143,8 @@ func unpack(d: Dictionary) -> void:
 		heights[i] = d.h.decode_s16(i * 2) / 100.0
 	look = d.look
 	navy_revision = d.get("navy_revision",0)
+	navy_edit_revision=d.get("navy_edit_revision",0)
+	harbor_revision = d.get("harbor_revision",0)
 	mine = d.get("mine", {})
 	pits.unpack(d.get("pits", PackedByteArray()))
 	late.clear()
@@ -149,7 +153,7 @@ func unpack(d: Dictionary) -> void:
 
 ## Heimatinseln haben immer einen Stollen, von den anderen zwei von fünf. Eine Sandbank ist zu flach dafür.
 func has_mine() -> bool:
-	return not form.has("navy") and (form.is_empty() or form.kind < 0 or (form.kind != 3 and hash("%d Stollen" % form.seed) % 100 < 40))
+	return not form.has("navy") and not form.has("harbor") and (form.is_empty() or form.kind < 0 or (form.kind != 3 and hash("%d Stollen" % form.seed) % 100 < 40))
 
 ## Ort im Stollen, gemessen vom Eingang aus
 func in_mine_at(x: float, z: float) -> Vector2:
@@ -275,7 +279,7 @@ func _exit_tree() -> void:
 ## Sofort fertig bauen, für die Heimatinsel
 func build(visual: bool) -> void:
 	parts = _net()
-	finish(visual)
+	finish(visual, false)
 	if visual:
 		decorate(false)
 
@@ -296,7 +300,7 @@ func done() -> bool:
 	task = -1
 	return true
 
-func finish(visual: bool) -> void:
+func finish(visual: bool, native_navy := true) -> void:
 	floors.clear()
 	for f in parts[1]:
 		var shape := CollisionShape3D.new()
@@ -306,7 +310,9 @@ func finish(visual: bool) -> void:
 		floors.append(shape)
 	state = AWAKE
 	if form.has("navy"):
-		NavyOutpost.build(self, visual)
+		NavyOutpost.build(self, visual, not native_navy)
+	elif form.has("harbor"):
+		PiratesHarbor.build(self,visual)
 	if visual:
 		soil = _show(parts[0])
 		var todo := {}
@@ -719,7 +725,7 @@ func _cover(calm: bool) -> void:
 				var x := (tx + rng.randf()) * 12.0
 				var z := (tz + rng.randf()) * 12.0
 				var y := _h(x, z)
-				if (form.has("navy") and Vector2(x,z).length() < 33.0) or y < 1.75 or at_mouth(x + mid.x, z + mid.y) or absf(_h(x + 1, z) - y) > 0.8 or absf(_h(x, z + 1) - y) > 0.8:
+				if (form.has("navy") and Vector2(x,z).length() < 33.0) or (form.has("harbor") and PiratesHarbor.clear_path(Vector2(x,z))) or y < 1.75 or at_mouth(x + mid.x, z + mid.y) or absf(_h(x + 1, z) - y) > 0.8 or absf(_h(x, z + 1) - y) > 0.8:
 					continue
 				var s := rng.randf_range(0.24, 0.42)
 				xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.8, s * 1.5)), Vector3(x, y - 0.03, z)))
@@ -824,7 +830,7 @@ func _flora(calm: bool) -> void:
 			for i in mats.size():
 				looks[k].surface_set_material(i, mats[i])
 		var tiles := {}
-		for n in roundi(e[1]*(1.35 if form.has("navy") else 1.0)):
+		for n in roundi(e[1]*(1.75 if form.has("harbor") else (1.35 if form.has("navy") else 1.0))):
 			if n % 40 == 0 and not await _breathe(calm):
 				return
 			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0
@@ -838,7 +844,7 @@ func _flora(calm: bool) -> void:
 				continue
 			if wood.get_noise_2d(p.x, p.y) * 0.5 + 0.5 < e[6]:
 				continue
-			if not _free(p, 1.6 * s if e[0] == "bush" else 0.0):
+			if (form.has("harbor") and PiratesHarbor.clear_path(p)) or not _free(p, 1.6 * s if e[0] == "bush" else 0.0):
 				continue
 			var t := Vector2i((p / TILE).floor())
 			if not tiles.has(t):
