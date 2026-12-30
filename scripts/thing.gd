@@ -27,6 +27,7 @@ var spray := []
 var reef := 0.0               # aufgeholte Segel, unten und oben
 var furl := 0.0
 var cloth: ShaderMaterial
+var wheel: Node3D             # animated original steering wheel
 var inside: Node3D            # Einrichtung des Einmasters
 var hook: Node3D              # sein Anker und das Seil daran
 var line: MeshInstance3D
@@ -39,6 +40,9 @@ var crabs := []      # Feuer: [Modell, Restzeit, Gegenstand]
 var light: OmniLight3D
 var ghost_mat: StandardMaterial3D
 static var faint_mat: ShaderMaterial
+static var wheel_mesh: ArrayMesh
+static var deck_without_wheel: ArrayMesh
+static var wheel_center: Vector3
 
 func setup(d: Array, visual: bool) -> void:
 	id = d[0]
@@ -142,6 +146,45 @@ static func make_model(t: String) -> Node3D:
 		m.add_child(_leaf())
 	return m
 
+## The source deck has a dedicated material surface for the original steering wheel.
+## Split only that surface; neither the ship geometry nor its UVs/materials are replaced.
+static func steering_wheel(ship: Node3D) -> Node3D:
+	var deck := ship.find_child("deck",true,false) as MeshInstance3D
+	if deck == null or deck.mesh == null or deck.mesh.get_surface_count()!=2:
+		return null
+	if wheel_mesh == null:
+		var source := deck.mesh
+		var candidate := -1
+		for i in source.get_surface_count():
+			var points: PackedVector3Array = source.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+			if points.is_empty():
+				continue
+			var bounds := AABB(points[0],Vector3.ZERO)
+			for p in points:
+				bounds = bounds.expand(p)
+			if bounds.size.x<1.0 and bounds.size.y<1.0 and bounds.size.z<.3 and bounds.get_center().z< -2.0:
+				candidate = i
+				wheel_center = bounds.get_center()
+		if candidate<0:
+			return null
+		wheel_mesh = ArrayMesh.new()
+		deck_without_wheel = ArrayMesh.new()
+		for i in source.get_surface_count():
+			var target := wheel_mesh if i==candidate else deck_without_wheel
+			target.add_surface_from_arrays(source.surface_get_primitive_type(i),source.surface_get_arrays(i))
+			target.surface_set_material(0,source.surface_get_material(i))
+	deck.mesh = deck_without_wheel
+	var pivot := Node3D.new()
+	pivot.name = "SteeringWheel"
+	pivot.position = wheel_center
+	deck.add_child(pivot)
+	var part := MeshInstance3D.new()
+	part.name = "WheelMesh"
+	part.mesh = wheel_mesh
+	part.position = -wheel_center
+	pivot.add_child(part)
+	return pivot
+
 ## Türblatt, dreht sich um die linke Kante
 static func _leaf() -> Node3D:
 	var hinge := Node3D.new()
@@ -189,6 +232,7 @@ func _visual(fit: PackedVector2Array) -> void:
 	elif def.kind == "furnace":
 		_embers()
 	elif def.kind == "ship":
+		wheel = steering_wheel(model)
 		cloth = ShipLook.apply(model)
 		inside = ShipDeck.furnish(model, ShipLook.plain())
 		hook = Catalog.scene(Catalog.THINGS.anchor.model)
@@ -374,6 +418,11 @@ func _show_ship() -> void:
 		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
 		n.material_override = ghost_mat if i >= stage else null
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if i >= stage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if wheel:
+		var deck := wheel.get_parent() as MeshInstance3D
+		var part := wheel.get_node("WheelMesh") as MeshInstance3D
+		part.material_override = deck.material_override
+		part.cast_shadow = deck.cast_shadow
 
 ## Holzkisten unter Deck, siehe Crate
 func _boxes() -> void:
@@ -551,6 +600,9 @@ func _sail(dt: float) -> void:
 	_ride((wave + Vector3(0, push.x, push.y)) * (1.0 - smoothstep(0.0, 4.0, drown)))
 	if model == null:
 		return
+	if wheel:
+		var turn := net_turn if data.get("helm",0)!=0 and not data.has("sinking") else 0.0
+		wheel.rotation.z = move_toward(wheel.rotation.z,-turn*PI*.75,dt*4.5)
 	if surge == null:
 		surge = Breaker.new()
 		surge.ship = self

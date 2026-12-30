@@ -163,19 +163,22 @@ func _ready() -> void:
 	g.hurt_player(1, 500.0, Vector3.ZERO)
 	await wait(8.5)
 	check(inv().count("finger") == 1, "Nach dem Tod ist er noch da")
-	# Skelette: auf jeder Insel genau eins, im Sand oder an einer Palme
+	# Skelette: auf jeder unbewohnten oder Heimatinsel genau eins, nicht in bewohnten Marineposten.
 	var kinds := {"bones": 0, "bones_tree": 0}
 	for t in g.isles.slice(1):
 		t.generate(t.form.seed)
 		var list := Isles.stock(t)
 		var found := list.filter(func(e): return kinds.has(e[0]))
+		if t.form.has("navy"):
+			check(found.is_empty() and list.filter(func(e): return e[0]=="navy_chest").size()==8, "%s: bewohnter Marineposten mit acht Truhen statt Skelett" % t.form.name)
+			continue
 		if found.size() != 1:
 			check(false, "%s hat %d Skelette" % [t.form.name, found.size()])
 			continue
 		kinds[found[0][0]] += 1
 		if found[0][0] == "bones_tree" and not list.any(func(e): return e[0] == "palm" and e[1].distance_to(found[0][1]) < 0.8):
 			check(false, "Kein Baum hinter dem Skelett auf %s" % t.form.name)
-	check(kinds.bones > 5 and kinds.bones_tree > 5 and kinds.bones + kinds.bones_tree == g.isles.size() - 1, "Andere Inseln: %d im Sand, %d am Baum" % [kinds.bones, kinds.bones_tree])
+	check(kinds.bones > 5 and kinds.bones_tree > 5 and kinds.bones + kinds.bones_tree == Isles.COUNT + Isles.HOMES, "Andere Inseln: %d im Sand, %d am Baum" % [kinds.bones, kinds.bones_tree])
 	# Alter Spielstand ohne Erz und Skelett
 	g.save_path = "user://test_ofen.dat"
 	g.save()

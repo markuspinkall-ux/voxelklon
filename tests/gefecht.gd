@@ -87,11 +87,15 @@ func _fight() -> void:
 			break
 	await wait(0.3)
 	b.calm = 1e9
-	var r := b.attack(s)
-	check(r != null, "Ein Feind greift an")
 	await _stand(ShipDeck.HELM)
 	g.srv_helm(true)
 	await wait(0.2)
+	_give({"ball":3})
+	var before := b._balls(1,s)
+	b.srv_broadside(true)
+	check(b._balls(1,s)==before and b.shots.is_empty(),"Ohne Gegner keine Breitseite und kein Munitionsverbrauch")
+	var r := b.attack(s)
+	check(r != null, "Ein Feind greift an")
 	# Der Feind liegt querab, die Breitseite muss ihn treffen
 	for side in [1.0, -1.0]:
 		for dist in [30.0, 60.0, 90.0]:
@@ -105,7 +109,8 @@ func _fight() -> void:
 			r.position = r.net_pos
 			r.set_physics_process(false)
 			p.rotation.y = s.rotation.y - side * PI / 2
-			b.srv_broadside((p.global_basis * Vector3.FORWARD).dot(s.global_basis.x) > 0.0)
+			b.srv_broadside(side < 0.0) # solo chooses the real flank, even if the request points the other way
+			check([0,1,2,3,4,5].filter(func(i): return b.loading.has("%d/%d" % [s.id,i])).all(func(i): return signf(ShipDeck.GUNS[i].x)==side), "Automatisch nur die feindliche Flanke")
 			var n := b.shots.size()
 			for i in 200:
 				r.net_pos = s.to_global(Vector3(side * dist, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)

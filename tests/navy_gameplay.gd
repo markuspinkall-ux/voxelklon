@@ -64,11 +64,62 @@ func _ready() -> void:
 	b.srv_board_navy(rid,0)
 	var captured := g.ship_of(1)
 	check(captured != ship and captured != null and not b.raiders.has(rid),"Captured ship has a walkable deck")
-	check(captured != null and captured.data.store.any(func(e): return e != null and e[0] == "gold"),"Cargo in captured hold")
+	if captured:
+		var defenders := b.guards.values().filter(func(o): return o.ship_id == captured.id)
+		check(defenders.size()==1 and defenders[0].hp==Battle.SOLO_BOARD_HP,"Solo boarding has one wounded defender")
+		check(captured.data.get("store",[]).is_empty(),"Cargo is locked until the defender is defeated")
+		p.deck = ShipDeck.HELM
+		g.srv_helm(true)
+		check(g.helmsman(captured)==0,"Contested helm is locked")
+		if not defenders.is_empty():
+			var defender: NavyGuard = defenders[0]
+			p.deck = defender.ship_deck+Vector3(0,0,1.3)
+			p.net_pos = captured.to_global(p.deck)
+			inv().slots[0] = ["saber",1]
+			g._send_inv(1)
+			g.stats[1].hit_t = 0.0
+			g.srv_stab(defender.id,0)
+			check(defender.hp==15.0,"Solo defender survives one saber hit")
+			g.stats[1].hit_t = 0.0
+			g.srv_stab(defender.id,0)
+			check(captured.data.get("boarding_hp",1.0)==0.0 and not b.guards.has(defender.id),"Second saber hit secures the ship")
+	check(captured != null and captured.data.get("store",[]).any(func(e): return e != null and e[0] == "gold"),"Cargo in captured hold")
 	b.srv_board_navy(rid,0)
 	check(g.ship_of(1)==captured,"No duplicate capture")
 	if captured:
 		check(Battle.hull(captured) == 3 and not captured.data.leaks.is_empty(),"Captured hull retains damage and can be repaired")
+		check(captured.wheel != null,"Original steering wheel was separated from the deck")
+		if captured.wheel:
+			captured.data.helm = 1
+			captured.net_turn = 1.0
+			captured._sail(.2)
+			check(captured.wheel.rotation.z < -.1,"Wheel turns left with helm")
+			captured.net_turn = -1.0
+			captured._sail(.6)
+			check(captured.wheel.rotation.z > .1,"Wheel turns right with helm")
+			captured.data.helm = 0
+		p.deck = ShipDeck.HELM
+		g.srv_helm(true)
+		g._sail_to(captured,captured.net_pos,captured.net_yaw,4.0,0.0)
+		var hp_before := Battle.hull(captured)
+		var leaks_before: int = captured.data.leaks.size()
+		inv().take("wood",999)
+		g._send_inv(1)
+		var wood_before := 0
+		for e in captured.data.store:
+			if e!=null and e[0]=="wood":
+				wood_before += int(e[1])
+		b.srv_solo_patch()
+		var wood_after := 0
+		for e in captured.data.store:
+			if e!=null and e[0]=="wood":
+				wood_after += int(e[1])
+		check(Battle.hull(captured)>hp_before and captured.data.leaks.size()==leaks_before-1 and wood_after==wood_before-Battle.PATCH and captured.net_speed>3.0,"H repairs while sailing using wood from ship storage")
+		hp_before = Battle.hull(captured)
+		b.srv_solo_patch()
+		check(Battle.hull(captured)==hp_before,"Quick repair cooldown prevents spam")
+		g.srv_helm(false)
+		g._halt(captured)
 		var gun := 2
 		p.deck = Vector3(1.1,ShipDeck.HOLD,ShipDeck.GUNS[gun].z)
 		p.net_pos = captured.to_global(p.deck)

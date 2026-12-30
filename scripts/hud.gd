@@ -592,7 +592,7 @@ F1   Hilfe,   Esc   Pause
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
-8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz auch während der Fahrt ab und repariert so den Rumpf. Bei null Rumpfpunkten oder vollem Laderaum sinkt das Schiff mit allem, was darauf ist.
+8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E bemannt die Kanone, Maus zielt, Linksklick feuert. Im Solospiel feuert G vom Steuer die passende Breitseite, H repariert mit Holz im Rucksack oder der Bordkiste. Lecks dichtet ihr mit Holz auch während der Fahrt ab und repariert so den Rumpf. Bei null Rumpfpunkten oder vollem Laderaum sinkt das Schiff mit allem, was darauf ist.
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
 10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, dabei entsteht ein Loch. Mit Erde in der Hand schüttet ein Rechtsklick es wieder zu. Den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt den Lehm in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Erlegen kann man sie nur mit der Harpune (8 Erz, 3 Holz, 1 Bambus, 2 Seile, am Schmelzofen): Zwei Treffer, dann hängt ein Haifischsteak am Seil, das ihr am Feuer bratet. Die Harpune schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil selbst zurück. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
@@ -1100,6 +1100,8 @@ func _hint(p: Player) -> String:
 		return ""
 	if game.aboard(p.peer):
 		var ship := game.big
+		if ship.data.get("boarding_hp",0.0)>0.0:
+			return "Entern: Besiege den letzten verwundeten Verteidiger an Deck."
 		if p.cannon_aim >= 0:
 			var rest := game.battle.ready_in(ship,p.cannon_aim)
 			return "Maus: zielen · Linksklick: feuern · E: verlassen\n" + ("Nachladen: %d s" % ceili(rest) if rest > 0 else "Kugeln: %d" % _balls(ship))
@@ -1108,6 +1110,9 @@ func _hint(p: Player) -> String:
 			if r:
 				return "E  Marine-Schiff entern" if r.disabled else "Rumpf auf höchstens 1/3 schwächen, dann Enterhaken verwenden"
 		if game.helmsman() == p.peer:
+			if Battle.solo_mode():
+				var controls := "G  Breitseite automatisch (%d Kugeln) · H  Reparieren (%d Holz je Reparatur)\nE  Steuer verlassen" % [_balls(ship),Battle.PATCH]
+				return ("Anker unten – am Bug einholen\n" if ship.data.get("anchor",false) else "W/S  Segel · A/D  lenken\n")+controls
 			if ship.data.get("anchor", false):
 				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
 			return "W  schneller, S  langsamer und rückwärts, A und D  lenken\nE  Steuer loslassen und umhergehen" if absf(ship.net_speed) < 3.0 else ("G  Breitseite zu der Seite, auf die du schaust (Kugeln: %d)" % _balls(ship) if ship.data.aboard.size() == 1 and not ship.data.get("guns", {}).is_empty() and (not game.battle.raiders.is_empty() or game.zones.foe(p.position) != null) else "")

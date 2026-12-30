@@ -2289,6 +2289,9 @@ func srv_helm(take: bool) -> void:
 	if id == 0 or not aboard(id):
 		return
 	var s := ship_of(id)
+	if take and s.data.get("boarding_hp",0.0)>0.0:
+		_tell(id,"Besiege erst den Verteidiger an Deck.")
+		return
 	if take and players[id].deck.distance_to(ShipDeck.HELM) > 3.0:
 		_tell(id, "Das Steuerrad steht hinten auf dem Achterdeck.")
 	elif take and helmsman(s) == 0:
