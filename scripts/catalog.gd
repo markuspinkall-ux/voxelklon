@@ -25,7 +25,7 @@ const ITEMS := {
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
 	"saber": {"name": "Säbel", "max": 1, "model": "saber", "dmg": 40.0, "hold": [Vector3(0.66, 1.18, 0.5), Vector3(-34, 62, 6), 0.8]},
-	"grapple": {"name": "Enterhaken", "max": 1, "model": "flotsam#anchor", "hold": [Vector3(.51,1.0,.4),Vector3(15,35,20),.55]},
+	"grapple": {"name": "Enterhaken", "max": 1, "model": "grapple", "hold": [Vector3(.51,1.0,.4),Vector3(15,35,20),.55]},
 	"harpoon": {"name": "Harpune", "max": 1, "model": "harpoon", "hold": [Vector3(0.44, 0.95, 0.42), Vector3(3, 5, 0), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
 	"shovel": {"name": "Spaten", "max": 1, "model": "shovel", "dmg": 10.0, "hold": [Vector3(0.52, 1.5, 0.5), Vector3(-18, 20, 8), 0.8]},
@@ -69,7 +69,9 @@ const ITEMS := {
 	"bullet": {"name": "Bleikugel", "max": 32, "model": "bullet"},
 	"paper": {"name": "Papier", "max": 32, "model": "paper"},
 	"cartridge": {"name": "Patrone", "max": 12, "model": "cartridge", "hold": [Vector3(0.5, 0.95, 0.45), Vector3(-20, 20, -25), 0.7]},
-	"rum": {"name": "Rumflasche", "max": 4, "model": "rum", "food": [0.0, 10.0], "drunk": true, "hold": [Vector3(0.55, 1.05, 0.5), Vector3(8, 20, 0), 0.8]},
+	"beer": {"name":"Bier","max":4,"model":"tavern_beer","food":[5.0,20.0],"drunk":2.0,"hold":[Vector3(.55,1.02,.52),Vector3(8,20,0),1.0]},
+	"wine": {"name":"Wein","max":4,"model":"tavern_wine","food":[0.0,12.0],"drunk":4.0,"hold":[Vector3(.55,1.02,.52),Vector3(8,20,0),1.0]},
+	"rum": {"name": "Rumflasche", "max": 4, "model": "rum", "food": [0.0, 10.0], "drunk": 6.0, "hold": [Vector3(0.55, 1.05, 0.5), Vector3(8, 20, 0), 0.8]},
 	"ink": {"name": "Tinte", "max": 16, "model": "ink", "hold": [Vector3(0.6, 0.95, 0.5), Vector3(12, 20, 0), 0.8]},
 	"map": {"name": "Schatzkarte", "max": 1, "model": "map", "hold": [Vector3(0.42, 0.72, 0.5), Vector3(62, 8, 4), 0.8]},
 	"gold": {"name": "Goldmünze", "max": 99, "model": "coins"},
@@ -145,6 +147,8 @@ const THINGS := {
 	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
 	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 2.4, 0.4), Vector3(5.4, 4.4, 16.0)], [Vector3(0, 5.4, -7.2), Vector3(5.4, 3.4, 6.0)]]},
 	# Hausbau. "slot": was sich einen Platz teilt, "mid": Höhe der Mitte zum Anvisieren
+	"h_palisade": {"kind":"build","slot":"palisade","name":"Holzpalisade","mid":1.45,"cost":{"wood":12,"rope":2},"col":[[Vector3(0,1.32,0),Vector3(3.0,3.15,.42)]]},
+	"h_palisade_gate": {"kind":"build","slot":"palisade","name":"Palisadentor","door":true,"mid":1.45,"cost":{"wood":16,"rope":4,"ore":2},"col":[[Vector3(-1.29,1.33,0),Vector3(.42,3.2,.46)],[Vector3(1.29,1.33,0),Vector3(.42,3.2,.46)],[Vector3(0,1.35,0),Vector3(2.17,2.96,.34)]]},
 	"h_pier": {"kind":"build","slot":"pier","name":"Bootssteg","model":"house#h_floor","mid":0.0,"cost":{"wood":6},"col":[[Vector3.ZERO,Vector3(3,.2,3)]]},
 	"h_floor": {"kind": "build", "slot": "floor", "name": "Boden", "model": "house#h_floor", "mid": 0.0, "cost": {"wood": 4}, "col": [[Vector3(0, 0, 0), Vector3(3, 0.2, 3)]]},
 	"h_wall": {"kind": "build", "slot": "wall", "name": "Wand", "model": "house#h_wall", "mid": 1.3, "cost": {"wood": 4}, "col": [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.2)]]},
@@ -168,7 +172,7 @@ const THINGS := {
 	"h_clay_gable": {"kind": "build", "slot": "gable", "name": "Lehmgiebel", "clay": true, "solid": 0.12, "mid": 0.7, "cost": {"clay": 3}, "hull_z": [Vector3(-1.5, 0, 0.12), Vector3(1.5, 0, 0.12), Vector3(-1.5, 2.1, 0.12)]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
-const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_stone_low", "h_pier"]
+const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_stone_low", "h_pier", "h_palisade", "h_palisade_gate"]
 const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü eine hohe und eine halbhohe, die Wand dahinter bestimmt die Form
 const CLAYS := ["h_clay", "h_clay_door", "h_clay_window", "h_clay_cover", "h_clay_fill", "h_clay_gable"]   # nicht im Baumenü: Lehm in die Hand nehmen und die Wand anklicken
 
@@ -310,7 +314,7 @@ static var red_mat: StandardMaterial3D
 
 static func item_model(item: String) -> Node3D:
 	var d: Dictionary = ITEMS[item]
-	var m := MapSheet.model() if item == "map" else _grapple() if item == "grapple" else Crate.brine_model() if item=="brine_barrel" else scene(d.model)
+	var m := MapSheet.model() if item == "map" else Crate.brine_model() if item=="brine_barrel" else scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
 			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()

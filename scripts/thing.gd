@@ -12,6 +12,8 @@ var crew := 0        # Bündnis, dem es gehört. 0: niemandem
 var sill := false    # Wand auf einer Wand: eine Leiste schliesst die Fuge dazwischen
 var data = null      # Tür: offen. Feuer: [Gegenstand, Restzeit] je Stück. Tisch: Blaupause liegt aus. Schiff: Bauabschnitt und Material. Truhe: Uhrzeit beim Öffnen. Hängematte: Länge und Wände. Boot: wer darin sitzt. Passstück am Haus: Umriss, siehe Fit
 var model: Node3D
+var gate_right:Node3D
+var gate_open_shapes:Array[CollisionShape3D]=[]
 var door: Node3D
 var door_shape: CollisionShape3D
 var lid: Node3D
@@ -107,6 +109,13 @@ func setup(d: Array, visual: bool) -> void:
 		var b := BoxShape3D.new()
 		b.size = c[1]*harbor_scale
 		door_shape = _shape(b, c[0]*harbor_scale)
+	if type=="h_palisade_gate":
+		for side in [-1,1]:
+			var wing:=BoxShape3D.new()
+			wing.size=Vector3(.34,2.95,1.08)
+			var col:=_shape(wing,Vector3(side*1.17,1.35,-.52))
+			col.disabled=true
+			gate_open_shapes.append(col)
 	if type == "h_pier":
 		for x in [-1.4,1.4]:
 			for z in [-1.4,1.4]:
@@ -146,6 +155,7 @@ func _lie() -> Transform3D:
 
 static func make_model(t: String) -> Node3D:
 	var d := Catalog.thing(t)
+	if t in Palisade.TYPES:return Palisade.model(t)
 	if t==Crate.BRINE:
 		return Crate.brine_model()
 	if d.kind == "pickup":
@@ -320,6 +330,7 @@ func _visual(fit: PackedVector2Array) -> void:
 		line.mesh = c
 		model.add_child(line)
 	door = model.find_child("Door", true, false)
+	gate_right=model.find_child("GateRight",true,false)
 	if type == "treasure":
 		_heap()
 	if def.kind == "chest":   # der Deckel klappt um die hintere Kante
@@ -409,6 +420,7 @@ func set_data(v) -> void:
 		"build":
 			if def.has("door"):
 				door_shape.set_deferred("disabled", v == true)
+				for c in gate_open_shapes:c.set_deferred("disabled",v!=true)
 		"fire":
 			for c in crabs:
 				if c[0]:
@@ -630,6 +642,7 @@ func _process(dt: float) -> void:
 		model.rotation.z = sin(shake * 60.0) * 0.05 * maxf(shake, 0.0) / 0.22
 	if door:
 		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if data == true else 0.0, minf(1, dt * 8))
+		if gate_right:gate_right.rotation.y=-door.rotation.y
 	if lid:
 		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if (data.get("opened",false) if type=="admin_chest" else data!=null) else 0.0, minf(1, dt * 5))
 	if light:

@@ -279,7 +279,7 @@ func ask(what: String, data: Dictionary, then: Callable) -> void:
 	if not d.ok and d.code == "abgemeldet" and token == with:
 		_forget()
 	if not d.ok and d.code == "unbekannt":
-		d.fehler = "Das Forum auf dem Server ist älter als dein Spiel und kann das noch nicht. Bitte versuche es später noch einmal."
+		d.fehler = "Die Forum-API unter %s kennt die Aktion %s nicht. Aktualisiere das Forum mit server_forum.py; prüfe danach die API-Version." % [address(), what]
 	if then.is_valid():
 		then.call(d)
 

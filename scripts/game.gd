@@ -48,6 +48,7 @@ var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
 var bar_tables:={}
+var bar_counters:={}
 var boats := {}     # Nummer → Boot, steht auch in things
 var ships := {}     # Nummer → Einmaster, steht auch in things
 var big: Thing:     # das Schiff, auf dem man steht, sonst das des eigenen Bündnisses
@@ -1053,6 +1054,7 @@ func _add(d: Array) -> void:
 	add_child(t)
 	things[d[0]] = t
 	if t.type in ["bar_table","bar_poker"]:bar_tables[int(t.data.slot)]=t
+	if t.type=="bar_counter":bar_counters[t.id]=t
 	if t.def.kind == "boat":
 		boats[t.id] = t
 	elif t.def.kind == "ship":
@@ -1065,6 +1067,7 @@ func _free_thing(id: int) -> void:
 	if t:
 		things.erase(id)
 		if t.type in ["bar_table","bar_poker"]:bar_tables.erase(int(t.data.slot))
+		bar_counters.erase(id)
 		boats.erase(id)
 		ships.erase(id)
 		t.queue_free()
@@ -2996,6 +2999,36 @@ func _write_status() -> void:
 
 # --- Wünsche der Spieler -----------------------------------------------------------
 
+## Only a player standing at the front of a real, loaded counter can trade.
+func tavern_near(pos:Vector3)->bool:
+	if not neutral_at(pos):return false
+	for counter in bar_counters.values():
+		if not is_instance_valid(counter):continue
+		var q:Vector3=counter.to_local(pos)
+		if absf(q.x)<2.25 and q.z>.44 and q.z<1.50 and absf(q.y)<1.25:return true
+	return false
+
+@rpc("any_peer","call_local","reliable")
+func srv_tavern_buy(item:String)->void:
+	var id:=_acting()
+	if id==0 or not PiratesHarbor.DRINKS.has(item) or aboard(id) or boat_of(id) or not tavern_near(players[id].net_pos) or _animal_kind(id)!="":return
+	var s:Dictionary=stats[id]
+	if s.get("admin_mode",false):return
+	var price:int=PiratesHarbor.DRINKS[item][0]
+	if s.inv.count("gold")<price:
+		_tell(id,"Dafür fehlt dir Gold.")
+		return
+	var next:=Inv.new()
+	next.slots=s.inv.slots.duplicate(true)
+	next.take("gold",price)
+	if next.add(item,1)!=0:
+		_tell(id,"Dein Rucksack ist voll.")
+		return
+	s.inv.slots=next.slots
+	_send_inv(id)
+	_one(id,"cl_got",[item,1])
+	_tell(id,"Martha: Zum Wohl!")
+
 func _sender() -> int:
 	var s := multiplayer.get_remote_sender_id()
 	return s if s != 0 else 1
@@ -3791,8 +3824,11 @@ func srv_load(sel: int) -> void:
 	_send_inv(id)
 
 @rpc("authority", "reliable")
-func cl_drunk() -> void:
-	players[me].drunk = Catalog.DRUNK
+func cl_drunk(duration:float=Catalog.DRUNK) -> void:
+	var p:Player=players[me]
+	if duration>=p.drunk:
+		p.drunk=duration
+		p.drunk_total=duration
 
 @rpc("authority", "reliable")
 func cl_shot(id: int, from: Vector3, to: Vector3) -> void:
@@ -3831,7 +3867,7 @@ func srv_eat(sel: int) -> void:
 		s.inv.slots[sel] = [d.leaves, 1]
 	_send_inv(id)
 	if d.has("drunk"):
-		_one(id, "cl_drunk", [])
+		_one(id, "cl_drunk", [float(d.drunk)])
 	_all("cl_sound", ["eat" if d.food[0] > 10.0 else "drink", players[id].net_pos + Vector3.UP * 1.5])
 
 ## Füllt den leeren Eimer oder Krug in der Hand, sonst einen aus dem Rucksack
@@ -4035,7 +4071,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 		return "Nur Administratoren dürfen Marineinseln umbauen."
 	if (neutral_at(pos) or neutral_at(who)) and not (neutral_at(pos) and neutral_at(who) and can_edit_harbor(actor)):
 		return "Im neutralen Hafen darf nicht gebaut werden."
-	if things.has(parent) and foreign(things[parent], crew):
+	if things.has(parent) and foreign(things[parent], crew) and not can_edit_harbor(actor):
 		return "Das gehört „%s“." % crews[things[parent].crew].name
 	if isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5):
 		return "Der Eingang zum Stollen muss frei bleiben."
@@ -4306,8 +4342,29 @@ func srv_navy_remove(tid:int)->void:
 
 
 # Admin catalog actions; the server decides every target and quantity.
-const ADMIN_FLORA := ["palm","bamboo","tuft","admin_fern","admin_bush","admin_grass","admin_parrot"]
-const ADMIN_ANIMALS := ["crab","snake","crocodile","fish","shark","kraken"]
+const ADMIN_FLORA := ["palm","bamboo","tuft","admin_fern","admin_bush","admin_grass","admin_parrot","pile","ore_pile","powder","spring"]
+const ADMIN_ANIMALS := ["crab","snake","crocodile","fish","tuna","shark","kraken"]
+@rpc("any_peer","call_local","reliable")
+func srv_admin_build(type:String,pos:Vector3,yaw:float,parent:int,gap:=Vector3.INF)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or aboard(id) or not pos.is_finite() or not is_finite(yaw):return
+	if not type in Catalog.BUILD_BAR+Catalog.STONES+Catalog.CLAYS:return
+	var fit:=PackedVector2Array()
+	if gap.is_finite() and Fit.bends(type)==type:
+		var r:=Fit.again(things,type,pos,yaw,parent,gap)
+		if r.is_empty():return
+		fit=r.fit
+		if parent==0:parent=r.on[0]
+	elif Catalog.THINGS[type].slot=="stone" and things.has(parent) and Fit.fitted(things[parent]):
+		fit=Building.layer(things[parent],yaw)
+	var why:=check_place(type,pos,yaw,parent,players[id].net_pos,stats[id].crew,fit,id)
+	if why!="":
+		_tell(id,why)
+		return
+	var data=null if fit.is_empty() else {"fit":fit}
+	_spawn(type,pos,yaw,parent,1.0,data,0 if neutral_at(pos) or navy_at(pos) else stats[id].crew)
+	save()
+
 @rpc("any_peer","call_local","reliable")
 func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->void:
 	var id:=_acting()
@@ -4340,6 +4397,31 @@ func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->
 		_spawn(kind,p,yaw,0,1.0,data,0)
 		save()
 		return
+	# Placeable game objects use the same persistent Thing records and data
+	# shapes as their survival counterparts, without spending player items.
+	if kind.begins_with("p_") and Catalog.ITEMS.has(kind.trim_prefix("p_")):
+		if ground<.1 or neutral_at(p):return
+		p.y=ground+.15
+		_spawn(kind,p,yaw,0,1.0,null,0)
+		save()
+		return
+	if kind in ["box","brine_barrel","fire","desk","furnace","boat","barrel","crate","anchor","bones","bones_tree"]:
+		var data=null
+		if kind=="boat":
+			p.y=Catalog.BOAT_Y
+			if boat_room(p,yaw)<0.0 or boats.values().any(func(o):return o.position.distance_to(p)<3.5):return
+			data=[]
+		else:
+			if ground<.1:return
+			p.y=ground
+			if things.values().any(func(o):return not o.def.has("soft") and o.position.distance_to(p)<.80):return
+			if Crate.container(kind):
+				data=[]
+				data.resize(Crate.capacity(kind))
+			elif kind=="fire":data=[]
+		_spawn(kind,p,yaw,0,1.0,data,0 if neutral_at(p) or navy_at(p) else stats[id].crew)
+		save()
+		return
 	if kind in ADMIN_FLORA or kind=="admin_chest":
 		if ground<.1:return
 		p.y=ground
@@ -4361,7 +4443,7 @@ func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->
 		var cid:=next_crab
 		next_crab=next_crab%60000+1
 		if crabs.has(cid) or fishes.has(cid):return
-		if kind in ["fish","shark","kraken"]:
+		if kind in ["fish","tuna","shark","kraken"]:
 			if ground>-.8:return
 			p.y=-.5
 			_make_fish(cid,kind,p).roam()
@@ -4403,7 +4485,9 @@ func srv_admin_remove(kind:String,tid:int)->void:
 				_all("cl_gone",[tid,false])
 			elif o.def.kind=="navy_build":srv_navy_remove(tid)
 			elif o.def.kind=="build":_tear(tid)
-			elif o.def.kind in ["node","chest","deco"]:_all("cl_gone",[tid,false])
+			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat"]:
+				if o.type=="boat" and not o.data.is_empty():return
+				_all("cl_gone",[tid,false])
 			save()
 		"animal":
 			crabs.erase(tid)

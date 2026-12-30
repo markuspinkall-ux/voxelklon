@@ -17,6 +17,7 @@ var loading := 0.0   # Rest beim Nachladen
 var reel := 0.0      # Rest, bis das Seil der Harpune wieder aufgewickelt ist
 var bolt: Bolt       # der Pfeil, solange er unterwegs ist
 var gun: Node3D      # Harpune in der Hand eines Mitspielers
+var drunk_total:=Catalog.DRUNK
 var drunk := 0.0     # so lange ist noch alles verschwommen
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -394,6 +395,9 @@ func _unhandled_input(e: InputEvent) -> void:
 					_eat()
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var k: int = e.physical_keycode
+		if building and k in [KEY_Z,KEY_H]:
+			piece=Catalog.BUILD_BAR.find("h_palisade" if k==KEY_Z else "h_palisade_gate")
+			return
 		if building and k == KEY_P:
 			piece = Catalog.BUILD_BAR.find("h_pier")
 			return
@@ -515,6 +519,10 @@ func use() -> void:
 		game.srv_poker_leave.rpc_id(1)
 		return
 	if alive() and not admin_flying and not game.admin_mode and not game.aboard(peer) and not game.boat_of(peer):
+		if game.tavern_near(position):
+			var hud:Hud=get_node("/root/Main").hud
+			if is_instance_valid(hud):hud.tavern_panel.open()
+			return
 		var table:=game.poker.nearby(position)
 		if table>=0:
 			game.srv_poker_seat.rpc_id(1,table,-1)
@@ -644,7 +652,7 @@ func _physics_process(dt: float) -> void:
 	if active and admin_animal!="" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and animal_attack_t<=0.0:
 		animal_attack_t=1.0
 		game.srv_animal_attack.rpc_id(1)
-	if active and admin_animal=="" and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if active and not game.admin_mode and admin_animal=="" and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		if (cannon_aim < 0 and not item() in ["pistol", "harpoon"]) or not trigger_held:
 			attack()
 		trigger_held = true
@@ -1259,7 +1267,7 @@ func muzzle() -> Vector3:
 
 ## Was beim Klick gebaut wird: Bauteil, Lehm, Lagerfeuer oder Schiff
 func plan() -> String:
-	if not alive() or not game.ready_to_play:
+	if not alive() or not game.ready_to_play or game.admin_mode:
 		return ""
 	if game.aboard(peer):
 		return item() if Crate.container(item()) and deck.y < 3.0 and climb < 0.0 and game.helmsman() != peer else ""
@@ -1381,7 +1389,7 @@ func _place() -> void:
 # --- Gegenstand in der Hand ----------------------------------------------------------
 
 func _show_held(dt: float) -> void:
-	var want := item() if alive() and not building and not (game.helmsman() == peer and game.aboard(peer)) else ""
+	var want := item() if alive() and not game.admin_mode and not building and not (game.helmsman() == peer and game.aboard(peer)) else ""
 	if want != held:
 		held = want
 		raise = 1.0

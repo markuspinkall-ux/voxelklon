@@ -101,7 +101,7 @@ func _member(v: Control, m: Dictionary) -> void:
 		actions.add_child(Style.button("Sperren", func(): show_ban(m)))
 	if m.darf_entsperren:
 		actions.add_child(Style.button("Entsperren", func(): ask("entsperren", {"konto": m.id}, func(_d): show_list(page)), true))
-	if m.get("darf_loeschen", false) or m.get("darf_rang", false):
+	if m.get("darf_loeschen", false):
 		var remove := Style.button("Löschen", func(): show_delete(m))
 		remove.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
 		actions.add_child(remove)

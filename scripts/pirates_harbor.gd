@@ -1,6 +1,7 @@
 class_name PiratesHarbor
 ## Original tavern, assembled from the game's actual house and pier pieces.
 const SAFE_RADIUS := 112.0
+const DRINKS := {"beer":[2,"+20 Durst · +5 Hunger · 2 s leichter Rausch"],"wine":[3,"+12 Durst · 4 s mittlerer Rausch"],"rum":[4,"+10 Durst · 6 s starker Rausch"]}
 const WIDTH := 21.0
 const DEPTH := 15.0
 const TABLES := [Vector2(-6.0,3.8),Vector2(-6.0,-.8),Vector2(5.8,3.8),Vector2(5.8,-1.0)]
@@ -84,17 +85,12 @@ static func _label(parent:Node3D,caption:String,p:Vector3,sz:float,visual:bool)-
 
 static func _lantern(parent:Node3D,p:Vector3,visual:bool)->void:
 	if not visual:return
-	_box(parent,p,Vector3(.34,.48,.34),_dark,true)
-	var glow:=_material(Color("#ffb458"))
-	glow.emission_enabled=true
-	glow.emission=Color("#ffb458")
-	glow.emission_energy_multiplier=1.5
-	_box(parent,p,Vector3(.25,.33,.36),glow,true)
-	_box(parent,p+Vector3.UP*.28,Vector3(.46,.13,.46),_dark,true)
+	# Original uploaded oil lamp, scaled and grounded for the hanging fixture.
+	_asset(parent,"tavern_oil_lamp",p-Vector3.UP*.24,true)
 	var lamp:=OmniLight3D.new()
 	lamp.position=p
 	lamp.light_color=Color("#ffb861")
-	lamp.light_energy=1.8
+	lamp.light_energy=2.2
 	lamp.omni_range=7.6
 	lamp.shadow_enabled=false
 	parent.add_child(lamp)
@@ -128,8 +124,8 @@ static func _table(parent:Node3D,p:Vector3,poker:bool,visual:bool)->void:
 		for k in 4:
 			_box(parent,p+Vector3(-.72+k*.13,.99,.43),Vector3(.1,.06,.10),_brass,visual)
 	else:
-		_asset(parent,"rum",p+Vector3(-.3,.96,.15),visual,0,Vector3.ONE*.8)
-		_asset(parent,"rum",p+Vector3(.31,.96,-.12),visual,1.2,Vector3.ONE*.75)
+		_asset(parent,"tavern_beer",p+Vector3(-.3,.96,.15),visual,0)
+		_asset(parent,"tavern_wine",p+Vector3(.31,.96,-.12),visual,1.2)
 
 static func seat_local(table:int,seat:int)->Vector3:
 	var t:Vector2=POKER if table==4 else TABLES[table]
@@ -251,14 +247,36 @@ static func furniture(kind:String,visual:bool)->Node3D:
 		"bar_counter":
 			_box(root,Vector3(0,.53,0),Vector3(14.2,1.06,.86),_dark,visual,true)
 			_box(root,Vector3(0,1.10,0),Vector3(14.6,.16,1.16),_wood,visual,true)
+			_asset(root,"tavern_keeper",Vector3(0,.1,-1.02),visual)
+			for x in [-5.8,5.8]:
+				_lantern(root,Vector3(x,1.42,0),visual)
+			for x in [-1.4,1.4]:
+				_asset(root,"tavern_beer",Vector3(x,1.18,.03),visual)
+				_asset(root,"tavern_wine",Vector3(x+.35,1.18,-.15),visual,1.1)
 		"bar_stool":
 			_box(root,Vector3(0,.55,0),Vector3(.62,.10,.62),_wood,visual,true)
 			_box(root,Vector3(0,.27,0),Vector3(.18,.54,.18),_dark,visual)
 		"bar_shelf":
 			_box(root,Vector3.ZERO,Vector3(13.5,.13,.62),_wood,visual,true)
-			for i in range(-7,8):_asset(root,"rum",Vector3(i*.87,.12,.08),visual,i*.6,Vector3.ONE*.81)
+			for i in range(-7,8):
+				var bottle: String = ["rum","tavern_wine","tavern_beer"][(i+9)%3]
+				_asset(root,bottle,Vector3(i*.87,.12,.08),visual,i*.6,Vector3.ONE*.81 if bottle=="rum" else Vector3.ONE)
 		"bar_lantern":
 			_lantern(root,Vector3.ZERO,visual)
+			# Suspension from the ceiling beams rather than floating lamps.
+			if visual:
+				for i in 8:
+					var link:=MeshInstance3D.new()
+					var ring:=TorusMesh.new()
+					ring.inner_radius=.025
+					ring.outer_radius=.047
+					ring.rings=10
+					ring.ring_segments=8
+					ring.material=_dark
+					link.mesh=ring
+					link.rotation_degrees=Vector3(90,0 if i%2==0 else 90,0)
+					link.position=Vector3(0,.27+i*.105,0)
+					root.add_child(link)
 			_solid(root,Vector3.ZERO,Vector3(.34,.48,.34))
 		"bar_sign":
 			_box(root,Vector3.ZERO,Vector3(8.7,1.42,.22),_dark,visual,true)

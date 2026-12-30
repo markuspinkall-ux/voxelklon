@@ -49,6 +49,7 @@ var map: Chart
 var sail_text: Label
 var hull_bar: ProgressBar
 var poker_panel:PokerPanel
+var tavern_panel:TavernPanel
 var admin_panel:AdminPanel
 var admin_button:Button
 var reset_button:Button
@@ -121,7 +122,7 @@ class Slot extends PanelContainer:
 	func put(s) -> void:
 		item = s[0] if s != null else ""
 		pic.texture = Hud.icon(item) if item != "" else null
-		num.text = str(s[1]) if s != null and s[1] > 1 else ""
+		num.text = (Catalog.ITEMS.get(item, {}).get("name", item) if pic.texture == null else "") if s != null and s[1] == 1 else str(s[1]) if s != null and s[1] > 1 else ""
 
 	func mark(on: bool) -> void:
 		add_theme_stylebox_override("panel", chosen if on else plain)
@@ -243,6 +244,10 @@ func _ready() -> void:
 	poker_panel=PokerPanel.new()
 	poker_panel.hud=self
 	root.add_child(poker_panel)
+	tavern_panel=TavernPanel.new()
+	tavern_panel.hud=self
+	root.add_child(tavern_panel)
+	game.inv_changed.connect(tavern_panel.update_balance)
 	game.poker_changed.connect(_poker_changed)
 	_poker_changed()
 	game.chat_changed.connect(_refresh_chat)
@@ -325,8 +330,8 @@ func _build_bar() -> void:
 	for t in Catalog.BUILD_BAR:
 		var s := Slot.new(68)
 		s.pic.texture = icon("h_floor" if t=="h_pier" else t)
-		if t=="h_pier":
-			s.num.text = "P · Steg"
+		if t in ["h_pier","h_palisade","h_palisade_gate"]:
+			s.num.text = {"h_pier":"P · Steg","h_palisade":"Z · Zaun","h_palisade_gate":"H · Tor"}[t]
 			s.num.add_theme_font_size_override("font_size",12)
 		h.add_child(s)
 		build_cells.append(s)
@@ -686,12 +691,12 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
+	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
 
-const HELP := """Pirates Bar: E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
+const HELP := """Pirates Bar: E am Tresen öffnet den Getränkedialog bei Martha. E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
 
 T   Weltchat öffnen (Enter sendet, Esc schließt)
 
@@ -983,7 +988,26 @@ func _refresh_chat() -> void:
 		chat_hint.text = "[T] Weltchat (%d)" % chat_unread
 
 func _input(e: InputEvent) -> void:
+	if admin_panel and game.can_edit_harbor() and admin_panel.hotbar and admin_panel.hotbar.visible and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and e is InputEventMouseButton and e.pressed:
+		var p:=_me()
+		match e.button_index:
+			MOUSE_BUTTON_WHEEL_UP:admin_panel.select_slot(admin_panel.active_slot-1)
+			MOUSE_BUTTON_WHEEL_DOWN:admin_panel.select_slot(admin_panel.active_slot+1)
+			MOUSE_BUTTON_LEFT:
+				if p and p.admin_animal!="":return
+				admin_panel.place()
+			MOUSE_BUTTON_RIGHT:
+				if p and p.admin_animal!="":return
+				if p:p.turn+=PI/2
+			_:return
+		get_viewport().set_input_as_handled()
+		return
 	if not e is InputEventKey or not e.pressed or e.echo:
+		return
+	if tavern_panel and tavern_panel.visible:
+		if e.physical_keycode==KEY_ESCAPE:
+			tavern_panel.close()
+			get_viewport().set_input_as_handled()
 		return
 	if poker_panel and poker_panel.visible:
 		if e.physical_keycode==KEY_ESCAPE:
@@ -1014,11 +1038,34 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if admin_panel and admin_panel.visible:
-		if e.physical_keycode in [KEY_ESCAPE,KEY_F4]:
+		if e.physical_keycode==KEY_F2:
+			admin_panel.close()
+			_admin_toggle()
+			get_viewport().set_input_as_handled()
+			return
+		if e.physical_keycode in [KEY_ESCAPE,KEY_F4,KEY_I,KEY_TAB,KEY_B]:
 			admin_panel.close()
 			get_viewport().set_input_as_handled()
 		return
 	if game.is_admin():
+		if game.admin_mode and not pause.visible and not help.visible and not map.visible and not bag.visible:
+			var k:int=e.physical_keycode
+			if k in [KEY_I,KEY_TAB,KEY_B]:
+				admin_panel.open(k==KEY_B)
+				get_viewport().set_input_as_handled()
+				return
+			if k>=KEY_1 and k<=KEY_9:
+				admin_panel.select_slot(k-KEY_1)
+				get_viewport().set_input_as_handled()
+				return
+			if k==KEY_Q:
+				get_viewport().set_input_as_handled()
+				return
+			if k==KEY_R:
+				var p:=_me()
+				if p:p.turn+=PI/2
+				get_viewport().set_input_as_handled()
+				return
 		match e.physical_keycode:
 			KEY_F2:
 				_admin_toggle()
@@ -1133,13 +1180,15 @@ func _process(_dt: float) -> void:
 		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
+	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
+		tavern_panel.close()
 	if admin_button:
 		admin_button.visible=game.is_admin()
 		reset_button.visible=Net.online and game.is_admin()
 		admin_button.text="Adminmodus beenden (F2)" if game.admin_mode else "Adminmodus aktivieren (F2)"
 	if admin_status:
 		admin_status.visible=game.admin_mode and game.is_admin()
-		admin_status.text="ADMIN · %s  |  F3 Form · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
+		admin_status.text="ADMIN · %s  |  I Inventar · B Baukatalog · F3 Form · F6 entfernen"%admin_panel.tool_name()
 		if p.admin_parrot:admin_status.text+=" · F9 "+("Landen" if p.admin_flying else "Abheben")
 		if p.admin_flying:admin_status.text+=" · F8 Papageienpost"
 		if p.admin_animal!="":admin_status.text+=" · "+str(AdminAnimals.FORMS[p.admin_animal][0])+" · unverwundbar · LMT Angriff"
@@ -1190,8 +1239,8 @@ func _process(_dt: float) -> void:
 	team.text = "\n".join(names)
 	goal.visible = not poker_panel.visible
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering and not poker_panel.visible
-	build_box.visible = p.building and p.alive()
+	bar_box.visible = not steering and not poker_panel.visible and not game.admin_mode
+	build_box.visible = p.building and p.alive() and not game.admin_mode
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
@@ -1204,7 +1253,7 @@ func _process(_dt: float) -> void:
 	_ship_info(p)
 	blur.visible = p.drunk > 0.0
 	if blur.visible:
-		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, Catalog.DRUNK - p.drunk) / 0.4, 1.0))
+		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, p.drunk_total - p.drunk) / 0.4, 1.0) * (p.drunk_total / Catalog.DRUNK))
 	prompt.text = _prompt(p) if not bag.visible and not map.visible and not sheet.visible else ""
 	prompt.visible = true
 	if store_box.visible:
@@ -1321,6 +1370,7 @@ func _prompt(p: Player) -> String:
 		return "Linksklick: angreifen · F3: Mensch" + (" · F9: fliegen" if p.admin_parrot else "")
 	if not p.tavern_seat.is_empty():return "E  Aufstehen" if p.tavern_seat[0]!=4 else ""
 	if p.alive() and not p.admin_flying and not game.admin_mode and not game.aboard(p.peer) and not game.boat_of(p.peer):
+		if game.tavern_near(p.position):return "E  Mit Martha sprechen • Getränke kaufen"
 		var table:=game.poker.nearby(p.position)
 		if table>=0:return "E  Am Pokertisch Platz nehmen" if table==4 else "E  Hinsetzen"
 	var text := _hint(p)
@@ -1467,7 +1517,7 @@ func _hint(p: Player) -> String:
 		return "Schau eine Holzwand oder eine Lücke im Haus an und klicke links"
 	if it == "ink":
 		return "Rechts klicken: Flagge gestalten"
-	if it == "rum":
+	if it in ["rum","beer","wine"]:
 		return "Rechts klicken: trinken"
 	if it != "" and Catalog.ITEMS[it].get("salt", false):
 		return "Salzwasser – nicht trinkbar. Rechts klicken: ausgießen"

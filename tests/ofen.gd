@@ -47,6 +47,20 @@ func _ready() -> void:
 	check(f.size() == 1 and inv().count("furnace") == 0, "Er steht")
 	craft("shovel")
 	check(inv().count("shovel") == 1 and inv().count("stone") == 0 and inv().count("bamboo") == 0, "Daneben entsteht der Spaten")
+	# Der Enterhaken muss im Rucksack sichtbar sein und als Werkzeug auswählbar sein.
+	var before_hook:=inv().slots.duplicate(true)
+	have({"ore":4,"rope":8,"wood":2})
+	craft("grapple")
+	check(inv().count("grapple")==1 and inv().count("ore")==0 and inv().count("rope")==0 and inv().count("wood")==0,"Enterhaken hergestellt und gutgeschrieben")
+	check(Hud.icon("grapple")!=null,"Enterhaken besitzt ein Inventarsymbol")
+	var hook:=Catalog.item_model("grapple")
+	check(hook.find_children("*","MeshInstance3D",true,false).size()>0,"Enterhaken besitzt ein 3D-Modell")
+	hook.free()
+	var slot:=hold("grapple")
+	if slot>=0:
+		inv().equip_quick(slot)
+	check(inv().count("grapple")==1 and inv().item_at(Inv.EQUIP+2)=="grapple","Enterhaken ist als Werkzeug ausrüstbar")
+	inv().slots=before_hook
 	# Erde
 	# Vier Stiche an einer Stelle gehen nur, wenn weder Palmen noch Haufen oder der Ofen im Weg sind
 	var dirt := Vector3.ZERO

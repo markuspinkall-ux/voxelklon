@@ -56,6 +56,24 @@ def paket():
     return inhalt
 
 
+def pruefe_api(adresse):
+    """Prüft die tatsächlich ausgelieferte API, nicht nur die kopierten Dateien.
+    Enthält keine Zugangsdaten, ändert keine Konten.
+    """
+    url = "https://" + adresse.rstrip("/") + "/index.php?p=api&do=info"
+    try:
+        req = urllib.request.Request(url, data=b"{}", headers={"User-Agent": "hijacked-ship", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            info = json.load(r)
+        if info.get("ok") and "konto_loeschen" in info.get("funktionen", []):
+            print("Forum-API bestätigt: Kontolöschung verfügbar.")
+            return
+        print("WARNUNG: Die ausgelieferte API kennt Kontolöschung noch nicht. Prüfe den Webpfad und den PHP-OPcache (PHP-FPM ggf. neu laden).")
+    except (OSError, ValueError) as fehler:
+        print(f"WARNUNG: Die öffentliche Forum-API konnte nicht geprüft werden: {fehler}")
+    print(f"Prüfadresse: {url}")
+
+
 def frage_admin():
     print("\nLege jetzt dein Admin-Konto an. Es gilt im Spiel und im Forum von Hijacked Ship.\n"
           "Den Benutzernamen sehen alle, nimm also nicht deinen echten Namen, wenn du das nicht willst.\n")
@@ -105,7 +123,8 @@ def main():
         os.chmod(quelle, 0o755)
         if da:
             uebertrage(quelle, sites._ordner(da["name"]))
-            print(f"Fertig, das Forum unter https://{da['adresse']}/ ist auf dem neuesten Stand.")
+            print(f"Forum-Dateien nach {sites._ordner(da['name'])} kopiert.")
+            pruefe_api(da['adresse'])
             return
         admin = frage_admin()
         s = sites.anlegen({"art": "php", "eltern": eltern["name"], "pfad": PFAD, "datenbank": True,
@@ -128,6 +147,7 @@ def main():
             db.loesche_datenbank(s["datenbank"]["name"])
             db.loesche_benutzer(s["datenbank"]["benutzer"])
             raise
+    pruefe_api(s["adresse"])
     print(f"\nFertig. Dein Forum: https://{s['adresse']}/\nLogge dich dort und im Spiel als „{admin['name']}“ ein.")
 
 

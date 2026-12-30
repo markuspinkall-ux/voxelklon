@@ -76,6 +76,12 @@ jobs:
         run: |
           for t in salzlake server_reset; do XDG_DATA_HOME="$(mktemp -d)" timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd || exit 1; done
 
+      - name: Getränkekauf und Effekte an der Pirates Bar prüfen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/tavern_shop.gd
+
+      - name: Kreativ-Inventar, Palisaden und Tore prüfen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/creative_build.gd
+
       - name: Adminmodus und Marine-Baurechte prüfen
         run: timeout 120 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/admin_mode.gd
 

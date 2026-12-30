@@ -71,6 +71,7 @@ static func _covers(t: Thing, type: String, yaw: float) -> bool:
 ## Platz zum Blick: eine Lücke, in die sich das Teil einpasst, sonst der eingerastete Platz, der dem Sehstrahl am
 ## nächsten liegt, sonst freier Boden. seen: Entfernung bis zum ersten Hindernis
 static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vector3, yaw: float, seen := 7.0) -> Dictionary:
+	if type in Palisade.TYPES:return Palisade.aim(game,type,from,dir,hit,yaw)
 	if type=="h_pier":
 		var dock := snap(game,type,from,dir,yaw)
 		if not dock.is_empty():
@@ -305,6 +306,8 @@ static func _ground(game: Game, p: Vector3, yaw: float) -> Array:
 static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, fit := PackedVector2Array()) -> String:
 	if pos.distance_to(who) > 9.0:
 		return "Zu weit weg."
+	if type in Palisade.TYPES:
+		return Palisade.check(game,pos,yaw) if parent==0 and fit.is_empty() else "Palisaden stehen frei im Gelände."
 	if type=="h_pier":
 		return _pier_check(game,pos,yaw,parent)
 	if type=="h_floor":
