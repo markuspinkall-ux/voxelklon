@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.20.3",
+    "titel": "Ausrüstung, Steuerung und Bordvorräte",
+    "neu": [
+      "C öffnet das Ausrüstungsmenü mit der eigenen 3D-Figur, zwei Waffen- und zwei Werkzeugplätzen. Ausrüsten per Ziehen oder Umschalt+Klick; 1–4 wählen die belegten Plätze. Leere Plätze lassen die Schnellleiste wie bisher nutzbar.",
+      "Esc → Steuerung zeigt die aktuellen Tastenbelegungen und Spielhinweise.",
+      "Kanonen und Schiffsreparaturen entnehmen Kugeln und Holz ausschließlich der eingebauten Vorratskiste oder auf dem Schiff platzierten Holzkisten. Der HUD zeigt die Bordvorräte."
+    ],
+    "verbessert": [
+      "Ausrüstung bleibt im Spielstand erhalten. Ausgerüstete Gegenstände belegen keine Schnellleistenplätze mehr."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.20.2",
     "titel": "Befestigte Marinestädte und Bootsstege",
     "neu": [

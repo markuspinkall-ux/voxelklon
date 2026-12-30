@@ -201,8 +201,12 @@ func on_hurt(from: Vector3) -> void:
 
 func select(i: int) -> void:
 	lift_flag(false)
-	sel = posmod(i, Inv.BAR)
+	sel = i if Inv.gear_slot(i) else posmod(i, Inv.BAR)
 	set_building(false)
+
+func select_shortcut(i:int) -> void:
+	# Equipped gear has priority; unassigned keys still work for the quickbar.
+	select(Inv.EQUIP+i if i>=0 and i<4 and game.bag.item_at(Inv.EQUIP+i)!="" else i)
 
 func set_building(v: bool) -> void:
 	if v and cannon_aim >= 0:
@@ -258,7 +262,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if building:
 				piece = k - KEY_1
 			else:
-				select(k - KEY_1)
+				select_shortcut(k - KEY_1)
 			return
 		match k:
 			KEY_B: set_building(not building)
@@ -389,7 +393,7 @@ func _wheel(d: int) -> void:
 	if building:
 		piece = posmod(piece + d, Catalog.BUILD_BAR.size() + 1)
 	else:
-		select(sel + d)
+		select((0 if d>0 else Inv.BAR-1) if Inv.gear_slot(sel) else sel+d)
 
 func _eat() -> void:
 	if _fill():

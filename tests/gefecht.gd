@@ -27,6 +27,11 @@ func _give(d: Dictionary) -> void:
 		g.stats[1].inv.add(k, d[k])
 	g._send_inv(1)
 
+func _supply(item: String,n:int) -> void:
+	var store:Array=s.data.get("store",[]).duplicate(true)
+	assert(Crate.put(store,item,n)==0)
+	b._change(s,{"store":store})
+
 func _stand(at: Vector3) -> void:
 	p.deck = at
 	await wait(0.3)
@@ -73,6 +78,10 @@ func _gear() -> void:
 	b.srv_store("swap", 3)
 	check(own.item_at(Inv.HAND) == "finger" and not s.data.store.any(func(e): return e != null and e[0] == "finger"), "Arnis Wurstfinger geht nicht in die Kiste")
 	own.close()
+	for i in Inv.PACK:
+		if own.item_at(i)=="ball":
+			b.srv_store("in",i)
+	check(g.bag.count("ball")==0 and Battle.supplies(s,"ball")==9,"Kugeln liegen jetzt in Bordkiste")
 	var d: Dictionary = s.data.duplicate(true)
 	d.guns = {0: true, 1: true, 2: true, 3: true, 4: true, 5: true}
 	g._set_data(s.id, d)
@@ -90,7 +99,7 @@ func _fight() -> void:
 	await _stand(ShipDeck.HELM)
 	g.srv_helm(true)
 	await wait(0.2)
-	_give({"ball":3})
+	_supply("ball",3)
 	var before := b._balls(1,s)
 	b.srv_broadside(true)
 	check(b._balls(1,s)==before and b.shots.is_empty(),"Ohne Gegner keine Breitseite und kein Munitionsverbrauch")
@@ -101,7 +110,7 @@ func _fight() -> void:
 		for dist in [30.0, 60.0, 90.0]:
 			for k in b.loading.keys():
 				b.loading.erase(k)
-			_give({"ball": 3})
+			_supply("ball",3)
 			r.hp = Raider.HITS
 			r.wait = 99.0
 			r.net_speed = 0.0
@@ -128,7 +137,7 @@ func _fight() -> void:
 	p.pitch = 0.0
 	await wait(0.1)
 	r.net_pos = s.to_global(Vector3(30, 0, 0)) * Vector3(1, 0, 1) + Vector3(0, Catalog.SHIP_Y, 0)
-	var balls := g.bag.count("ball")
+	var balls := Battle.supplies(s,"ball")
 	# Das Deck neigt sich, also wie ein Spieler mit dem Blick auf dem Feind bleiben
 	var way := (s.global_basis.inverse() * (r.global_position + Vector3.UP * 3.2 - s.to_global(Battle.muzzle(2)))).normalized()
 	p.rotation.y = s.rotation.y + atan2(-way.x, -way.z)
@@ -140,7 +149,7 @@ func _fight() -> void:
 	p.cannon_pitch = asin(way.y)
 	p.fire_t = 0.0
 	p.attack()
-	check(g.bag.count("ball") == balls - 1 and b.shots.size() == 1, "Von Hand gefeuert")
+	check(Battle.supplies(s,"ball") == balls - 1 and b.shots.size() == 1, "Von Hand gefeuert")
 	p.fire_t = 0.0
 	p.attack()
 	check(b.shots.size() == 1, "Nachladen dauert")
@@ -172,7 +181,8 @@ func _fight() -> void:
 	var w: float = s.data.water
 	check(w > 0.03 and g.ship_limit(s) < Catalog.SHIP_SPEED * 0.97, "Wasser im Schiff: %d %%, höchstens %.1f m/s" % [w * 100, g.ship_limit(s)])
 	g.stats[1].inv.take("wood", 99)
-	_give({"wood": 20})
+	_supply("wood",20)
+	var wood_stock:=Battle.supplies(s,"wood")
 	var leaks: int = s.data.leaks.size()
 	var damaged_hull := Battle.hull(s)
 	check(damaged_hull < Battle.HULL, "Kanonen beschädigen den Rumpf")
@@ -183,7 +193,7 @@ func _fight() -> void:
 		if Battle.leak_at(s, p.deck) < 0:
 			print("LECK nicht erreichbar ", at, " steht bei ", p.deck)
 		p._use_deck()
-	check(s.data.leaks.is_empty() and g.bag.count("wood") == 20 - leaks * Battle.PATCH, "Alle Lecks mit Holz geflickt")
+	check(s.data.leaks.is_empty() and Battle.supplies(s,"wood") == wood_stock - leaks * Battle.PATCH, "Alle Lecks mit Holz geflickt")
 	check(Battle.hull(s) == Battle.HULL and s.net_speed > 3.0, "Rumpf während der Fahrt repariert")
 	w = s.data.water
 	await wait(5.0)

@@ -34,14 +34,7 @@ func _ready() -> void:
 			g.srv_helm(false)
 			await wait(7.0)   # Weg nach unten
 			t += 7.0
-			if g.bag.count("wood") < 12:
-				p.deck = ShipDeck.STORE + Vector3(0, 0, 0.9)
-				await wait(1.0)
-				for i in Battle.STORE:
-					if s.data.store[i] != null and s.data.store[i][0] == "wood":
-						g.battle.srv_store("out", i)
-						break
-			while is_instance_valid(s) and g.stats[1].alive and not s.data.leaks.is_empty():
+			while is_instance_valid(s) and g.stats[1].alive and not s.data.leaks.is_empty() and Battle.supplies(s,"wood")>=Battle.PATCH:
 				var at: Vector3 = s.data.leaks[0]
 				p.deck = Vector3(signf(at.x) * 1.6, ShipDeck.HOLD, at.z)
 				await wait(1.5)
@@ -49,7 +42,7 @@ func _ready() -> void:
 				g.battle.srv_patch()
 				patched += 1
 				if Net.args.has("laut"):
-					print("  flicken ", at, " Leben ", g.stats[1], " Holz ", g.bag.count("wood"), " Deck ", p.deck)
+					print("  flicken ", at, " Leben ", g.stats[1], " Holz ", Battle.supplies(s,"wood"), " Deck ", p.deck)
 			await wait(6.0)
 			t += 6.0
 			if not is_instance_valid(s) or not g.stats[1].alive:
