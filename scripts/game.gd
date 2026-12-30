@@ -4391,7 +4391,7 @@ func cl_prank_impact(n:int,at:Vector3,victim:int)->void:
 		stain.mesh=shape
 		stain.position=Vector3(0,1.55 if not poker_seats.has(victim) else 1.15,.06)
 		target.add_child(stain)
-		var ref:=weakref(stain)
+		var ref:WeakRef=weakref(stain)
 		get_tree().create_timer(4.0).timeout.connect(func():
 			var mark=ref.get_ref()
 			if is_instance_valid(mark):mark.queue_free())
