@@ -10,6 +10,7 @@ const WAKE := 200.0     # so nah an der Mitte erwacht eine Insel
 const DOZE := 260.0     # und so weit weg schläft sie wieder ein
 
 const HOMES := 7        # weitere Heimatinseln für Bündnisse, neben der Insel in der Mitte
+const NAVY := 2         # neue Marineinseln, nach sämtlichen bestehenden Inseln
 const HOME_NAMES := ["Strandgut", "Treibholz", "Nordstern", "Kompassrose", "Salzkrone", "Laternenfels", "Südwind"]
 
 const NAMES := ["Möweninsel", "Schädelbucht", "Rumfass", "Krabbennest", "Einaugeninsel", "Papageienfels", "Galgenhügel", "Perlenriff", "Alte Kanone",
@@ -59,7 +60,7 @@ static func plan(world: int) -> Array:
 		out.append({"nr": out.size() + 1, "mid": p.round() * WIDE, "seed": int(rng.randi() % 1000000), "name": HOME_NAMES[homes.size() - 2],
 			"radius": rng.randf_range(58.0, 63.0), "tall": rng.randf_range(9.0, 13.0), "look": int(rng.randi() % 2), "kind": -1})
 	# Append without changing any existing island ID or position in old saves.
-	for n in 2:
+	for n in NAVY:
 		var best := Vector2.ZERO
 		var distance := -1.0
 		for i in 720:

@@ -6,13 +6,13 @@ func _ready() -> void:
 func _test() -> void:
 	for seed_ in [1,2,3,7,30,123,2026,9999,15421,717171]:
 		var plan := Isles.plan(seed_)
-		assert(plan.size() == 39)
-		for n in [37,38]:
+		assert(plan.size() == Isles.COUNT + Isles.HOMES + Isles.NAVY)
+		for n in range(Isles.COUNT + Isles.HOMES, plan.size()):
 			assert(plan[n].nr == n+1 and plan[n].has("navy"))
 			for i in n:
 				assert(plan[i].mid.distance_to(plan[n].mid) >= Isles.GAP)
 	var plan := Isles.plan(123)
-	for n in [37,38]:
+	for n in range(Isles.COUNT + Isles.HOMES, plan.size()):
 		var t := Terrain.new()
 		t.form = plan[n]
 		t.mid = t.form.mid
