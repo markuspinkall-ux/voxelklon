@@ -78,6 +78,9 @@ jobs:
       - name: Pirates Bar und dauerhafte Umbauten prüfen
         run: timeout 120 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/pirates_harbor_admin.gd
 
+      - name: Zentralen Hafen in 150 Welten prüfen
+        run: timeout 120 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/harbor_spacing.gd
+
       - name: Poker-Handwertung prüfen
         run: timeout 60 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/poker_rules.gd
 
@@ -110,6 +113,9 @@ jobs:
 
       - name: Vier Spieler in der Pirates Bar (ein grafischer Client)
         run: POKER_GRAPHICAL=1 xvfb-run -a -s "-screen 0 1280x720x24" sh tests/poker_net.sh
+
+      - name: Papageienpost mit zwei Spielern
+        run: sh tests/parrot_prank.sh
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh

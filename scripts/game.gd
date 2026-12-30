@@ -1422,6 +1422,8 @@ func _peer_left(id: int) -> void:
 	if not roster.has(id):
 		return
 	poker.leave(id,true)
+	prank_last.erase(id)
+	prank_target_last.erase(id)
 	if stats[id].get("admin_flight",false):
 		var at:Vector3=players[id].net_pos
 		var t:=isle_of(at)
@@ -2140,6 +2142,7 @@ func cl_say(text: String, col: Color) -> void:
 # --- Takt -----------------------------------------------------------------------
 
 func _process(dt: float) -> void:
+	_prank_visual_tick(dt)
 	if not roster.is_empty():
 		clock += dt
 		watch_t -= dt
@@ -2195,6 +2198,7 @@ func _gulls(dt: float, p: Player, t: Terrain) -> void:
 func _physics_process(dt: float) -> void:
 	if not is_server:
 		return
+	_prank_tick(dt)
 	second_t -= dt
 	if second_t <= 0.0:
 		second_t = 1.0
@@ -4239,3 +4243,129 @@ func cl_poker_seats(list:Dictionary)->void:
 func cl_poker_view(info:Dictionary)->void:
 	poker_view=info
 	poker_changed.emit()
+
+# --- Parrot prank: a strictly cosmetic, server-authoritative falling projectile.
+const PRANK_COOLDOWN:=3.0
+const PRANK_GRAVITY:=12.0
+const PRANK_TTL:=7.0
+var prank_next:=1
+var prank_drops:={}
+var prank_visuals:={}
+var prank_last:={}
+var prank_target_last:={}
+var prank_screen_until:=0.0
+
+@rpc("any_peer","call_local","reliable")
+func srv_parrot_prank()->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or not stats[id].get("admin_flight",false):return
+	var now:=Time.get_ticks_msec()/1000.0
+	if now-float(prank_last.get(id,-100.0))<PRANK_COOLDOWN or prank_drops.size()>=24:return
+	var p:Vector3=players[id].net_pos
+	if not p.is_finite():return
+	prank_last[id]=now
+	var n:=prank_next
+	prank_next+=1
+	var at:=p+Vector3.UP*.60
+	prank_drops[n]={"owner":id,"pos":at,"velocity":Vector3.DOWN*1.5,"age":0.0}
+	_all("cl_prank_drop",[n,at])
+
+func _prank_tick(dt:float)->void:
+	for n in prank_drops.keys():
+		var d:Dictionary=prank_drops[n]
+		var before:Vector3=d.pos
+		d.age+=dt
+		d.velocity+=Vector3.DOWN*PRANK_GRAVITY*dt
+		var after:Vector3=d.pos+d.velocity*dt
+		var ray:=PhysicsRayQueryParameters3D.create(before,after,Catalog.SOLID)
+		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+		var distance:=before.distance_to(after)
+		var at:=after
+		var impact:=false
+		if not hit.is_empty():
+			at=hit.position
+			distance=before.distance_to(at)
+			impact=true
+		var water_y:=water(after)
+		if before.y>=water_y and after.y<=water_y:
+			var surface:=Vector3(after.x,water_y,after.z)
+			if before.distance_to(surface)<distance:
+				at=surface
+				distance=before.distance_to(surface)
+				impact=true
+		var victim:=0
+		for id in stats:
+			if id==d.owner or not stats[id].alive or not players.has(id):continue
+			var target:Vector3=players[id].net_pos+Vector3.UP*1.35
+			if poker.seated(id):target.y-=.40
+			var q:=Geometry3D.get_closest_point_to_segment(target,before,after)
+			if q.distance_to(target)<.63 and before.distance_to(q)<=distance:
+				victim=id
+				at=q
+				distance=before.distance_to(q)
+				impact=true
+		if impact:
+			prank_drops.erase(n)
+			var now:=Time.get_ticks_msec()/1000.0
+			if victim!=0 and now-float(prank_target_last.get(victim,-100.0))<6.0:victim=0
+			if victim!=0:prank_target_last[victim]=now
+			_all("cl_prank_impact",[n,at,victim])
+			if victim!=0 and stats.has(d.owner):_tell(d.owner,"Volltreffer! Papageienpost zugestellt.",Style.GLOW)
+		elif d.age>=PRANK_TTL or after.y<-5:
+			prank_drops.erase(n)
+			_all("cl_prank_impact",[n,after,0])
+		else:d.pos=after
+
+@rpc("authority","reliable")
+func cl_prank_drop(n:int,at:Vector3)->void:
+	if not visual:return
+	var node:=Node3D.new()
+	node.position=at
+	var mesh:=MeshInstance3D.new()
+	var shape:=SphereMesh.new()
+	shape.radius=.11
+	shape.height=.27
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=Color("#e7e4c4")
+	mat.roughness=.85
+	shape.material=mat
+	mesh.mesh=shape
+	node.add_child(mesh)
+	add_child(node)
+	prank_visuals[n]={"node":node,"v":Vector3.DOWN*1.5,"age":0.0}
+
+func _prank_visual_tick(dt:float)->void:
+	for n in prank_visuals.keys():
+		var v:Dictionary=prank_visuals[n]
+		v.age+=dt
+		v.v+=Vector3.DOWN*PRANK_GRAVITY*dt
+		if not is_instance_valid(v.node) or v.age>PRANK_TTL+1:
+			if is_instance_valid(v.node):v.node.queue_free()
+			prank_visuals.erase(n)
+		else:v.node.position+=v.v*dt
+
+@rpc("authority","reliable")
+func cl_prank_impact(n:int,at:Vector3,victim:int)->void:
+	if prank_visuals.has(n):
+		var node:Node3D=prank_visuals[n].node
+		prank_visuals.erase(n)
+		if is_instance_valid(node):node.queue_free()
+	if not visual:return
+	fx.puff(at,Color("#dfdcc0"),12)
+	if victim==me:
+		prank_screen_until=Time.get_ticks_msec()/1000.0+2.6
+		message.emit("Ein Papagei hat dir einen Gruß hinterlassen!",Style.GLOW)
+	elif victim!=0 and players.has(victim):
+		var target:Player=players[victim]
+		var stain:=MeshInstance3D.new()
+		var shape:=SphereMesh.new()
+		shape.radius=.19
+		shape.height=.05
+		var mat:=StandardMaterial3D.new()
+		mat.albedo_color=Color("#e0ddbd")
+		shape.material=mat
+		stain.mesh=shape
+		stain.position=Vector3(0,1.55 if not poker_seats.has(victim) else 1.15,.06)
+		target.add_child(stain)
+		get_tree().create_timer(4.0).timeout.connect(func():
+			if is_instance_valid(stain):stain.queue_free())

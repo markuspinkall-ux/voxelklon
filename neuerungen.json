@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.1",
+    "titel": "Papageienpost",
+    "neu": [
+      "Admin-Papageien können im Flug mit F8 eine kleine Ladung Papageienpost fallen lassen. Treffer erzeugen nur einen kurzen optischen Gag, keinen Schaden."
+    ],
+    "verbessert": [
+      "Server prüft Adminrang und Flugmodus und begrenzt die Häufigkeit."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.21.0",
     "titel": "Pirates Bar, Poker und Weltverwaltung",
     "neu": [

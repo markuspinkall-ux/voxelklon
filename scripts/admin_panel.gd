@@ -58,7 +58,7 @@ func _ready()->void:
 	chest.add_child(Style.button("Truhe als Werkzeug auswählen",func():
 		selected="admin_chest"
 		close()))
-	var info:=Style.label("B: normales Baumenü · F5: mit Blick auf Ziel platzieren\nF6: anvisiertes Objekt entfernen · F7: Werkzeug drehen\nF2: Adminmodus beenden · F3: Flug · F4: Werkzeugauswahl",15)
+	var info:=Style.label("B: normales Baumenü · F5: mit Blick auf Ziel platzieren\nF6: anvisiertes Objekt entfernen · F7: Werkzeug drehen\nF2: Adminmodus beenden · F3: Flug · F4: Werkzeugauswahl\nF8: Papageienpost im Flug (nur Spaß, kein Schaden)",15)
 	v.add_child(info)
 	v.add_child(Style.button("Schließen",close))
 	visible=false

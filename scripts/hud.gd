@@ -129,6 +129,12 @@ class Overlay extends Control:
 		if p == null or p.cam == null:
 			return
 		var c := size / 2
+		var fade:=clampf(hud.game.prank_screen_until-Time.get_ticks_msec()/1000.0,0.0,1.0)
+		if fade>0.0:
+			# A brief peripheral splat; it never blocks the crosshair or input.
+			for i in 7:
+				var pos:=Vector2(size.x*(.12+i*.039),size.y*(.15+.09*sin(i*2.7)))
+				draw_circle(pos,9.0+float(i%3)*7.0,Color(.88,.87,.75,fade*.56),true,-1.0,true)
 		if p.scope > 0.55:   # Blick durchs Fernglas: runder Ausschnitt, aussen schwarz
 			var r := size.y * 0.46
 			var w := size.length()
@@ -946,13 +952,16 @@ func _input(e: InputEvent) -> void:
 				_admin_toggle()
 				get_viewport().set_input_as_handled()
 				return
-			KEY_F3,KEY_F4,KEY_F5,KEY_F6,KEY_F7:
+			KEY_F3,KEY_F4,KEY_F5,KEY_F6,KEY_F7,KEY_F8:
 				if game.admin_mode and not bag.visible and not help.visible and not pause.visible and not map.visible:
 					match e.physical_keycode:
 						KEY_F3:_admin_fly()
 						KEY_F4:admin_panel.open()
 						KEY_F5:admin_panel.place()
 						KEY_F6:admin_panel.remove()
+						KEY_F8:
+							var bird:=_me()
+							if bird and bird.admin_flying:game.srv_parrot_prank.rpc_id(1)
 						KEY_F7:
 							var p:=_me()
 							if p:p.turn+=PI/2
@@ -1055,6 +1064,7 @@ func _process(_dt: float) -> void:
 	if admin_status:
 		admin_status.visible=game.admin_mode and game.is_admin()
 		admin_status.text="ADMIN · %s  |  F3 Flug · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
+		if p.admin_flying:admin_status.text+=" · F8 Papageienpost"
 	if admin_panel and admin_panel.visible and not game.admin_mode:admin_panel.close()
 	if not p.alive():
 		open_bag(false)
