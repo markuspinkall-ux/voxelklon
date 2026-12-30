@@ -9,6 +9,8 @@ var island := 0
 var slot := 0
 var hp := HEALTH
 var target := 0
+var ship_id := 0
+var ship_deck := Vector3.ZERO
 var alarm := 0.0
 var strike := 0.0
 var net_pos := Vector3.ZERO
@@ -63,6 +65,9 @@ func sight(p: Vector3) -> bool:
 func think(dt: float) -> void:
 	if hp <= 0.0:
 		return
+	if ship_id != 0:
+		_think_aboard(dt)
+		return
 	var t: Terrain = game.isles[island]
 	var hour := fmod(game.daytime()*24.0+6.0,24.0)
 	var q := post(hour,slot,int(game.clock/18.0))
@@ -96,6 +101,40 @@ func think(dt: float) -> void:
 	net_yaw = rotation.y
 	net_speed = Vector2(velocity.x,velocity.z).length()
 
+## The solo boarding defender stays on the main deck, relative to the moving hull.
+func _think_aboard(dt: float) -> void:
+	var s: Thing = game.ships.get(ship_id)
+	if s == null or s.data.has("sinking"):
+		return
+	strike = maxf(0.0,strike-dt)
+	var want := ship_deck
+	var nearest := 20.0
+	target = 0
+	for peer in s.data.get("aboard",[]):
+		var p: Player = game.players.get(peer)
+		if p == null or not p.alive() or absf(p.deck.y-ShipDeck.MAIN)>0.8:
+			continue
+		var distance := p.deck.distance_to(ship_deck)
+		if distance < nearest:
+			nearest = distance
+			target = peer
+			want = Vector3(clampf(p.deck.x,-2.1,2.1),ShipDeck.MAIN,clampf(p.deck.z,-3.0,5.5))
+	if target != 0 and nearest<2.1 and strike<=0.0:
+		strike = 2.5
+		game.hurt_player(target,6.0,position,"wurde beim Entern besiegt")
+	var delta := want-ship_deck
+	var step := delta.normalized()*minf(delta.length(),dt*1.25) if delta.length()>1.5 else Vector3.ZERO
+	var next := ship_deck+step
+	if ShipDeck.HATCH.grow(.35).has_point(Vector2(next.x,next.z)):
+		next.x = (1.0 if ship_deck.x>=0 else -1.0)*1.1
+	ship_deck = next
+	position = s.to_global(ship_deck)
+	if delta.length()>.1:
+		rotation.y = s.rotation.y+atan2(-delta.x,-delta.z)
+	net_pos = position
+	net_yaw = rotation.y
+	net_speed = step.length()/maxf(dt,.001)
+
 func _process(dt: float) -> void:
 	if not game.is_server:
 		position = position.lerp(net_pos,minf(1,dt*10)) if position.distance_to(net_pos)<5.0 else net_pos
@@ -105,4 +144,4 @@ func _process(dt: float) -> void:
 		for m in mats:
 			m.set_shader_parameter("amount",minf(net_speed*.25,1.0))
 			m.set_shader_parameter("step_",stride)
-		label.text = "Royal Navy  %d%%" % int(hp)
+		label.text = ("Verwundete Wache  %d/%d" % [int(hp),int(Battle.SOLO_BOARD_HP)]) if ship_id!=0 else ("Royal Navy  %d%%" % int(hp))

@@ -12,6 +12,8 @@ const FLOOD := 1.0 / 420.0 # je Leck und Sekunde
 const PUMP := 1.0 / 45.0   # so schnell läuft es ab, wenn alles dicht ist
 const WASH := 0.03        # so viel drückt ein Brecher je Meter Höhe in den Laderaum
 const WASHED := 0.5        # mehr wird es durch Brecher allein nie, ohne Leck sinkt also kein Schiff
+const SOLO_REPAIR_DELAY := 3.0
+const SOLO_BOARD_HP := 55.0
 const PATCH := 2           # Holz je Leck
 const STORE := 18
 const DOWN := 9.0          # Sekunden bis zum Untergang
@@ -22,6 +24,7 @@ var raiders := {}          # Nummer → Raider
 var shots := []            # fliegende Kugeln: [Ort, Tempo, Zeit, Schiff, Kugel im Bild]
 var washed := {}           # Server: Schiff → letzter Brecher, der es getroffen hat
 var going := {}            # Server: sinkende Schiffe und wie viele Sekunden ihnen bleiben
+var repair_at := {}       # solo repair cooldown per ship
 var loading := {}          # "Schiff/Platz" → Zeitpunkt, ab dem wieder geschossen werden kann
 var next_raider := 1
 var calm := 200.0          # Server: Sekunden bis zum nächsten Feind
@@ -29,6 +32,9 @@ var tick := 0.0
 var sync_t := 0.0
 
 # --- Was man unter Deck tun kann ----------------------------------------------------
+
+static func solo_mode() -> bool:
+	return not Net.online and not Net.dedicated
 
 static func hull(s: Thing) -> int:
 	return clampi(int(s.data.get("hull", HULL)), 0, HULL)
@@ -77,7 +83,7 @@ func _change(s: Thing, what: Dictionary) -> void:
 func _below(at: Vector3, reach := 2.4) -> Array:
 	var id := game._acting()
 	var s := game.ship_of(id) if id != 0 else null
-	if s == null or game.players[id].deck.distance_to(at) > reach:
+	if s == null or s.data.get("boarding_hp", 0.0) > 0.0 or game.players[id].deck.distance_to(at) > reach:
 		return []
 	return [id, s]
 
@@ -122,10 +128,13 @@ func srv_gun(i: int, yaw: float, pitch: float) -> void:
 func srv_broadside(right: bool) -> void:
 	var id := game._acting()
 	var s := game.ship_of(id) if id != 0 else null
-	if s == null or game.helmsman(s) != id:
+	if s == null or game.helmsman(s) != id or s.data.has("sinking") or s.data.get("boarding_hp", 0.0) > 0.0:
 		return
 	if s.data.aboard.size() > 1:
 		game._tell(id, "Mit Mannschaft feuert ihr unter Deck, jeder an seiner Kanone.")
+		return
+	if solo_mode():
+		_solo_volley(id,s)
 		return
 	var side := 1.0 if right else -1.0
 	var built := 0
@@ -145,6 +154,82 @@ func srv_broadside(right: bool) -> void:
 		fired += 1
 	if built == 0:
 		game._tell(id, "Auf dieser Seite steht noch keine Kanone. Gebaut wird unter Deck.")
+
+## Solo: select the nearest valid target on a flank before spending ammunition.
+func _solo_volley(id: int, s: Thing) -> void:
+	var aims := {}
+	var nearest := INF
+	var side := 0.0
+	for i in ShipDeck.GUNS.size():
+		if not s.data.get("guns", {}).has(i):
+			continue
+		var aim := _aim_target(s,i)
+		if aim.is_empty():
+			continue
+		aims[i] = aim
+		if aim.distance < nearest:
+			nearest = aim.distance
+			side = signf(ShipDeck.GUNS[i].x)
+	if aims.is_empty():
+		game._tell(id,"Kein Gegner in Reichweite einer gebauten Breitseite.")
+		return
+	var fired := 0
+	for i in aims:
+		if signf(ShipDeck.GUNS[i].x) != side or ready_in(s,i)>0.0:
+			continue
+		if not _take_ball(id,s):
+			game._tell(id,"Keine Kanonenkugeln mehr.")
+			break
+		var a: Vector2 = aims[i].angle
+		_fire(s,i,a.x,a.y)
+		fired += 1
+	if fired > 0:
+		game._tell(id,"Breitseite: %d Kanonen abgefeuert." % fired,Color(1,.9,.6))
+
+## Solo repair at the helm. Inventory and the actual ship supply chest are consumed.
+@rpc("any_peer","call_local","reliable")
+func srv_solo_patch() -> void:
+	var id := game._acting()
+	var s := game.ship_of(id) if id != 0 else null
+	if not solo_mode() or s == null or game.helmsman(s) != id or s.data.aboard.size()!=1 or s.data.has("sinking") or s.data.get("boarding_hp",0.0)>0.0:
+		return
+	var leaks: Array = s.data.get("leaks", []).duplicate()
+	if leaks.is_empty() and hull(s) >= HULL:
+		return
+	if Time.get_ticks_msec() < repair_at.get(s.id,0):
+		return
+	var inv: Inv = game.stats[id].inv
+	var store: Array = s.data.get("store", []).duplicate(true)
+	var wood := inv.count("wood")
+	for e in store:
+		if e != null and e[0] == "wood":
+			wood += int(e[1])
+	if wood < PATCH:
+		game._tell(id,"Für eine Reparatur brauchst du %d Holz im Rucksack oder in der Vorratskiste." % PATCH)
+		return
+	var from_inv := mini(PATCH,inv.count("wood"))
+	if from_inv>0:
+		inv.take("wood",from_inv)
+	var remaining := PATCH-from_inv
+	for i in store.size():
+		if remaining<=0:
+			break
+		if store[i]!=null and store[i][0]=="wood":
+			var count := mini(remaining,int(store[i][1]))
+			store[i][1] -= count
+			remaining -= count
+			if store[i][1]<=0:
+				store[i] = null
+	var at := Vector3.ZERO
+	var was_leak := not leaks.is_empty()
+	if was_leak:
+		at = leaks.pop_front()
+	var repaired := HULL if was_leak and leaks.is_empty() else mini(HULL,hull(s)+1)
+	_change(s,{"leaks":leaks,"hull":repaired,"store":store})
+	game._send_inv(id)
+	repair_at[s.id] = Time.get_ticks_msec()+int(SOLO_REPAIR_DELAY*1000)
+	game._all("cl_sound",["build",s.to_global(at)])
+	game._tell(id,"Repariert: Rumpf %d/%d, Lecks %d." % [repaired,HULL,leaks.size()],Color(.7,1,.8))
 
 ## Werkbank: ein Schwung Kanonenkugeln
 @rpc("any_peer", "call_local", "reliable")
@@ -217,7 +302,11 @@ static func heading(i: int, yaw: float, pitch: float) -> Vector3:
 
 ## Zielt auf den nächsten Gegner auf dieser Seite und hält vor. Ohne Ziel geht es geradeaus.
 func _aim(s: Node3D, i: int) -> Vector2:
-	var best := Vector2(0, 0.06)
+	var a := _aim_target(s,i)
+	return a.get("angle",Vector2(0,0.06))
+
+func _aim_target(s: Node3D,i: int) -> Dictionary:
+	var best := {}
 	var near := 110.0
 	var from := s.to_global(muzzle(i))
 	for t in _targets(s):
@@ -230,7 +319,7 @@ func _aim(s: Node3D, i: int) -> Vector2:
 		var yaw := -atan2(v.z, v.x)
 		if d < near and absf(yaw) < 0.4:
 			near = d
-			best = Vector2(yaw, clampf(0.5 * asin(clampf(FALL * d / (SPEED * SPEED), 0.0, 1.0)) + atan2(t.position.y - s.position.y, d), -0.1, 0.3))
+			best = {"distance":d,"angle":Vector2(yaw, clampf(0.5 * asin(clampf(FALL * d / (SPEED * SPEED), 0.0, 1.0)) + atan2(t.position.y - s.position.y, d), -0.1, 0.3))}
 	return best
 
 ## Worauf ein Schiff schießen kann
@@ -243,7 +332,7 @@ func _targets(s: Node3D) -> Array:
 			if b.shown() and b.hp > 0 and game.zones.state[b.zone.nr].crew == s.crew:
 				out.append(b)
 	for o in game.ships.values():
-		if o != s and o.data.stage >= Catalog.SHIP.size() and (s is Raider or o.crew != s.crew) and not o.data.get("aboard", []).is_empty():
+		if o != s and not o.data.has("sinking") and o.data.stage >= Catalog.SHIP.size() and (s is Raider or o.crew != s.crew) and not o.data.get("aboard", []).is_empty():
 			out.append(o)
 	return out
 
@@ -532,6 +621,7 @@ func clear() -> void:
 			e[4].queue_free()
 	shots.clear()
 	loading.clear()
+	repair_at.clear()
 	going.clear()
 	washed.clear()
 
@@ -681,8 +771,15 @@ func _remove_guard(id: int) -> void:
 func _navy_watch() -> void:
 	_navy_ships()
 	for g in guards.values():
+		if g.ship_id != 0:
+			if not game.ships.has(g.ship_id) or game.ships[g.ship_id].data.get("boarding_hp",0.0)<=0.0 or game.ships[g.ship_id].data.has("sinking"):
+				_remove_guard(g.id)
+			continue
 		if game.isles[g.island].state != Terrain.AWAKE:
 			_remove_guard(g.id)
+	for s in game.ships.values():
+		if s.data.get("boarding_hp",0.0)>0.0 and not s.data.has("sinking") and not s.data.get("aboard",[]).is_empty():
+			_board_guard(s)
 	for nr in range(Isles.COUNT+Isles.HOMES+1,game.isles.size()):
 		var t: Terrain = game.isles[nr]
 		if t.state != Terrain.AWAKE or not t.form.has("navy"):
@@ -715,6 +812,17 @@ func hurt_guard(id: int, cid: int, damage: float, reach: float) -> void:
 	if g == null or damage <= 0.0 or not game.stats.has(id):
 		return
 	var p: Vector3 = game.players[id].net_pos
+	if g.ship_id != 0:
+		var s: Thing = game.ships.get(g.ship_id)
+		if s == null or game.ship_of(id) != s or game.players[id].deck.distance_to(g.ship_deck)>reach or absf(game.players[id].deck.y-ShipDeck.MAIN)>1.0:
+			return
+		g.hp = maxf(0,g.hp-damage)
+		_change(s,{"boarding_hp":g.hp})
+		if g.hp<=0:
+			_remove_guard(cid)
+			_navy_loot(s)
+			game._tell(id,"Der letzte Verteidiger ist besiegt. Schiff und Beute gehören dir!",Color(1,.9,.5))
+		return
 	if p.distance_to(g.position)>reach or not g.sight(p):
 		return
 	g.hp -= damage
@@ -793,13 +901,35 @@ func srv_board_navy(rid: int,sel: int) -> void:
 	game.slain["navyship:%d"%nr] = game.clock
 	_drop(rid)
 	var data := {"stage":Catalog.SHIP.size(),"have":{},"aboard":[],"helm":0,"guns":{0:true,1:true,2:true,3:true,4:true,5:true},"anchor":false,"hull":remaining}
+	if solo_mode():
+		data["boarding_hp"] = SOLO_BOARD_HP
 	var sid := game._spawn("ship",at,yaw,0,1.0,data,game.stats[id].crew)
 	var ship: Thing = game.ships.get(sid)
 	if ship == null:
 		return
-	for i in mini(damage, LEAKS):
+	for i in mini(damage, 2 if solo_mode() else LEAKS):
 		leak(ship, Vector3(3.0 if i%2 == 0 else -3.0, 2.0, -3.0 + i), "")
-	stow(ship,[["gold",35,70],["powder",10,18],["ball",8,15],["wood",12,20],["rum",2,4]])
+	if not solo_mode():
+		_navy_loot(ship)
 	game._leave_ship(id)
 	game._board(id,ship)
-	game._tell(id,"Marine-Schiff geentert! Die Beute liegt in der Vorratskiste.",Color(1,.9,.5))
+	if solo_mode():
+		_board_guard(ship)
+		game._tell(id,"Marine-Schiff geentert! Besiege den letzten verwundeten Verteidiger, dann gehört dir die Beute.",Color(1,.9,.5))
+	else:
+		game._tell(id,"Marine-Schiff geentert! Die Beute liegt in der Vorratskiste.",Color(1,.9,.5))
+
+func _navy_loot(s: Thing) -> void:
+	stow(s,[["gold",35,70],["powder",10,18],["ball",8,15],["wood",12,20],["rum",2,4]])
+
+func _board_guard(s: Thing) -> void:
+	var id := -1000000000-s.id
+	if guards.has(id):
+		return
+	var deck := Vector3(1.7,ShipDeck.MAIN,-1.7)
+	var g := _make_guard(id,0,0,s.to_global(deck))
+	g.ship_id = s.id
+	g.ship_deck = deck
+	g.hp = s.data.boarding_hp
+	g.strike = 2.5
+

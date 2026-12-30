@@ -276,6 +276,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_G:
 				if game.aboard(peer) and alive() and game.helmsman() == peer:
 					game.battle.srv_broadside.rpc_id(1, (global_basis * Vector3.FORWARD).dot(game.big.global_basis.x) > 0.0)
+			KEY_H:
+				if Battle.solo_mode() and game.aboard(peer) and alive() and game.helmsman() == peer:
+					game.battle.srv_solo_patch.rpc_id(1)
 			KEY_X:
 				if near_box() > 0 and alive():
 					game.srv_box_up.rpc_id(1, near_box(), false, sel)

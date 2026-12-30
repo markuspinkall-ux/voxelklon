@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.20.1",
+    "titel": "Einhandsegler und Steuerrad",
+    "neu": [
+      "Im Solospiel feuert G am Steuer automatisch nur die passende Breitseite, wenn ein Gegner in Reichweite ist.",
+      "H repariert am Steuer jeweils ein Leck mit Holz aus dem Rucksack oder der Bordkiste. Drei Sekunden Pause zwischen Reparaturen.",
+      "Beim Entern im Solospiel verteidigt ein einzelner geschwächter Marinesoldat das Deck. Erst danach wird die Beute freigegeben."
+    ],
+    "verbessert": [
+      "Das originale Steuerrad dreht sich beim Lenken sichtbar mit."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.20.0",
     "titel": "Royal Navy",
     "neu": [
