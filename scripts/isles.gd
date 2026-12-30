@@ -207,8 +207,8 @@ static func stock(t: Terrain) -> Array:
 	return out if t.form.has("navy") else out + bones(t, rng, out)
 
 ## Heimatinsel: Angeschwemmtes am Strand und so viel von allem wie auf der Insel in der Mitte
-static func _home(t: Terrain, rng: RandomNumberGenerator) -> Array:
-	var camp := beach(t)
+static func _home(t: Terrain, rng: RandomNumberGenerator, camp_ := Vector3.INF) -> Array:
+	var camp := camp_ if camp_.is_finite() else beach(t)
 	var a := t.angle_of(camp)
 	var taken := [camp]
 	var out := mine(t)

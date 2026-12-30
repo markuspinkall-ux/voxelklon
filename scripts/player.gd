@@ -547,7 +547,7 @@ func use() -> void:
 	if at_flag():
 		lift_flag(true)
 		return
-	if is_instance_valid(look) and look is Thing and look.type == "box" and alive():
+	if is_instance_valid(look) and look is Thing and Crate.container(look.type) and alive():
 		opened.emit(look.id)
 		return
 	if is_instance_valid(look) and look is Thing and look.type == "furnace" and alive():
@@ -807,7 +807,7 @@ var boxes_seen := 0
 ## In der Kopie des Schiffs stehen dieselben Kisten im Weg
 func _box_walls() -> void:
 	var list: Array = game.big.data.get("boxes", [])
-	var key := hash(list.map(func(b): return [b[1], b[2]]))
+	var key := hash(list.map(func(b): return [b[1], b[2],Crate.kind(b)]))
 	if key == boxes_seen:
 		return
 	boxes_seen = key
@@ -817,7 +817,7 @@ func _box_walls() -> void:
 	for b in list:
 		var c := CollisionShape3D.new()
 		var s := BoxShape3D.new()
-		s.size = Crate.box(b[2])
+		s.size = Crate.box(b[2],Crate.kind(b))
 		c.shape = s
 		c.position = b[1] + Vector3.UP * s.size.y / 2.0
 		c.set_meta("box", true)
@@ -1262,7 +1262,7 @@ func plan() -> String:
 	if not alive() or not game.ready_to_play:
 		return ""
 	if game.aboard(peer):
-		return "box" if item() == "box" and deck.y < 3.0 and climb < 0.0 and game.helmsman() != peer else ""
+		return item() if Crate.container(item()) and deck.y < 3.0 and climb < 0.0 and game.helmsman() != peer else ""
 	if building:
 		return "" if tearing() else Catalog.BUILD_BAR[piece]
 	if item() == "clay" and game.boat_of(peer) == null:
@@ -1281,7 +1281,7 @@ func find_spot(type: String) -> Dictionary:
 		var in_ship := deck + Vector3(way_.x, 0, way_.z).normalized() * 1.25
 		in_ship.y = ShipDeck.HOLD
 		var side := snappedf(atan2(-way_.x, -way_.z) + turn, PI / 2)
-		return {"pos": game.big.to_global(in_ship), "yaw": game.big.rotation.y + side, "parent": 0, "deck": in_ship, "side": side, "why": Crate.room(game.big, in_ship, side)}
+		return {"pos": game.big.to_global(in_ship), "yaw": game.big.rotation.y + side, "parent": 0, "deck": in_ship, "side": side, "why": Crate.room(game.big, in_ship, side,type)}
 	var from := cam.global_position
 	var dir := -cam.global_basis.z
 	var h := _ray(6.5, Catalog.SOLID)

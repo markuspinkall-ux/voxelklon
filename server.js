@@ -84,6 +84,7 @@ function starteSpiel() {
     kind = null;
     if (beendet) return process.exit(0);
     if (wartet) { const f = wartet; wartet = null; return f(); }
+    if (code === 75) { abstuerze = 0; meldung = "Neustart nach Server Reset"; log(meldung); setTimeout(starteSpiel, 1000); return; }
     abstuerze = Date.now() - start < 30000 ? abstuerze + 1 : 0;
     log(`Spielserver beendet (Code ${code}).`);
     const info = lese(VERSION, {});

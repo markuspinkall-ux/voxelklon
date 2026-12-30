@@ -6,7 +6,7 @@ extends Node3D
 const SAVE_FORMAT := 1
 const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone", "ore_pile": "stone"}
 const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble", "ore_pile": "crumble"}
-const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box"]   # wird aus der Hand aufgestellt
+const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
@@ -38,7 +38,7 @@ var zones: Zones
 const CREW_MAX := 6
 const PATIENCE := 120.0   # so lange gilt eine Einladung
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
-const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "barrel": 4, "crate": 4}
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "barrel": 4, "crate": 4}
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
 const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
@@ -729,9 +729,10 @@ func _remember(id: int) -> void:
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "equipment":true, "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
 		"loaded": s.loaded, "gold": s.gold, "poker_credit":s.get("poker_credit",0), "crew": s.crew, "bed": s.bed, "pos": remembered, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
-func save() -> void:
-	if save_path == "" or terrain == null:
-		return
+const ResetWorld = preload("res://scripts/world_reset.gd")
+var resetting_world:=false
+
+func _snapshot() -> Dictionary:
 	for id in stats:
 		_remember(id)
 	# Dinge auf fremden Inseln stehen bei ihrer Insel, der Rest gehört zur Heimat und zum Meer
@@ -746,12 +747,49 @@ func save() -> void:
 			far[nr].things.append(d)
 		else:
 			list.append(d)
+	return {"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()}
+
+func save() -> void:
+	if save_path == "" or terrain == null or resetting_world:
+		return
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()})
+	f.store_var(_snapshot())
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
+
+## The button is only shown on dedicated servers; the server additionally
+## validates the current authenticated admin rank and exact confirmation.
+@rpc("any_peer","call_remote","reliable")
+func srv_world_reset(confirmation:String)->void:
+	var id:=_sender()
+	if not is_server or not Net.dedicated or resetting_world or not stats.has(id) or not is_admin(id):
+		return
+	if confirmation!=ResetWorld.CONFIRM:
+		_tell(id,"Server Reset nicht bestätigt.")
+		return
+	# Revalidate against the actual account service (fail closed if unavailable).
+	var account:=_account_of(id)
+	if account<=0:return
+	var current:=await Account.states([account])
+	if resetting_world or not stats.has(id) or _account_of(id)!=account or not is_admin(id):
+		return
+	var verified:Dictionary=current.get(account,{})
+	if verified.get("rolle","")!="admin" or verified.get("gesperrt",true) or verified.get("geloescht",false):
+		_tell(id,"Adminrang konnte nicht bestätigt werden. Kein Reset durchgeführt.")
+		return
+	resetting_world=true
+	var problem:=ResetWorld.apply(save_path,_snapshot())
+	if problem!="":
+		resetting_world=false
+		_tell(id,problem)
+		return
+	print("Server Reset: Welt gesichert und zurückgesetzt, Admin-Konto ",account)
+	_say("Server Reset: Die Welt wurde zurückgesetzt. Der Server startet neu.")
+	# Never allow normal shutdown/disconnect saves to overwrite the reset.
+	save_path=""
+	get_tree().quit(75)
 
 static func saved(path := "user://insel_allein.dat") -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -3022,7 +3060,18 @@ func _stow(id: int, item: String, n: int) -> int:
 	var s := ship_of(id)
 	var store: Array = s.data.get("store", []).duplicate(true)
 	store.resize(Battle.STORE)
-	var rest: int = Crate.put(store, item, n)
+	var rest:=n
+	if Crate.food(item):
+		var boxes:Array=s.data.get("boxes",[]).duplicate(true)
+		for b in boxes:
+			if Crate.kind(b)==Crate.BRINE:
+				b[3].resize(Crate.BRINE_SLOTS)
+				rest=Crate.put(b[3],item,rest)
+		if rest<n:
+			battle._change(s,{"boxes":boxes})
+			_tell(id,"%s liegt jetzt im Salzlakefass." % Catalog.ITEMS[item].name)
+		return rest
+	rest=Crate.put(store,item,n)
 	if rest < n:
 		battle._change(s, {"store": store})
 		_tell(id, "%s liegt jetzt in der Vorratskiste unter Deck." % Catalog.ITEMS[item].name)
@@ -3183,7 +3232,7 @@ func srv_fill(pos: Vector3, sel: int) -> void:
 	_all("cl_dug", [pos])
 
 ## Was rund um einen Ort stehen bleibt und deshalb nicht untergraben wird, siehe Pits.gap
-const FIRM := {"palm": 0.55, "bamboo": 0.5, "pile": 1.2, "ore_pile": 1.0, "spring": 2.3, "chest": 0.75, "treasure": 0.6, "fire": 0.9, "desk": 1.1, "furnace": 1.2, "box": 0.7,
+const FIRM := {"palm": 0.55, "bamboo": 0.5, "pile": 1.2, "ore_pile": 1.0, "spring": 2.3, "chest": 0.75, "treasure": 0.6, "fire": 0.9, "desk": 1.1, "furnace": 1.2, "box": 0.7, "brine_barrel":.7,
 	"barrel": 0.6, "crate": 0.7, "anchor": 1.0, "bones": 1.2, "bones_tree": 1.1}
 
 func rooted(p: Vector3) -> Array:
@@ -3392,7 +3441,7 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 	if t.def.kind == "build":
 		back = _tear(t.id)
 	else:
-		if t.type == "box":
+		if Crate.container(t.type):
 			_spill(t.data, t.position)
 		var item: String = Catalog.PLACE.find_key(t.type)
 		back = _cost(item)
@@ -3460,11 +3509,14 @@ func srv_box(nr: int, op: String, i: int) -> void:
 		return
 	if nr > 0:
 		var t: Thing = things.get(nr)
-		if not _reach(id, t) or t.type != "box" or aboard(id):
+		if not _reach(id, t) or not Crate.container(t.type) or aboard(id):
 			return
-		var slots: Array = t.data.duplicate(true)
-		slots.resize(Crate.SLOTS)
-		if Crate.move(inv, slots, op, i):
+		var slots: Array = t.data.duplicate(true) if t.data is Array else []
+		slots.resize(Crate.capacity(t.type))
+		if not Crate.accepts(t.type,mine_):
+			_tell(id,"Lebensmittel gehören ins Salzlakefass." if Crate.food(mine_) else "Ins Salzlakefass passen nur Lebensmittel.")
+			return
+		if Crate.move(inv, slots, op, i,t.type):
 			_set_data(nr, slots)
 			_send_inv(id)
 		return
@@ -3473,8 +3525,12 @@ func srv_box(nr: int, op: String, i: int) -> void:
 	if k < 0 or players[id].deck.distance_to(s.data.boxes[k][1]) > 2.6:
 		return
 	var boxes: Array = s.data.boxes.duplicate(true)
-	boxes[k][3].resize(Crate.SLOTS)
-	if Crate.move(inv, boxes[k][3], op, i):
+	var type:=Crate.kind(boxes[k])
+	boxes[k][3].resize(Crate.capacity(type))
+	if not Crate.accepts(type,mine_):
+		_tell(id,"Lebensmittel gehören ins Salzlakefass." if Crate.food(mine_) else "Ins Salzlakefass passen nur Lebensmittel.")
+		return
+	if Crate.move(inv, boxes[k][3], op, i,type):
 		battle._change(s, {"boxes": boxes})
 		_send_inv(id)
 
@@ -3483,11 +3539,12 @@ func srv_box(nr: int, op: String, i: int) -> void:
 func srv_box_down(pos: Vector3, yaw: float, sel: int) -> void:
 	var id := _acting()
 	var s := ship_of(id) if id != 0 else null
-	if s == null or not pos.is_finite() or not is_finite(yaw) or _held(id, sel) != "box" or players[id].deck.distance_to(pos) > 3.0 or players[id].deck.y > 3.0:
+	if s == null or not pos.is_finite() or not is_finite(yaw) or not Crate.container(_held(id,sel)) or players[id].deck.distance_to(pos) > 3.0 or players[id].deck.y > 3.0:
 		return
 	pos.y = ShipDeck.HOLD
 	yaw = snappedf(yaw, PI / 2)
-	var why := Crate.room(s, pos, yaw)
+	var type:=_held(id,sel)
+	var why := Crate.room(s, pos, yaw,type)
 	if why != "":
 		_tell(id, why)
 		return
@@ -3497,7 +3554,11 @@ func srv_box_down(pos: Vector3, yaw: float, sel: int) -> void:
 	var nr := 1
 	for b in boxes:
 		nr = maxi(nr, b[0] + 1)
-	boxes.append([nr, pos, yaw, []])
+	var slots:=[]
+	slots.resize(Crate.capacity(type))
+	var entry:=[nr,pos,yaw,slots]
+	if type==Crate.BRINE:entry.append(type)
+	boxes.append(entry)
 	battle._change(s, {"boxes": boxes})
 	_all("cl_sound", ["build", s.to_global(pos)])
 
@@ -3511,17 +3572,18 @@ func srv_box_up(nr: int, smash: bool, sel: int) -> void:
 		return
 	var boxes: Array = s.data.boxes.duplicate(true)
 	var pos: Vector3 = boxes[k][1]
+	var type:=Crate.kind(boxes[k])
 	if not smash:
 		if not Crate.empty(boxes[k][3]):
 			_tell(id, "Räum die Kiste zuerst aus.")
 			return
 		boxes.remove_at(k)
 		battle._change(s, {"boxes": boxes})
-		_give(id, "box", 1)
+		_give(id, type, 1)
 		return
 	stats[id].hit_t = 0.3
 	var key := "%d/%d" % [s.id, nr]
-	var worn := _wear(key, "box", _held(id, sel))
+	var worn := _wear(key, type, _held(id, sel))
 	_all("cl_box_thud", [s.id, nr, worn])
 	if worn < 1.0:
 		return
@@ -3533,7 +3595,14 @@ func srv_box_up(nr: int, smash: bool, sel: int) -> void:
 	for i in boxes[k][3].size():
 		var e = boxes[k][3][i]
 		if e != null:
-			var rest: int = Crate.put(store, e[0], stats[id].inv.add(e[0], e[1]))
+			var rest: int = stats[id].inv.add(e[0],e[1])
+			if Crate.food(e[0]):
+				for j in boxes.size():
+					if j!=k and Crate.kind(boxes[j])==Crate.BRINE:
+						boxes[j][3].resize(Crate.BRINE_SLOTS)
+						rest=Crate.put(boxes[j][3],e[0],rest)
+			else:
+				rest=Crate.put(store,e[0],rest)
 			boxes[k][3][i] = [e[0], rest] if rest > 0 else null
 			left = left or rest > 0
 	if not left:
@@ -3544,7 +3613,7 @@ func srv_box_up(nr: int, smash: bool, sel: int) -> void:
 		_tell(id, "Rucksack und Vorratskiste sind voll, der Rest bleibt in der Kiste.")
 	else:
 		_all("cl_sound", ["break", s.to_global(pos)])
-		_loot(id, _cost("box"))
+		_loot(id, _cost(type))
 
 @rpc("authority", "reliable")
 func cl_box_thud(ship_id: int, nr: int, worn: float) -> void:
@@ -3998,7 +4067,7 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 		if pos.y < Terrain.WATER + 0.15:
 			return "Nicht im Wasser."
 		for t in things.values():
-			if t.def.kind in ["node", "fire", "desk", "furnace", "box", "chest", "spring"] and not t.def.has("soft") and t.position.distance_to(pos) < (0.75 if type == "box" and t.def.kind == "box" else 1.4):
+			if t.def.kind in ["node", "fire", "desk", "furnace", "box", "chest", "spring"] and not t.def.has("soft") and t.position.distance_to(pos) < (0.75 if Crate.container(type) and t.def.kind == "box" else 1.4):
 				return "%s steht im Weg." % t.def.name
 		return ""
 	return Building.check(self, type, pos, yaw, parent, who, fit)
@@ -4041,7 +4110,9 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 	if why != "":
 		_tell(id, why)
 		return
-	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0} if type == "ship" else ([] if type in ["fire", "boat", "box"] else null)
+	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0} if type == "ship" else ([] if type in ["fire", "boat", "box", "brine_barrel"] else null)
+	if Crate.container(type):
+		data.resize(Crate.capacity(type))
 	if type == "hammock":
 		var h := Building.hang(self, pos, yaw)
 		pos = h.pos
@@ -4088,7 +4159,7 @@ func srv_demolish(tid: int) -> void:
 		elif t.def.kind=="node":
 			_all("cl_gone",[t.id,true])
 		else:
-			if t.type in ["boat","box","ship"]:return
+			if t.type in ["boat","box","brine_barrel","ship"]:return
 			_all("cl_gone",[t.id,true])
 		# Public materials are not a source of private inventory.
 		save()
@@ -4097,7 +4168,7 @@ func srv_demolish(tid: int) -> void:
 	if t.type == "boat" and not t.data.is_empty():
 		_tell(id, "Es sitzt noch jemand im Boot.")
 		return
-	if t.type == "box" and not Crate.empty(t.data):
+	if Crate.container(t.type) and not Crate.empty(t.data):
 		_tell(id, "Räum die Kiste zuerst aus.")
 		return
 	if t.def.kind == "build" and foreign(t, stats[id].crew):
@@ -4135,7 +4206,7 @@ func _shed(t: Thing) -> void:
 	if t.type in ["h_floor","h_pier"]:
 		for k in things.values():
 			if k.def.kind in ["fire", "desk", "furnace", "box"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
-				_spill(k.data if k.type == "box" else [], at(k.position.x, k.position.z))
+				_spill(k.data if Crate.container(k.type) else [], at(k.position.x, k.position.z))
 				for e in _pack_up(k):
 					_spawn("p_" + e, at(k.position.x, k.position.z), k.rotation.y)
 		for k in _on_floor(t, 0.05, 0.5):
