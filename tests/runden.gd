@@ -606,7 +606,7 @@ func _voyage(here: Vector3) -> void:
 	check(g.helmsman() == 1, "Am Steuer")
 	var t: Terrain = g.isles[1]
 	var front := g.big.to_global(Vector3(0, 0, 150))   # die Insel, die vor dem Bug liegt
-	for o in g.isles.slice(2):
+	for o in g.isles.slice(2,Isles.COUNT+1):
 		if o.from_mid(front) < t.from_mid(front):
 			t = o
 	var nr := g.isles.find(t)
