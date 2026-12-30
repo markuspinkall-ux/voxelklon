@@ -2,20 +2,20 @@ class_name Beast
 extends Crab
 ## Schlangen und Krokodile. Wer ihnen zu nahe kommt oder sie angreift, wird gejagt. In Häuser kommen sie nicht.
 
-const KINDS := ["snake", "crocodile"]
-const NAME := {"snake": "Schlange", "crocodile": "Krokodil"}
+const KINDS := ["snake", "crocodile", "goat", "komodo", "doberman"]
+const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "goat":"Ziege", "komodo":"Komodowaran", "doberman":"Marine-Wachhund"}
 const SNAKES := 4                # auf jeder Insel
 const CROC := 45                 # Prozent: so oft hat eine Insel an einem Spieltag ein Krokodil
 const FAR := 80.0                # ab hier sieht es niemand mehr, gezeichnet wird es bis 75 m
 const SHY := 30.0                # so weit weg von allen Spielern taucht es aus dem Meer auf oder darin unter
 const DEEP := -2.6               # hier ist es ganz unter Wasser
-const HITS := {"snake": 2, "crocodile": 7}      # Hiebe mit dem Speer
-const SEES := {"snake": 3.6, "crocodile": 8.0}
-const SPEED := {"snake": 2.7, "crocodile": 4.3}
-const REACH := {"snake": 1.3, "crocodile": 2.3}
-const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0}
-const PAUSE := {"snake": 2.4, "crocodile": 2.2}
-const LEASH := {"snake": 16.0, "crocodile": 34.0}
+const HITS := {"snake": 2, "crocodile": 7, "goat":3, "komodo":5, "doberman":4}      # Hiebe mit dem Speer
+const SEES := {"snake": 3.6, "crocodile": 8.0, "goat":5.5, "komodo":6.0, "doberman":9.0}
+const SPEED := {"snake": 2.7, "crocodile": 4.3, "goat":3.3, "komodo":2.7, "doberman":4.0}
+const REACH := {"snake": 1.3, "crocodile": 2.3, "goat":0.0, "komodo":1.5, "doberman":1.3}
+const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "goat":0.0, "komodo":21.0, "doberman":16.0}
+const PAUSE := {"snake": 2.4, "crocodile": 2.2, "goat":2.0, "komodo":2.5, "doberman":2.0}
+const LEASH := {"snake": 16.0, "crocodile": 34.0, "goat":22.0, "komodo":25.0, "doberman":24.0}
 
 var kind := "snake"
 var home := Vector3.ZERO
@@ -25,6 +25,9 @@ var dead := false
 var leaving := false  # heute lebt hier keins: Es geht ins Meer und verschwindet dort
 
 func _shape() -> Vector3:
+	if kind=="goat":return Vector3(.65,.95,1.35)
+	if kind=="komodo":return Vector3(.75,.65,2.7)
+	if kind=="doberman":return Vector3(.48,.9,1.1)
 	return Vector3(0.6, 0.35, 1.5) if kind == "snake" else Vector3(1.1, 0.8, 3.4)
 
 func _ready() -> void:
@@ -38,6 +41,9 @@ func _model() -> String:
 func _animate(moved: float, dt: float) -> void:
 	bite_t = maxf(0.0, bite_t - dt)
 	if anim == null or dead:
+		return
+	if kind in ["goat","komodo","doberman"]:
+		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.25 else (.0 if kind=="komodo" else .45)
 		return
 	if kind == "snake":
 		anim.speed_scale = 0.35 + moved * 1.6
@@ -75,7 +81,7 @@ func die() -> void:
 		t.parallel().tween_property(model, "position:y", 0.62, 0.5)
 		t.tween_interval(4.0)
 	else:
-		anim.speed_scale = 0.0
+		if anim:anim.speed_scale = 0.0
 		t.tween_property(model, "rotation:z", PI * 0.9, 0.35)
 		t.tween_interval(2.5)
 	t.tween_property(model, "position:y", -1.2, 1.5)
@@ -86,6 +92,9 @@ func hurt(dmg: float, by: Vector3) -> void:
 	hp -= 1.0 if kind == "snake" and dmg < 100.0 else dmg / float(Catalog.ITEMS.spear.dmg)
 	angry = 12.0
 	wait = 0.0
+	if kind=="goat":
+		goal=isle.at(position.x+(position-by).normalized().x*8.0,position.z+(position-by).normalized().z*8.0)
+		return
 	var near := 25.0
 	for p in game.players.values():
 		if _huntable(p) and p.net_pos.distance_to(by) < near:
@@ -93,13 +102,16 @@ func hurt(dmg: float, by: Vector3) -> void:
 			prey = p.peer
 
 func _huntable(p: Player) -> bool:
-	return game.stats.has(p.peer) and game.stats[p.peer].alive and not game.aboard(p.peer) and not game.boat_of(p.peer) and not game.housed(p.net_pos)
+	return game.stats.has(p.peer) and game.stats[p.peer].alive and not game.aboard(p.peer) and not game.boat_of(p.peer) and not game.housed(p.net_pos) and not game.neutral_at(p.net_pos) and (kind!="doberman" or game.navy_at(p.net_pos))
 
 func think(dt: float) -> void:
 	angry -= dt
 	pinch -= dt
 	wait -= dt
 	bite_t = maxf(0.0, bite_t - dt) if model == null else bite_t
+	if kind=="goat":
+		_goat_think(dt)
+		return
 	var p: Player = game.players.get(prey)
 	if p == null or not _huntable(p) or position.distance_to(home) > LEASH[kind] or (angry <= 0.0 and p.net_pos.distance_to(position) > SEES[kind] * 1.8):
 		prey = 0
@@ -138,6 +150,23 @@ func think(dt: float) -> void:
 	if not _step(goal, speed, dt) and p == null:
 		goal = position
 
+func _goat_think(dt:float)->void:
+	var nearby:Player=null
+	for p in game.players.values():
+		if _huntable(p) and p.net_pos.distance_to(position)<SEES.goat:
+			nearby=p
+			break
+	if nearby:
+		var away:Vector3=(position-nearby.net_pos).normalized()
+		goal=isle.at(position.x+away.x*7.0,position.z+away.z*7.0)
+		angry=3.0
+	elif position.distance_to(goal)<.5 or wait< -12.0:
+		goal=isle.at(home.x+game.rng.randf_range(-6,6),home.z+game.rng.randf_range(-6,6))
+		wait=game.rng.randf_range(1,4)
+	if position.distance_to(home)>LEASH.goat:goal=home
+	if nearby or wait<=0.0 or angry>0.0:
+		if not _step(goal,SPEED.goat if angry>0.0 else .7,dt):goal=home
+
 ## Vom Land ins tiefe Wasser oder von dort an Land. Ist ein Haus im Weg, sucht es sich eine andere Stelle am Ufer.
 func _wade(dt: float) -> void:
 	angry = 0.0
@@ -169,7 +198,7 @@ func _step(to_: Vector3, speed: float, dt: float) -> bool:
 	if step.length() < 0.05:
 		return true
 	var to := isle.at(position.x + step.normalized().x * speed * dt, position.z + step.normalized().z * speed * dt)
-	if (to.y < (-1.1 if kind == "crocodile" else 0.1) and not (kind == "crocodile" and (leaving or to.y > position.y))) or game.housed(to, 0.5):
+	if (to.y < (-1.1 if kind == "crocodile" else 0.1) and not (kind == "crocodile" and (leaving or to.y > position.y))) or game.housed(to, 0.5) or (kind=="doberman" and not game.navy_at(to)) or game.neutral_at(to):
 		return false
 	position = to
 	rotation.y = lerp_angle(rotation.y, atan2(step.x, step.z), minf(1.0, dt * 6.0))

@@ -86,8 +86,9 @@ func _fill() -> void:
 	for c in rows.get_children():
 		rows.remove_child(c)
 		c.queue_free()
-	var models := Figure.MODELS.keys()
+	var models := ["pirate","captain","barbarian","dwarf","pirate_woman"]
 	_tiles("Figur", "model", models, models.map(func(k): return Figure.MODELS[k].title))
+	if look.model=="pirate_woman":return
 	_swatches("Hautton", "tone", Figure.TONES, "wie\nModell")
 	var hats := Figure.HATS.keys().filter(func(k): return k != "own" or not Figure.MODELS[look.model].own.is_empty())
 	_tiles("Hut", "hat", hats, hats.map(func(k): return Figure.HATS[k]))
@@ -140,7 +141,7 @@ func _tiles(title: String, key: String, values: Array, names: Array) -> void:
 		var on: bool = values[i] == look[key]
 		var b := Button.new()
 		b.name = "%s_%s" % [key, values[i]]
-		b.custom_minimum_size = Vector2(132, 122)
+		b.custom_minimum_size = Vector2(108, 122) if key=="model" else Vector2(132,122)
 		for s in ["normal", "hover", "pressed"]:
 			b.add_theme_stylebox_override(s, _edge(Color(0.16, 0.3, 0.38) if s == "hover" else Color(0.1, 0.2, 0.26), on, 8))
 		b.pressed.connect(choose.bind(key, values[i]))
@@ -152,7 +153,7 @@ func _tiles(title: String, key: String, values: Array, names: Array) -> void:
 		b.add_child(v)
 		var d := look.duplicate()
 		d[key] = values[i]
-		v.add_child(stage(Figure.clean(d), Vector2(120, 90), true))
+		v.add_child(stage(Figure.clean(d), Vector2(98,90) if key=="model" else Vector2(120,90), true))
 		var l := Style.label(names[i], 12, Style.GLOW if on else Style.INK)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)

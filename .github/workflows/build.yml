@@ -49,10 +49,15 @@ jobs:
           key: navy-pbr-${{ hashFiles('tools/fetch_navy_textures.py') }}
 
       - name: Navy-Texturen laden und verifizieren
-        run: python3 tools/fetch_navy_textures.py
+        run: |
+          python3 tools/fetch_navy_textures.py
+          python3 tools/unpack_new_assets.py
 
       - name: Projekt importieren
         run: godot --headless --path . --import
+
+      - name: Neue Tiere, Beute und Charakter prüfen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/new_assets.gd
 
       - name: Navy-Giebel und Texturen prüfen
         run: timeout 60 godot --headless --path . --script tests/navy_gables.gd
