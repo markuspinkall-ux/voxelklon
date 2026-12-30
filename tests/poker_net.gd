@@ -64,7 +64,9 @@ func server_test()->void:
 	check(total==120,"all Gold conserved after payout: "+str(total))
 	check(g.poker.result.pot==35,"four antes and legal raise/calls, folded player's stake remains")
 	check(await until(func():return g.poker.seats.is_empty(),15),"all seats released after hand")
-	await wait(2)
+	# The graphical client may still be rendering its screenshot on software GL.
+	# Keep ENet alive until every client has checked the final seat release.
+	check(await until(func():return g.roster.is_empty(),60),"all clients confirmed final state and disconnected")
 	quit()
 func client_test()->void:
 	if not check(await until(func():return main.game and main.game.ready_to_play and main.game.players.has(main.game.me),70),"joined"):return quit()
@@ -141,7 +143,7 @@ func client_test()->void:
 				if Net.args.has("shot"):shot.save_png(Net.args["shot"])
 				RenderingServer.render_loop_enabled=false
 			check(v.revealed.size()==3,"folded hand stays hidden")
-			check(await until(func():return not g.poker_seats.has(g.me),14),"automatic return to normal view")
+			check(await until(func():return is_instance_valid(g) and not g.poker_seats.has(g.me),25),"automatic return to normal view")
 			return quit()
 		if v.get("phase","")=="play":
 			last_street=maxi(last_street,v.street)
