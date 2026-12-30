@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.4",
+    "titel": "Marthas Pirates Bar",
+    "neu": [
+      "Martha steht hinter der Theke: E öffnet den Getränkedialog. Bier 2 Gold, Wein 3 Gold, Rum 4 Gold.",
+      "Bier und Wein als Inventargegenstände mit unterschiedlich langem Rausch. Neue Weinflaschen, Bierkrüge und warme Öllampen aus bereitgestellten 3D-Modellen.",
+      "Die Wirtin trägt historische Leinen- und Lederkleidung, Rock und Schürze."
+    ],
+    "verbessert": ["Server prüft Kaufreichweite, Gold und freien Inventarplatz."],
+    "behoben": []
+  },
+  {
     "version": "0.21.3",
     "titel": "Salzlakefässer und Weltverwaltung",
     "neu": [

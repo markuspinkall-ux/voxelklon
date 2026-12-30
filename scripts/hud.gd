@@ -49,6 +49,7 @@ var map: Chart
 var sail_text: Label
 var hull_bar: ProgressBar
 var poker_panel:PokerPanel
+var tavern_panel:TavernPanel
 var admin_panel:AdminPanel
 var admin_button:Button
 var reset_button:Button
@@ -243,6 +244,10 @@ func _ready() -> void:
 	poker_panel=PokerPanel.new()
 	poker_panel.hud=self
 	root.add_child(poker_panel)
+	tavern_panel=TavernPanel.new()
+	tavern_panel.hud=self
+	root.add_child(tavern_panel)
+	game.inv_changed.connect(tavern_panel.update_balance)
 	game.poker_changed.connect(_poker_changed)
 	_poker_changed()
 	game.chat_changed.connect(_refresh_chat)
@@ -686,12 +691,12 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
+	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
 
-const HELP := """Pirates Bar: E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
+const HELP := """Pirates Bar: E am Tresen öffnet den Getränkedialog bei Martha. E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
 
 T   Weltchat öffnen (Enter sendet, Esc schließt)
 
@@ -985,6 +990,11 @@ func _refresh_chat() -> void:
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
 		return
+	if tavern_panel and tavern_panel.visible:
+		if e.physical_keycode==KEY_ESCAPE:
+			tavern_panel.close()
+			get_viewport().set_input_as_handled()
+		return
 	if poker_panel and poker_panel.visible:
 		if e.physical_keycode==KEY_ESCAPE:
 			# Avoid accidental forfeits: use the visible Aufgeben button during a hand.
@@ -1133,6 +1143,8 @@ func _process(_dt: float) -> void:
 		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
+	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
+		tavern_panel.close()
 	if admin_button:
 		admin_button.visible=game.is_admin()
 		reset_button.visible=Net.online and game.is_admin()
@@ -1204,7 +1216,7 @@ func _process(_dt: float) -> void:
 	_ship_info(p)
 	blur.visible = p.drunk > 0.0
 	if blur.visible:
-		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, Catalog.DRUNK - p.drunk) / 0.4, 1.0))
+		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, p.drunk_total - p.drunk) / 0.4, 1.0) * (p.drunk_total / Catalog.DRUNK))
 	prompt.text = _prompt(p) if not bag.visible and not map.visible and not sheet.visible else ""
 	prompt.visible = true
 	if store_box.visible:
@@ -1321,6 +1333,7 @@ func _prompt(p: Player) -> String:
 		return "Linksklick: angreifen · F3: Mensch" + (" · F9: fliegen" if p.admin_parrot else "")
 	if not p.tavern_seat.is_empty():return "E  Aufstehen" if p.tavern_seat[0]!=4 else ""
 	if p.alive() and not p.admin_flying and not game.admin_mode and not game.aboard(p.peer) and not game.boat_of(p.peer):
+		if game.tavern_near(p.position):return "E  Mit Martha sprechen • Getränke kaufen"
 		var table:=game.poker.nearby(p.position)
 		if table>=0:return "E  Am Pokertisch Platz nehmen" if table==4 else "E  Hinsetzen"
 	var text := _hint(p)
@@ -1467,7 +1480,7 @@ func _hint(p: Player) -> String:
 		return "Schau eine Holzwand oder eine Lücke im Haus an und klicke links"
 	if it == "ink":
 		return "Rechts klicken: Flagge gestalten"
-	if it == "rum":
+	if it in ["rum","beer","wine"]:
 		return "Rechts klicken: trinken"
 	if it != "" and Catalog.ITEMS[it].get("salt", false):
 		return "Salzwasser – nicht trinkbar. Rechts klicken: ausgießen"

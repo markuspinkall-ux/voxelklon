@@ -17,6 +17,7 @@ var loading := 0.0   # Rest beim Nachladen
 var reel := 0.0      # Rest, bis das Seil der Harpune wieder aufgewickelt ist
 var bolt: Bolt       # der Pfeil, solange er unterwegs ist
 var gun: Node3D      # Harpune in der Hand eines Mitspielers
+var drunk_total:=Catalog.DRUNK
 var drunk := 0.0     # so lange ist noch alles verschwommen
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -515,6 +516,10 @@ func use() -> void:
 		game.srv_poker_leave.rpc_id(1)
 		return
 	if alive() and not admin_flying and not game.admin_mode and not game.aboard(peer) and not game.boat_of(peer):
+		if game.tavern_near(position):
+			var hud:Hud=get_node("/root/Main").hud
+			if is_instance_valid(hud):hud.tavern_panel.open()
+			return
 		var table:=game.poker.nearby(position)
 		if table>=0:
 			game.srv_poker_seat.rpc_id(1,table,-1)

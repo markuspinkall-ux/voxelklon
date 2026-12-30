@@ -18,7 +18,7 @@ static func capacity(t: String) -> int:
 
 static func food(item:String)->bool:
 	var d:Dictionary=Catalog.ITEMS.get(item,{})
-	return d.has("cooks") or (d.has("food") and d.food[0]>0)
+	return not d.has("drunk") and (d.has("cooks") or (d.has("food") and d.food[0]>0))
 
 static func accepts(t:String,item:String)->bool:
 	return item=="" or (food(item) if t==BRINE else not food(item))

@@ -48,6 +48,7 @@ var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
 var bar_tables:={}
+var bar_counters:={}
 var boats := {}     # Nummer → Boot, steht auch in things
 var ships := {}     # Nummer → Einmaster, steht auch in things
 var big: Thing:     # das Schiff, auf dem man steht, sonst das des eigenen Bündnisses
@@ -1053,6 +1054,7 @@ func _add(d: Array) -> void:
 	add_child(t)
 	things[d[0]] = t
 	if t.type in ["bar_table","bar_poker"]:bar_tables[int(t.data.slot)]=t
+	if t.type=="bar_counter":bar_counters[t.id]=t
 	if t.def.kind == "boat":
 		boats[t.id] = t
 	elif t.def.kind == "ship":
@@ -1065,6 +1067,7 @@ func _free_thing(id: int) -> void:
 	if t:
 		things.erase(id)
 		if t.type in ["bar_table","bar_poker"]:bar_tables.erase(int(t.data.slot))
+		bar_counters.erase(id)
 		boats.erase(id)
 		ships.erase(id)
 		t.queue_free()
@@ -2996,6 +2999,36 @@ func _write_status() -> void:
 
 # --- Wünsche der Spieler -----------------------------------------------------------
 
+## Only a player standing at the front of a real, loaded counter can trade.
+func tavern_near(pos:Vector3)->bool:
+	if not neutral_at(pos):return false
+	for counter in bar_counters.values():
+		if not is_instance_valid(counter):continue
+		var q:Vector3=counter.to_local(pos)
+		if absf(q.x)<2.25 and q.z>.44 and q.z<1.50 and absf(q.y)<1.25:return true
+	return false
+
+@rpc("any_peer","call_local","reliable")
+func srv_tavern_buy(item:String)->void:
+	var id:=_acting()
+	if id==0 or not PiratesHarbor.DRINKS.has(item) or aboard(id) or boat_of(id) or not tavern_near(players[id].net_pos) or _animal_kind(id)!="":return
+	var s:Dictionary=stats[id]
+	if s.get("admin_mode",false):return
+	var price:int=PiratesHarbor.DRINKS[item][0]
+	if s.inv.count("gold")<price:
+		_tell(id,"Dafür fehlt dir Gold.")
+		return
+	var next:=Inv.new()
+	next.slots=s.inv.slots.duplicate(true)
+	next.take("gold",price)
+	if next.add(item,1)!=0:
+		_tell(id,"Dein Rucksack ist voll.")
+		return
+	s.inv.slots=next.slots
+	_send_inv(id)
+	_one(id,"cl_got",[item,1])
+	_tell(id,"Martha: Zum Wohl!")
+
 func _sender() -> int:
 	var s := multiplayer.get_remote_sender_id()
 	return s if s != 0 else 1
@@ -3791,8 +3824,11 @@ func srv_load(sel: int) -> void:
 	_send_inv(id)
 
 @rpc("authority", "reliable")
-func cl_drunk() -> void:
-	players[me].drunk = Catalog.DRUNK
+func cl_drunk(duration:float=Catalog.DRUNK) -> void:
+	var p:Player=players[me]
+	if duration>=p.drunk:
+		p.drunk=duration
+		p.drunk_total=duration
 
 @rpc("authority", "reliable")
 func cl_shot(id: int, from: Vector3, to: Vector3) -> void:
@@ -3831,7 +3867,7 @@ func srv_eat(sel: int) -> void:
 		s.inv.slots[sel] = [d.leaves, 1]
 	_send_inv(id)
 	if d.has("drunk"):
-		_one(id, "cl_drunk", [])
+		_one(id, "cl_drunk", [float(d.drunk)])
 	_all("cl_sound", ["eat" if d.food[0] > 10.0 else "drink", players[id].net_pos + Vector3.UP * 1.5])
 
 ## Füllt den leeren Eimer oder Krug in der Hand, sonst einen aus dem Rucksack
