@@ -1069,6 +1069,7 @@ func _process(_dt: float) -> void:
 		admin_status.text="ADMIN · %s  |  F3 Form · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
 		if p.admin_parrot:admin_status.text+=" · F9 "+("Landen" if p.admin_flying else "Abheben")
 		if p.admin_flying:admin_status.text+=" · F8 Papageienpost"
+		if p.admin_animal!="":admin_status.text+=" · "+str(AdminAnimals.FORMS[p.admin_animal][0])+" · unverwundbar · LMT Angriff"
 	if admin_panel and admin_panel.visible and not game.admin_mode:admin_panel.close()
 	if not p.alive():
 		open_bag(false)
@@ -1402,7 +1403,7 @@ func _admin_toggle()->void:
 	game.srv_admin_mode.rpc_id(1,not game.admin_mode)
 func _admin_fly()->void:
 	var p:=_me()
-	if game.admin_mode and p:game.srv_admin_fly.rpc_id(1,not p.admin_parrot)
+	if game.admin_mode and p:game.srv_admin_fly.rpc_id(1,p.admin_animal=="")
 
 
 func _poker_changed()->void:

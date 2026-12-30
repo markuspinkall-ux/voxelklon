@@ -1,10 +1,12 @@
 [
   {
     "version": "0.21.1",
-    "titel": "Papageienpost",
+    "titel": "Tierverwandlungen & Papageienpost",
     "neu": [
       "Admin-Papageien können im Flug mit F8 eine kleine Ladung Papageienpost fallen lassen. Treffer erzeugen nur einen kurzen optischen Gag, keinen Schaden.",
-      "F9 wechselt in der Papageienform zwischen Flug und Bodenbewegung; F3 verwandelt jederzeit zurück in den ursprünglichen Charakter."
+      "F9 wechselt in der Papageienform zwischen Flug und Bodenbewegung; F3 verwandelt jederzeit zurück in den ursprünglichen Charakter.",
+      "Im Adminmenü F4 stehen die Tierformen der vorhandenen Fauna bereit, einschließlich Hai, Wal, Delfin, Krokodil und Krake. Meerestiere bleiben im Wasser.",
+      "Tierformen sind bei aktivem Adminmodus unverwundbar; mit der linken Maustaste greifen sie außerhalb der Friedenszone an. F3 oder F2 stellt den ursprünglichen Charakter wieder her."
     ],
     "verbessert": [
       "Server prüft Adminrang und Flugmodus und begrenzt die Häufigkeit."

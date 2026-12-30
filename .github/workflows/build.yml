@@ -114,6 +114,12 @@ jobs:
       - name: Vier Spieler in der Pirates Bar (ein grafischer Client)
         run: POKER_GRAPHICAL=1 xvfb-run -a -s "-screen 0 1280x720x24" sh tests/poker_net.sh
 
+      - name: Tierformen, Wassergrenzen und Rückverwandlung
+        run: timeout 120 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/admin_animals.gd
+
+      - name: Tierangriffe und Adminschutz mit zwei Spielern
+        run: sh tests/admin_animals_net.sh
+
       - name: Papageienpost mit zwei Spielern
         run: sh tests/parrot_prank.sh
 
