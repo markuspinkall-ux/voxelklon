@@ -105,6 +105,9 @@ jobs:
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/versetzen.gd
 
+      - name: Grafikregression – Steuerrad, Fischschwärme, Papagei und Seekarte
+        run: timeout 120 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/grafik_fixes.gd
+
       - name: Hausbau und Lücken prüfen
         run: timeout 280 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/haus.gd
 

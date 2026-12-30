@@ -170,8 +170,8 @@ static func make_model(t: String) -> Node3D:
 		m.add_child(_leaf())
 	return m
 
-## The source deck has a dedicated material surface for the original steering wheel.
-## Split only that surface; neither the ship geometry nor its UVs/materials are replaced.
+## The Wheel material includes the stationary wooden stand and axle.
+## The rotor occupies its own narrow Z slab in the original ship.glb.
 static func steering_wheel(ship: Node3D) -> Node3D:
 	var deck := ship.find_child("deck",true,false) as MeshInstance3D
 	if deck == null or deck.mesh == null or deck.mesh.get_surface_count()!=2:
@@ -188,15 +188,37 @@ static func steering_wheel(ship: Node3D) -> Node3D:
 				bounds = bounds.expand(p)
 			if bounds.size.x<1.0 and bounds.size.y<1.0 and bounds.size.z<.3 and bounds.get_center().z< -2.0:
 				candidate = i
-				wheel_center = bounds.get_center()
 		if candidate<0:
 			return null
+		var arrays := source.surface_get_arrays(candidate)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var rotor := PackedInt32Array()
+		var stand := PackedInt32Array()
+		for i in range(0,indices.size(),3):
+			var tri := indices.slice(i,i+3)
+			var turns := true
+			for v in tri:
+				if points[v].z < -2.36 or points[v].z > -2.30:
+					turns = false
+			if turns:
+				rotor.append_array(tri)
+			else:
+				stand.append_array(tri)
+		if rotor.is_empty() or stand.is_empty():
+			return null # do not accidentally animate the entire stand on changed assets
+		var bounds := AABB(points[rotor[0]], Vector3.ZERO)
+		for v in rotor:
+			bounds = bounds.expand(points[v])
+		wheel_center = bounds.get_center()
 		wheel_mesh = ArrayMesh.new()
+		wheel_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_wheel_subset(arrays,rotor))
+		wheel_mesh.surface_set_material(0,source.surface_get_material(candidate))
 		deck_without_wheel = ArrayMesh.new()
 		for i in source.get_surface_count():
-			var target := wheel_mesh if i==candidate else deck_without_wheel
-			target.add_surface_from_arrays(source.surface_get_primitive_type(i),source.surface_get_arrays(i))
-			target.surface_set_material(0,source.surface_get_material(i))
+			var kept := _wheel_subset(arrays,stand) if i==candidate else source.surface_get_arrays(i)
+			deck_without_wheel.add_surface_from_arrays(source.surface_get_primitive_type(i),kept)
+			deck_without_wheel.surface_set_material(deck_without_wheel.get_surface_count()-1,source.surface_get_material(i))
 	deck.mesh = deck_without_wheel
 	var pivot := Node3D.new()
 	pivot.name = "SteeringWheel"
@@ -208,6 +230,28 @@ static func steering_wheel(ship: Node3D) -> Node3D:
 	part.position = -wheel_center
 	pivot.add_child(part)
 	return pivot
+
+static func _wheel_subset(arrays: Array, indices: PackedInt32Array) -> Array:
+	var result := arrays.duplicate()
+	var remap := {}
+	var idx := PackedInt32Array()
+	for v in indices:
+		if not remap.has(v):
+			remap[v] = remap.size()
+		idx.append(remap[v])
+	var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+	for a in arrays.size():
+		if a == Mesh.ARRAY_INDEX or arrays[a] == null:
+			continue
+		var stride: int = arrays[a].size() / count
+		var kept = arrays[a].slice(0,0)
+		kept.resize(remap.size()*stride)
+		for v in remap:
+			for k in stride:
+				kept[remap[v]*stride+k] = arrays[a][v*stride+k]
+		result[a] = kept
+	result[Mesh.ARRAY_INDEX] = idx
+	return result
 
 ## Türblatt, dreht sich um die linke Kante
 static func _leaf() -> Node3D:

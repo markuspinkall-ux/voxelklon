@@ -11,7 +11,12 @@
     "verbessert": [
       "Server prüft Adminrang und Flugmodus und begrenzt die Häufigkeit."
     ],
-    "behoben": []
+    "behoben": [
+      "Papagei ist in Flugrichtung ausgerichtet; passende Steuerungshinweise statt Essen.",
+      "Fischschwärme verwenden sichere Godot-Instanztransformationen ohne laufenden Modellwechsel.",
+      "Nur Rad und Speichen des Steuerrads drehen sich, Gestell und Achse bleiben fest.",
+      "Pirates Bar ist mit türkisfarbenem Anker dauerhaft auf Seekarte und Radar markiert und zählt nicht als unerforschte Insel."
+    ]
   },
   {
     "version": "0.21.0",

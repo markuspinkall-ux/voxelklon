@@ -1242,6 +1242,10 @@ func _balls(ship:Thing) -> int:
 	return Battle.supplies(ship,"ball")
 
 func _prompt(p: Player) -> String:
+	if p.admin_animal != "":
+		if p.admin_flying:
+			return "WASD: fliegen · Leertaste: hoch · Strg: runter\nF8: Papageienpost · F9: landen · F3: Mensch"
+		return "Linksklick: angreifen · F3: Mensch" + (" · F9: fliegen" if p.admin_parrot else "")
 	if not p.tavern_seat.is_empty():return "E  Aufstehen" if p.tavern_seat[0]!=4 else ""
 	if p.alive() and not p.admin_flying and not game.admin_mode and not game.aboard(p.peer) and not game.boat_of(p.peer):
 		var table:=game.poker.nearby(p.position)

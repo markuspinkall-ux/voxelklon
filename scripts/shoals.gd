@@ -16,7 +16,6 @@ const REEF_OUT := 17.5       # weiter hinaus ziehen auch die Riffschwärme nicht
 const SHY := 2.6             # wer näher kommt, scheucht sie auf
 const AWAY := 42.0           # weiter weg stehen sie still und man sieht sie nicht
 const NEAR := 11.0           # weiter weg genügt jedes dritte Bild
-const FINE := 5.5            # und weiter weg als das ein einfacheres Netz
 const MIN_DEEP := 0.45       # flacher wird es ihnen nie
 const MAX_DEEP := 2.3        # ab hier drängt es sie zurück ins Flache
 
@@ -44,9 +43,6 @@ class Shoal:
 	var reef: Reef                     # leer: zieht am Ufer entlang
 	var floor_up := 0.0                # so hoch ist der Fels unter dem Schwarm
 	var owed := 0.0                    # Zeit, die er in der Ferne noch nachholt
-	var fine: Mesh
-	var plain: Mesh
-	var out := PackedFloat32Array()    # Lage und Takt aller Fische für die Grafikkarte
 	var show: MultiMeshInstance3D
 	var mid := Vector3.ZERO
 	var goal := Vector3.ZERO
@@ -84,7 +80,7 @@ func _ready() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = sh
 		mat.set_shader_parameter("tex", mesh.surface_get_material(0).albedo_texture)
-		looks[k] = [mesh, mat, Coarse.of(mesh, 350)]
+		looks[k] = [mesh, mat]
 		mats.append(mat)
 	for i in COUNT:
 		var s := Shoal.new()
@@ -94,12 +90,7 @@ func _ready() -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.use_colors = true   # ohne eigene Farbe verrechnet der einfache Grafikweg den Takt mit der Eckpunktfarbe
-		s.fine = looks[s.kind][0]
-		s.plain = looks[s.kind][2]
-		mm.mesh = s.fine
-		s.out.resize(n * 20)
-		for k in n * 4:
-			s.out[k / 4 * 20 + 12 + k % 4] = 1.0
+		mm.mesh = looks[s.kind][0] # do not swap a live MultiMesh between incompatible mesh LODs
 		mm.instance_count = n
 		s.show = MultiMeshInstance3D.new()
 		s.show.multimesh = mm
@@ -107,6 +98,7 @@ func _ready() -> void:
 		s.show.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		s.show.custom_aabb = AABB(Vector3(-8, -3, -8), Vector3(16, 6, 16))
 		s.show.visibility_range_end = AWAY
+		s.show.visible = false
 		add_child(s.show)
 		for j in n:
 			var a := randf() * TAU
@@ -144,6 +136,9 @@ func place(s: Shoal, at: Vector3) -> void:
 	for j in s.pos.size():
 		s.pos[j] = _want(s, j, isle.ground(at.x, at.z))
 		s.vel[j] = s.way * 0.1
+		_render_fish(s,j)
+	s.show.position = s.mid
+	s.show.visible = false
 
 func _roam(s: Shoal, side := 0.0) -> void:
 	if s.reef:
@@ -184,6 +179,8 @@ func _process(dt: float) -> void:
 	if near.state == Terrain.AWAKE and near != isle:
 		settle(near)
 	if isle == null or isle.state != Terrain.AWAKE:
+		for s in shoals:
+			s.show.hide()
 		return
 	dt = minf(dt, 0.1)
 	clock += dt
@@ -202,13 +199,14 @@ func _process(dt: float) -> void:
 	for s in shoals:
 		var d := s.mid.distance_to(cam.global_position)
 		if d > AWAY + 4.0:
+			s.show.hide()
 			continue
-		s.show.multimesh.mesh = s.fine if d < FINE else s.plain
 		s.owed += dt
-		if d > NEAR and s.scare <= 0.0 and (turn + shoals.find(s)) % 3 != 0:
+		if s.show.visible and d > NEAR and s.scare <= 0.0 and (turn + shoals.find(s)) % 3 != 0:
 			continue
 		_swim(s, minf(s.owed, 0.1))
 		s.owed = 0.0
+		s.show.show()
 
 func _daylight() -> float:
 	return lerpf(1.0, 0.08, smoothstep(0.5, 1.0, game.env.night)) * lerpf(1.0, 0.6, game.weather.cloud)
@@ -229,6 +227,8 @@ func _swim(s: Shoal, dt: float) -> void:
 	var dir := to.normalized()
 	if isle.height(s.mid.x, s.mid.z) > Terrain.WATER - MIN_DEEP - 0.15:   # eine Landzunge im Weg: außen herum
 		dir = (dir + _outward(s.mid) * 1.6).normalized()
+	if dir.length_squared() < 0.01:
+		dir = s.way if s.way.length_squared() > 0.01 else Vector3.FORWARD
 	s.way = s.way.slerp(dir, minf(1.0, dt * (4.0 if s.scare > 0.0 else 0.9))) if s.way.dot(dir) > -0.98 else (s.way + Vector3(dir.z, 0, -dir.x) * 0.2).normalized()
 	var pace: float = kind.speed * (3.6 if s.scare > 0.0 else 0.8 + sin(clock * 0.4 + s.slot[0].x * 9.0) * 0.35)
 	s.mid += s.way * pace * dt
@@ -268,11 +268,22 @@ func _swim(s: Shoal, dt: float) -> void:
 		s.pos[j] = p
 		var flat := Vector2(v.x, v.z).length()
 		s.beat[j] = fmod(s.beat[j] + dt * (4.0 + flat * 13.0), TAU)
-		var b := Basis.looking_at(Vector3(v.x, clampf(v.y, -flat * 0.4, flat * 0.4), v.z) if flat > 0.03 else s.way) * s.size[j]
-		p -= s.mid
-		var k := j * 20
-		s.out[k] = b.x.x; s.out[k + 1] = b.y.x; s.out[k + 2] = b.z.x; s.out[k + 3] = p.x
-		s.out[k + 4] = b.x.y; s.out[k + 5] = b.y.y; s.out[k + 6] = b.z.y; s.out[k + 7] = p.y
-		s.out[k + 8] = b.x.z; s.out[k + 9] = b.y.z; s.out[k + 10] = b.z.z; s.out[k + 11] = p.z
-		s.out[k + 16] = s.beat[j]; s.out[k + 17] = clock * 5.0 + j
-	s.show.multimesh.buffer = s.out
+		_render_fish(s,j)
+
+## Let Godot pack the transform and custom channels; their buffer layouts
+## differ across rendering backends. Never upload uninitialized transforms.
+func _render_fish(s: Shoal, j: int) -> void:
+	var v := s.vel[j]
+	var flat := Vector2(v.x,v.z).length()
+	var dir := Vector3(v.x,clampf(v.y,-flat*.4,flat*.4),v.z) if flat>.03 else s.way
+	if not dir.is_finite() or dir.length_squared()<.0001:
+		dir = Vector3.FORWARD
+	var relative := s.pos[j]-s.mid
+	var mm := s.show.multimesh
+	if not relative.is_finite() or relative.length()>8.0:
+		mm.set_instance_transform(j,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+		return
+	var b := Basis.looking_at(dir) * s.size[j]
+	mm.set_instance_transform(j,Transform3D(b,relative))
+	mm.set_instance_color(j,Color.WHITE)
+	mm.set_instance_custom_data(j,Color(s.beat[j],fmod(clock*5.0+j,TAU),0.0,1.0))

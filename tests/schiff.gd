@@ -31,7 +31,7 @@ func _ready() -> void:
 	check(ok and (g.helmsman() == g.me) == lead, "an Bord, %s steuert" % ("A" if lead else "nicht B"))
 	var front := s.to_global(Vector3(0, 0, 150))
 	var t: Terrain = g.isles[1]
-	for o in g.isles.slice(2):
+	for o in g.isles.slice(2,Isles.COUNT+1):
 		if o.from_mid(front) < t.from_mid(front):
 			t = o
 	var start := s.position

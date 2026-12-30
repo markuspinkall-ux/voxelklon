@@ -23,7 +23,7 @@ func _ready() -> void:
 func _row_there() -> void:
 	var s := g.ship()
 	var t: Terrain = g.isles[1]
-	for o in g.isles.slice(2):
+	for o in g.isles.slice(2,Isles.COUNT+1):
 		if o.mid.length() < t.mid.length():
 			t = o
 	var way := Vector3(t.mid.x, 0, t.mid.y).normalized()

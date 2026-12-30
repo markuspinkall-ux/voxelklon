@@ -101,6 +101,7 @@ func set_animal_form(kind:String,flying:bool=false)->void:
 		admin_bird_anim=null
 	if kind!="" and not is_instance_valid(admin_bird) and Catalog.has_model(kind):
 		admin_bird=Catalog.scene(kind)
+		# Parrot asset faces +Z; movement looks toward -Z, camera is behind at +Z.
 		admin_bird.rotation.y=PI if kind in ["parrot","snake","crocodile","crab","turtle"] else 0.0
 		add_child(admin_bird)
 		if not bird:_fit_admin_animal()

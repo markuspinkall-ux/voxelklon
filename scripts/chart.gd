@@ -9,6 +9,7 @@ const LAND := Color(0.76, 0.64, 0.4)
 const GREEN := Color(0.42, 0.5, 0.24)
 const FOE := Color(1.0, 0.36, 0.26)
 const HOME := Color(0.55, 1.0, 0.6)
+const HARBOR := Color(0.35, 1.0, 0.88)
 const NEW := Color(1.0, 0.8, 0.35)
 
 var game: Game
@@ -45,6 +46,8 @@ func _isle(t: Terrain, at: Vector2, k: float) -> void:
 	var r := maxf(t.form.get("radius", 60.0) * k, 4.0)
 	draw_circle(at, r, LAND)
 	draw_circle(at, r * 0.68, GREEN)
+	if t.form.has("harbor"):
+		return
 	var o := game.owner_of(game.isles.find(t))
 	var ours := o != 0 and o == game.crew_of(game.me)
 	if ours:
@@ -53,6 +56,19 @@ func _isle(t: Terrain, at: Vector2, k: float) -> void:
 		draw_arc(at, r + 3.0, 0, TAU, 32, FOE, 2.0, true)
 	elif not t.seen:
 		draw_arc(at, r + 3.0, 0, TAU, 32, Color(NEW, 0.55 + 0.45 * sin(beat * 3.0)), 2.0, true)
+
+## Permanently marked public harbor; the anchor is readable even when zoomed out.
+func _harbor(at: Vector2, large: bool) -> void:
+	var r := 13.0 if large else 10.0
+	draw_circle(at,r,Color(0.04,0.22,0.24))
+	draw_arc(at,r,0,TAU,32,HARBOR,2.0,true)
+	draw_circle(at+Vector2(0,-r*.45),r*.14,HARBOR,false,1.6,true)
+	draw_line(at+Vector2(0,-r*.30),at+Vector2(0,r*.58),HARBOR,2.0,true)
+	draw_line(at+Vector2(-r*.34,-r*.15),at+Vector2(r*.34,-r*.15),HARBOR,2.0,true)
+	draw_arc(at+Vector2(0,r*.10),r*.50,0,PI,16,HARBOR,2.0,true)
+	if large:
+		_write(at+Vector2(0,r+16),"Pirates Bar",14,HARBOR)
+		_write(at+Vector2(0,r+30),"Friedenszone",12,HARBOR)
 
 ## Seemonster-Zone auf der großen Karte: roter Kreis mit Krake
 func _zone(at: Vector2, r: float, z: Dictionary) -> void:
@@ -126,7 +142,7 @@ func _radar(p: Player) -> void:
 		var far := d.length()
 		if far * k < r - 5.0:
 			_isle(t, c + d * k, k)
-		if not t.seen and t != game.home and far < best:
+		if not t.seen and not t.form.has("harbor") and t != game.home and far < best:
 			best = far
 			next = t
 	for v in _others(p):
@@ -168,6 +184,10 @@ func _radar(p: Player) -> void:
 	else:
 		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 14, NEW)
 	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
+	for t in game.isles:
+		if t.form.has("harbor"):
+			var d := (t.mid-me).rotated(spin)*k
+			_harbor(c+d.limit_length(r-13.0),false)
 	_arrow(c, -PI / 2, 9.0, Color.WHITE)
 
 ## Flagge eines Bündnisses, klein und mit seinem eigenen Bild
@@ -229,6 +249,8 @@ func _others(p: Player) -> Array:
 	return out
 
 func _label(t: Terrain) -> String:
+	if t.form.has("harbor"):
+		return "Pirates Bar"
 	var o := game.owner_of(game.isles.find(t))
 	if o == 0 or o != game.crew_of(game.me):
 		return game.isle_name(t) if t.seen else "?"
@@ -237,6 +259,8 @@ func _label(t: Terrain) -> String:
 	return "Deine Insel" if t == game.home else "Auch deine Insel"
 
 func _tone(t: Terrain) -> Color:
+	if t.form.has("harbor"):
+		return HARBOR
 	if t.form.has("navy") and t.seen:
 		return Color(0.42, 0.66, 1.0)
 	var o := game.owner_of(game.isles.find(t))
@@ -258,8 +282,9 @@ func _map(p: Player) -> void:
 	for t in game.isles:
 		var at := c + t.mid * k
 		_isle(t, at, k * 2.2)
-		n += int(t.seen and t.form.get("kind", -1) >= 0 and not t.form.has("navy"))
-		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 2.2 + 17), _label(t), 13, _tone(t))
+		n += int(t.seen and t.form.get("kind", -1) >= 0 and not t.form.has("navy") and not t.form.has("harbor"))
+		if not t.form.has("harbor"):
+			_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 2.2 + 17), _label(t), 13, _tone(t))
 	if game.base != Vector3.INF:
 		var b := c + Vector2(game.base.x, game.base.z) * k
 		_base(b)
@@ -281,6 +306,9 @@ func _map(p: Player) -> void:
 		_cross(c + t.mid * k + (_dug() - t.mid) * k * 2.2, 6.0)
 		if not t.seen:
 			_write(c + t.mid * k - Vector2(0, t.form.radius * k * 2.2 + 8), "Schatz", 13, Color(1, 0.5, 0.4))
+	for t in game.isles:
+		if t.form.has("harbor"):
+			_harbor(c+t.mid*k,true)
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
 	_arrow(c + Vector2(p.position.x, p.position.z) * k, Vector2(sin(yaw), cos(yaw)).angle(), 11.0, Color.WHITE)
 	_write(Vector2(c.x, 24), "Seekarte: %d von %d Inseln entdeckt" % [n, Isles.COUNT], 19, Style.GLOW)
