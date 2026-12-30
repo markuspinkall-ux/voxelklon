@@ -237,6 +237,8 @@ func _label(t: Terrain) -> String:
 	return "Deine Insel" if t == game.home else "Auch deine Insel"
 
 func _tone(t: Terrain) -> Color:
+	if t.form.has("navy") and t.seen:
+		return Color(0.42, 0.66, 1.0)
 	var o := game.owner_of(game.isles.find(t))
 	if o != 0 and o == game.crew_of(game.me):
 		return HOME if game.allied(o) else Color.WHITE
@@ -256,7 +258,7 @@ func _map(p: Player) -> void:
 	for t in game.isles:
 		var at := c + t.mid * k
 		_isle(t, at, k * 2.2)
-		n += int(t.seen and t.form.get("kind", -1) >= 0)
+		n += int(t.seen and t.form.get("kind", -1) >= 0 and not t.form.has("navy"))
 		_write(at + Vector2(0, t.form.get("radius", 60.0) * k * 2.2 + 17), _label(t), 13, _tone(t))
 	if game.base != Vector3.INF:
 		var b := c + Vector2(game.base.x, game.base.z) * k

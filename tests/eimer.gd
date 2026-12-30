@@ -51,7 +51,7 @@ func clay() -> void:
 	var before := have("clay")
 	await craft("clay")
 	check(have("clay") == before + 4 and have("earth") == 0, "Daraus werden %d Lehm" % (have("clay") - before))
-	check(have("bucket") == 1 and have("bucket_full") == 0, "Der Eimer ist wieder leer und bleibt")
+	check(have("bucket") == 1 and have("bucket_full") == 0 and have("bucket_salt") == 0, "Der Eimer ist wieder leer und bleibt")
 
 func _ready() -> void:
 	RenderingServer.render_loop_enabled = false
@@ -112,7 +112,16 @@ func _ready() -> void:
 	check(hud.prompt.text == "E  Eimer füllen", "Am Meer steht: %s" % hud.prompt.text)
 	await key(KEY_E)
 	await frames(20)
-	check(have("bucket_full") == 1 and have("bucket") == 0, "E füllt den Eimer am Meer")
+	check(have("bucket_salt") == 1 and have("bucket_full") == 0 and have("bucket") == 0, "E füllt den Eimer am Meer mit Salzwasser")
+	await hold("bucket_salt")
+	var thirst_before: float = g.stats[1].thirst
+	await mouse(MOUSE_BUTTON_RIGHT)
+	await frames(20)
+	check(have("bucket") == 1 and have("bucket_salt") == 0 and g.stats[1].thirst <= thirst_before, "Salzwasser wird ausgegossen, nicht getrunken")
+	await hold("bucket")
+	await key(KEY_E)
+	await frames(20)
+	check(have("bucket_salt") == 1, "Eimer kann erneut gefüllt werden")
 	await clay()
 	# Vom trockenen Land aus aufs Wasser geschaut, per Mausklick
 	await earth(at, inland)
@@ -127,7 +136,7 @@ func _ready() -> void:
 	await frames(30)
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(20)
-	check(have("bucket_full") == 1, "Mausklick füllt ihn vom Strand aus")
+	check(have("bucket_salt") == 1 and have("bucket_full") == 0, "Mausklick füllt ihn vom Strand aus mit Salzwasser")
 	await clay()
 	await earth(at, inland)
 	# Quelle: der Eimer steckt in der Tasche, in der Hand ist der Spaten

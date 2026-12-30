@@ -7,6 +7,7 @@ const SPEED := 46.0        # Mündungsgeschwindigkeit
 const FALL := 9.8
 const RELOAD := 6.0
 const LEAKS := 6
+const HULL := 9            # Rumpfpunkte eines Spielerschiffs
 const FLOOD := 1.0 / 420.0 # je Leck und Sekunde
 const PUMP := 1.0 / 45.0   # so schnell läuft es ab, wenn alles dicht ist
 const WASH := 0.03        # so viel drückt ein Brecher je Meter Höhe in den Laderaum
@@ -16,6 +17,7 @@ const STORE := 18
 const DOWN := 9.0          # Sekunden bis zum Untergang
 
 var game: Game
+var guards := {}
 var raiders := {}          # Nummer → Raider
 var shots := []            # fliegende Kugeln: [Ort, Tempo, Zeit, Schiff, Kugel im Bild]
 var washed := {}           # Server: Schiff → letzter Brecher, der es getroffen hat
@@ -27,6 +29,9 @@ var tick := 0.0
 var sync_t := 0.0
 
 # --- Was man unter Deck tun kann ----------------------------------------------------
+
+static func hull(s: Thing) -> int:
+	return clampi(int(s.data.get("hull", HULL)), 0, HULL)
 
 static func leak_at(s: Thing, deck: Vector3) -> int:
 	var list: Array = s.data.get("leaks", [])
@@ -166,7 +171,7 @@ func srv_patch() -> void:
 	var id := game._acting()
 	var s := game.ship_of(id) if id != 0 else null
 	var i := leak_at(s, game.players[id].deck) if s else -1
-	if i < 0 or s.data.has("sinking"):
+	if i < 0 or s.data.has("sinking") or game.helmsman(s) == id:
 		return
 	var inv: Inv = game.stats[id].inv
 	if inv.count("wood") < PATCH:
@@ -176,11 +181,11 @@ func srv_patch() -> void:
 	game._send_inv(id)
 	var leaks: Array = s.data.leaks.duplicate()
 	var at: Vector3 = leaks.pop_at(i)
-	_change(s, {"leaks": leaks})
+	_change(s, {"leaks": leaks, "hull": HULL if leaks.is_empty() else mini(HULL, hull(s) + 1)})
 	game._all("cl_sound", ["build", s.to_global(at)])
 	if leaks.is_empty():
 		for o in s.data.aboard:
-			game._tell(o, "Alle Lecks sind dicht, das Wasser läuft ab.", Color(0.7, 1, 0.8))
+			game._tell(o, "Alle Lecks sind dicht, der Rumpf ist repariert und das Wasser läuft ab.", Color(0.7, 1, 0.8))
 
 ## Vorratskiste: "swap" tauscht mit dem Mauszeiger, "out" holt einen Stapel in den Rucksack, "in" legt einen hinein
 @rpc("any_peer", "call_local", "reliable")
@@ -279,7 +284,7 @@ func cl_fire(sid: int, i: int, from: Vector3, v: Vector3) -> void:
 ## Welches Schiff eine Kugel gerade trifft
 func _struck(p: Vector3, sid: int) -> Node3D:
 	for s in game.ships.values() + raiders.values():
-		if (s.id if s is Thing else -s.id) == sid or (s is Thing and s.data.stage < 2) or (s is Raider and s.sinking > 0.0):
+		if (s.id if s is Thing else -s.id) == sid or (s is Thing and (s.data.stage < 2 or s.data.has("sinking"))) or (s is Raider and s.sinking > 0.0):
 			continue
 		var d: float = p.y - s.position.y
 		if d > 0.2 and d < 6.0 and ShipDeck.gap(s.position, s.rotation.y, p) < 0.35:
@@ -319,6 +324,8 @@ func _fly(dt: float) -> void:
 			shots.remove_at(n)
 
 func _hit(s: Node3D, p: Vector3, by: int) -> void:
+	if (s is Thing and s.data.has("sinking")) or (s is Raider and s.sinking > 0.0):
+		return
 	if not (s is Thing or s is Raider):   # ein Seemonster
 		for r in game.roster:
 			if r != 1:
@@ -333,13 +340,21 @@ func _hit(s: Node3D, p: Vector3, by: int) -> void:
 	cl_struck(p)
 	if s is Raider:
 		s.hp -= 1
+		if s.disabled:
+			s.net_speed = 0.0
 		if s.hp <= 0:
 			_sink(s, by)
+		return
+	_change(s, {"hull": maxi(0, hull(s) - 1)})
+	if hull(s) == 0:
+		_founder(s)
 		return
 	leak(s, s.to_local(p), "Treffer! Unter Deck dringt Wasser ein, dichtet das Leck mit Holz ab.")
 
 ## Ein Leck nahe einem Ort im Schiff
 func leak(s: Thing, at: Vector3, text: String) -> void:
+	if s.data.has("sinking"):
+		return
 	var leaks: Array = s.data.get("leaks", []).duplicate()
 	if leaks.size() >= LEAKS:
 		return
@@ -413,7 +428,7 @@ func _flood(dt: float) -> void:
 func _founder(s: Thing) -> void:
 	if not s.data.has("sinking"):
 		game._halt(s)
-		_change(s, {"sinking": true, "helm": 0, "water": 1.0})
+		_change(s, {"sinking": true, "helm": 0, "water": 1.0, "hull": 0})
 		going[s.id] = DOWN
 		game._all("cl_sound", ["timber", s.net_pos])
 		game._say_crew(s.crew, "Euer Einmaster sinkt!", Color(1, 0.5, 0.4))
@@ -444,18 +459,27 @@ func _physics_process(dt: float) -> void:
 		tick = 1.0
 		_flood(1.0)
 		_lookout()
+		_navy_watch()
+	for g in guards.values():
+		g.think(dt)
 	for r in raiders.values():
 		if r.sinking <= 0.0:
 			_steer(r, dt)
 	sync_t -= dt
 	if sync_t <= 0.0:
 		sync_t = 0.1
+		var crew_state := []
+		for g in guards.values():
+			crew_state.append([g.id,g.island,g.slot,g.position,g.rotation.y,g.hp,g.net_speed])
+		for id in game.roster:
+			if id != 1:
+				cl_guards.rpc_id(id,crew_state)
 		if not raiders.is_empty() or told:
 			told = not raiders.is_empty()
 			var list := []
 			for r in raiders.values():
 				if r.sinking <= 0.0:
-					list.append([r.id, r.net_pos, r.net_yaw, r.net_speed, r.hp])
+					list.append([r.id, r.net_pos, r.net_yaw, r.net_speed, r.hp, r.navy])
 			for id in game.roster:
 				if id != 1:
 					cl_raiders.rpc_id(id, list)
@@ -468,7 +492,7 @@ func cl_raiders(list: Array) -> void:
 	for e in list:
 		seen[e[0]] = true
 		if not raiders.has(e[0]):
-			_add(e[0], e[1], e[2])
+			_add(e[0], e[1], e[2], e[5] if e.size() > 5 else -1)
 		var r: Raider = raiders[e[0]]
 		r.net_pos = e[1]
 		r.net_yaw = e[2]
@@ -478,9 +502,12 @@ func cl_raiders(list: Array) -> void:
 		if not seen.has(id) and raiders[id].sinking <= 0.0:
 			_drop(id)
 
-func _add(id: int, at: Vector3, yaw: float) -> Raider:
+func _add(id: int, at: Vector3, yaw: float, navy := -1) -> Raider:
 	var r := Raider.new()
 	r.id = id
+	r.navy = navy
+	r.top = Raider.NAVY_HITS if navy >= 0 else Raider.HITS
+	r.hp = r.top
 	r.game = game
 	r.net_pos = at
 	r.net_yaw = yaw
@@ -496,6 +523,8 @@ func _drop(id: int) -> void:
 		raiders.erase(id)
 
 func clear() -> void:
+	for id in guards.keys():
+		_remove_guard(id)
 	for id in raiders.keys():
 		_drop(id)
 	for e in shots:
@@ -514,7 +543,7 @@ func open_sea(p: Vector3) -> bool:
 ## Einmal je Sekunde: Ein Feind greift nur Schiffe an, die sich wehren können
 func _lookout() -> void:
 	for r in raiders.values():
-		if r.sinking <= 0.0 and (not is_instance_valid(r.prey) or r.prey.data.get("aboard", []).is_empty() or r.prey.data.get("water", 0.0) >= 1.0 or r.prey.net_pos.distance_to(r.net_pos) > (110.0 if game.zones.inside(r.prey.net_pos) else 340.0)):
+		if r.navy < 0 and r.sinking <= 0.0 and (not is_instance_valid(r.prey) or r.prey.data.get("aboard", []).is_empty() or r.prey.data.get("water", 0.0) >= 1.0 or r.prey.net_pos.distance_to(r.net_pos) > (110.0 if game.zones.inside(r.prey.net_pos) else 340.0)):
 			_drop(r.id)
 	var hunted := raiders.values().map(func(r): return r.prey)
 	var able := game.ships.values().filter(func(s): return not s in hunted and not s.data.get("aboard", []).is_empty() and not s.data.get("guns", {}).is_empty() and open_sea(s.net_pos))
@@ -545,6 +574,20 @@ func attack(s: Thing) -> Raider:
 
 ## Hält erst auf die Beute zu und legt sich dann mit der Breitseite daneben
 func _steer(r: Raider, dt: float) -> void:
+	if r.disabled:
+		r.net_speed = 0.0
+		return
+	if r.navy >= 0:
+		var nearest := 125.0
+		r.prey = null
+		for s in game.ships.values():
+			var d: float = s.net_pos.distance_to(r.net_pos)
+			if not s.data.get("aboard",[]).is_empty() and not s.data.get("guns",{}).is_empty() and d < nearest and s.data.get("water",0.0)<1.0:
+				nearest = d
+				r.prey = s
+		if not is_instance_valid(r.prey):
+			_navy_sail(r,dt)
+			return
 	if not is_instance_valid(r.prey):
 		return
 	var to: Vector3 = r.prey.net_pos - r.net_pos
@@ -563,7 +606,10 @@ func _steer(r: Raider, dt: float) -> void:
 	r.net_yaw = wrapf(r.net_yaw + clampf(angle_difference(r.net_yaw, want), -0.34 * dt, 0.34 * dt), -PI, PI)
 	r.net_speed = move_toward(r.net_speed, 7.5 if dist > 60.0 else 5.5, dt)
 	var step := Vector3(sin(r.net_yaw), 0, cos(r.net_yaw)) * r.net_speed * dt
-	if game.zones.inside(r.net_pos + step, 16.0) and not game.zones.inside(r.net_pos, 14.0):   # in die Seemonster-Zone wagt es sich nicht
+	if Vector2(r.net_pos.x+step.x,r.net_pos.z+step.z).length() > Isles.EDGE:
+		r.net_speed = 0.0
+		r.net_yaw = atan2(-r.net_pos.x,-r.net_pos.z)
+	elif game.zones.inside(r.net_pos + step, 16.0) and not game.zones.inside(r.net_pos, 14.0):   # in die Seemonster-Zone wagt es sich nicht
 		r.net_speed = 0.0
 	elif ShipDeck.gap(r.prey.net_pos, r.prey.net_yaw, r.net_pos + step) > 8.0 or (r.net_pos + step).distance_to(r.prey.net_pos) > dist:
 		r.net_pos += step
@@ -581,12 +627,14 @@ func _steer(r: Raider, dt: float) -> void:
 			_fire(r, i, a.x + game.rng.randf_range(-0.16, 0.16), a.y + game.rng.randf_range(-0.045, 0.05))
 
 func _sink(r: Raider, by: int) -> void:
+	if r.navy >= 0:
+		game.slain["navyship:%d"%r.navy] = game.clock
 	for id in game.roster:
 		if id != 1:
 			cl_sunk.rpc_id(id, r.id)
 	cl_sunk(r.id)
 	var s: Thing = game.things.get(by)
-	if s:
+	if s and r.navy < 0:
 		game._say_crew(s.crew, "Das Piratenschiff sinkt! Seine Ladung liegt in eurer Vorratskiste.", Color(1, 0.9, 0.5))
 		stow(s, [["gold", 20, 45], ["powder", 4, 8], ["wood", 8, 14], ["ball", 3, 6]])
 
@@ -608,5 +656,150 @@ func stow(s: Thing, loot: Array) -> void:
 @rpc("authority", "reliable")
 func cl_sunk(id: int) -> void:
 	if raiders.has(id):
+		raiders[id].hp = 0
 		raiders[id].sinking = 0.01
 		game.fx.sound("timber", raiders[id].position)
+
+# --- Royal Navy garrison ------------------------------------------------------------
+func _make_guard(id: int, nr: int, slot: int, p: Vector3) -> NavyGuard:
+	var g := NavyGuard.new()
+	g.game = game
+	g.id = id
+	g.island = nr
+	g.slot = slot
+	g.position = p
+	g.net_pos = p
+	guards[id] = g
+	add_child(g)
+	return g
+
+func _remove_guard(id: int) -> void:
+	if guards.has(id):
+		guards[id].queue_free()
+		guards.erase(id)
+
+func _navy_watch() -> void:
+	_navy_ships()
+	for g in guards.values():
+		if game.isles[g.island].state != Terrain.AWAKE:
+			_remove_guard(g.id)
+	for nr in range(Isles.COUNT+Isles.HOMES+1,game.isles.size()):
+		var t: Terrain = game.isles[nr]
+		if t.state != Terrain.AWAKE or not t.form.has("navy"):
+			continue
+		for slot in NavyGuard.NUMBER:
+			var id := -(nr*10+slot)
+			if guards.has(id) or game.clock-game.slain.get("navy:%d"%id,-1e9)<Catalog.DAY:
+				continue
+			var q := NavyGuard.post(fmod(game.daytime()*24+6,24),slot,int(game.clock/18))
+			_make_guard(id,nr,slot,t.at(t.mid.x+q.x,t.mid.y+q.y))
+
+@rpc("authority","unreliable_ordered")
+func cl_guards(list: Array) -> void:
+	var seen := {}
+	for e in list:
+		seen[e[0]] = true
+		var g: NavyGuard = guards.get(e[0])
+		if g == null:
+			g = _make_guard(e[0],e[1],e[2],e[3])
+		g.net_pos = e[3]
+		g.net_yaw = e[4]
+		g.hp = e[5]
+		g.net_speed = e[6]
+	for id in guards.keys():
+		if not seen.has(id):
+			_remove_guard(id)
+
+func hurt_guard(id: int, cid: int, damage: float, reach: float) -> void:
+	var g: NavyGuard = guards.get(cid)
+	if g == null or damage <= 0.0 or not game.stats.has(id):
+		return
+	var p: Vector3 = game.players[id].net_pos
+	if p.distance_to(g.position)>reach or not g.sight(p):
+		return
+	g.hp -= damage
+	g.alarm = 20.0
+	if g.hp <= 0:
+		game.slain["navy:%d"%cid] = game.clock
+		game._give(id,"gold",game.rng.randi_range(2,6))
+		_remove_guard(cid)
+
+func _navy_ships() -> void:
+	for nr in range(Isles.COUNT+Isles.HOMES+1,game.isles.size()):
+		var t: Terrain = game.isles[nr]
+		if not t.form.has("navy"):
+			continue
+		var active := game.players.values().any(func(p): return t.from_mid(p.net_pos)<480.0)
+		var present := raiders.values().filter(func(r): return r.navy == nr)
+		if not active:
+			for r in present:
+				if r.hp == r.top and r.sinking<=0.0:
+					_drop(r.id)
+			continue
+		if not present.is_empty() or game.clock-game.slain.get("navyship:%d"%nr,-1e9)<Catalog.DAY:
+			continue
+		for i in 16:
+			var a := i*TAU/16.0
+			var q: Vector2 = t.mid+Vector2.from_angle(a)*145.0
+			var p := Vector3(q.x,Catalog.SHIP_Y,q.y)
+			if open_sea(p):
+				_add(next_raider,p,-a,nr)
+				next_raider += 1
+				break
+
+func _navy_sail(r: Raider,dt: float) -> void:
+	var t: Terrain = game.isles[r.navy]
+	var radial := Vector2(r.net_pos.x,r.net_pos.z)-t.mid
+	var a := radial.angle()+.35
+	var q := t.mid+Vector2.from_angle(a)*145.0
+	var way := q-Vector2(r.net_pos.x,r.net_pos.z)
+	var want := atan2(way.x,way.y)
+	r.net_yaw = wrapf(r.net_yaw+clampf(angle_difference(r.net_yaw,want),-.45*dt,.45*dt),-PI,PI)
+	r.net_speed = move_toward(r.net_speed,5.0,dt)
+	var to := r.net_pos+Vector3(sin(r.net_yaw),0,cos(r.net_yaw))*r.net_speed*dt
+	if open_sea(to) and game.ships.values().all(func(s): return ShipDeck.gap(s.net_pos,s.net_yaw,to)>12.0):
+		r.net_pos = to
+	else:
+		r.net_yaw = wrapf(r.net_yaw+.7*dt,-PI,PI)
+		r.net_speed = 0.0
+
+func board_target(p: Player) -> Raider:
+	var best: Raider = null
+	var near := 12.0
+	for r in raiders.values():
+		if r.navy < 0 or r.sinking > 0.0:
+			continue
+		var gap := ShipDeck.gap(r.net_pos,r.net_yaw,p.position)
+		if gap < near:
+			near = gap
+			best = r
+	return best
+
+## Boarding captures the existing hull, then switches the player to the normal walkable ship deck.
+@rpc("any_peer","call_local","reliable")
+func srv_board_navy(rid: int,sel: int) -> void:
+	var id := game._acting()
+	var r: Raider = raiders.get(rid)
+	if id == 0 or r == null or not r.disabled or game._held(id,sel)!="grapple" or not game.aboard(id):
+		return
+	var p: Player = game.players[id]
+	if game.helmsman(game.ship_of(id)) == id or p.deck.y < ShipDeck.MAIN-.25 or ShipDeck.gap(r.net_pos,r.net_yaw,p.net_pos)>12.0 or p.net_pos.distance_to(r.net_pos)>26.0:
+		return
+	var at := r.net_pos
+	var yaw := r.net_yaw
+	var nr := r.navy
+	var damage := r.top - r.hp
+	var remaining := r.hp
+	game.slain["navyship:%d"%nr] = game.clock
+	_drop(rid)
+	var data := {"stage":Catalog.SHIP.size(),"have":{},"aboard":[],"helm":0,"guns":{0:true,1:true,2:true,3:true,4:true,5:true},"anchor":false,"hull":remaining}
+	var sid := game._spawn("ship",at,yaw,0,1.0,data,game.stats[id].crew)
+	var ship: Thing = game.ships.get(sid)
+	if ship == null:
+		return
+	for i in mini(damage, LEAKS):
+		leak(ship, Vector3(3.0 if i%2 == 0 else -3.0, 2.0, -3.0 + i), "")
+	stow(ship,[["gold",35,70],["powder",10,18],["ball",8,15],["wood",12,20],["rum",2,4]])
+	game._leave_ship(id)
+	game._board(id,ship)
+	game._tell(id,"Marine-Schiff geentert! Die Beute liegt in der Vorratskiste.",Color(1,.9,.5))

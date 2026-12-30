@@ -1,0 +1,104 @@
+extends "res://tests/runden.gd"
+
+func _ready() -> void:
+	var main := get_node("/root/Main")
+	while not (main.game and main.game.ready_to_play and main.game.big):
+		await get_tree().physics_frame
+	g = main.game
+	p = g.players[1]
+	g.save_path = ""
+	var b := g.battle
+	b.calm = 1e9
+	var nr := Isles.COUNT+Isles.HOMES+1
+	var t: Terrain = g.isles[nr]
+	put(Vector3(t.mid.x,3.2,t.mid.y))
+	g._watch()
+	for i in 600:
+		if t.state == Terrain.AWAKE:
+			break
+		await get_tree().physics_frame
+	check(t.state == Terrain.AWAKE,"Navy island awake")
+	b._navy_watch()
+	check(b.guards.size() == NavyGuard.NUMBER, "Four server soldiers")
+	check(b.raiders.values().any(func(r): return r.navy == nr),"Navy ship on station")
+	if b.guards.is_empty():
+		get_tree().quit(1)
+		return
+	var guard: NavyGuard = b.guards.values()[0]
+	var before := guard.position
+	g.clock = 300.0
+	put(t.at(t.mid.x+40,t.mid.y))
+	await wait(4)
+	check(guard.position.distance_to(before) > .3,"Guard walks patrol")
+	var gid := guard.id
+	put(guard.position+Vector3(0,0,1.2))
+	inv().slots[0] = ["saber",1]
+	g._send_inv(1)
+	g.stats[1].hit_t = 0.0
+	g.srv_stab(gid,0)
+	check(guard.hp == 60.0,"Guard takes melee damage")
+	for i in 2:
+		g.stats[1].hit_t = 0.0
+		g.srv_stab(gid,0)
+	check(not b.guards.has(gid),"Guard defeated")
+	b._navy_watch()
+	check(not b.guards.has(gid),"No immediate respawn")
+	var ship := g.big
+	var r: Raider = b.raiders.values().filter(func(o): return o.navy == nr)[0]
+	var at := r.net_pos+Vector3(11,0,0)
+	g.cl_halt(ship.id,at,0.0)
+	g._board(1,ship)
+	p.deck = Vector3(-2.2,ShipDeck.MAIN,.6)
+	p.net_pos = ship.to_global(p.deck)
+	inv().slots[0] = ["grapple",1]
+	g._send_inv(1)
+	var rid := r.id
+	r.net_speed = 0.0
+	for i in 5:
+		b._hit(r,r.position+Vector3.UP*2.5,ship.id)
+	check(r.hp == 4 and not r.disabled,"Five hits leave four of nine hull points")
+	b.srv_board_navy(rid,0)
+	check(b.raiders.has(rid),"Above one third boarding denied")
+	b._hit(r,r.position+Vector3.UP*2.5,ship.id)
+	check(r.hp == 3 and r.disabled,"Sixth hit disables the navy patrol at exactly one third")
+	b.srv_board_navy(rid,0)
+	var captured := g.ship_of(1)
+	check(captured != ship and captured != null and not b.raiders.has(rid),"Captured ship has a walkable deck")
+	check(captured != null and captured.data.store.any(func(e): return e != null and e[0] == "gold"),"Cargo in captured hold")
+	b.srv_board_navy(rid,0)
+	check(g.ship_of(1)==captured,"No duplicate capture")
+	if captured:
+		check(Battle.hull(captured) == 3 and not captured.data.leaks.is_empty(),"Captured hull retains damage and can be repaired")
+		var gun := 2
+		p.deck = Vector3(1.1,ShipDeck.HOLD,ShipDeck.GUNS[gun].z)
+		p.net_pos = captured.to_global(p.deck)
+		p._use_deck()
+		check(p.cannon_aim == gun,"E switches to cannon aiming")
+		await wait(.2)
+		var heading := (captured.global_basis*Battle.heading(gun,p.cannon_yaw,p.cannon_pitch)).normalized()
+		check((-p.cam.global_basis.z).dot(heading) > .999,"Camera and cannon share the same aiming direction")
+		var balls := b._balls(1,captured)
+		p.fire_t = 0.0
+		p.attack()
+		check(b._balls(1,captured) == balls-1,"Left click consumes one ball")
+		p.use()
+		check(p.cannon_aim == -1,"E exits cannon aiming")
+	var enemy := b._add(9900, ship.net_pos+Vector3(30,0,0),0.0,nr)
+	for i in 8:
+		b._hit(enemy,enemy.position+Vector3.UP*2.5,ship.id)
+	check(enemy.hp == 1 and enemy.sinking == 0.0,"Navy ship stays afloat with one hull point")
+	b._hit(enemy,enemy.position+Vector3.UP*2.5,ship.id)
+	check(enemy.hp == 0 and enemy.sinking > 0.0,"Navy ship sinks at zero hull")
+	for i in Battle.HULL-1:
+		b._hit(ship,ship.position+Vector3.UP*2.5,0)
+	check(Battle.hull(ship) == 1 and not ship.data.has("sinking"),"Player ship stays afloat with one hull point")
+	b._hit(ship,ship.position+Vector3.UP*2.5,0)
+	check(Battle.hull(ship) == 0 and ship.data.has("sinking"),"Player ship sinks at zero hull")
+	var sid := ship.id
+	var remaining: float = b.going[sid]
+	b._hit(ship,ship.position+Vector3.UP*2.5,0)
+	check(b.going[sid] == remaining,"Extra hits do not restart sinking")
+	await wait(Battle.DOWN+2.0)
+	check(not g.ships.has(sid),"Sunk player ship is removed")
+	print("ERGEBNIS: %d Fehler" % fails)
+	get_tree().quit(mini(fails,1))

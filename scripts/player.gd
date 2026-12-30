@@ -44,6 +44,9 @@ var bob := 0.0
 var lift := 0.0          # gleicht Stufen für die Kamera aus
 var send_t := 0.0
 var pitch := 0.0
+var cannon_aim := -1
+var cannon_yaw := 0.0
+var cannon_pitch := 0.0
 var look: Node = null
 var near: Thing = null   # Fundstück neben dem Fadenkreuz, siehe _grab
 var building := false
@@ -202,6 +205,8 @@ func select(i: int) -> void:
 	set_building(false)
 
 func set_building(v: bool) -> void:
+	if v and cannon_aim >= 0:
+		return
 	lift_flag(false)
 	building = v
 	turn = 0.0
@@ -218,6 +223,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseMotion:
 		var k := 0.0022 * Cfg.sensitivity * lerpf(1.0, 0.16, scope)
+		if cannon_aim >= 0:
+			cannon_yaw = clampf(cannon_yaw-e.relative.x*k,-.4,.4)
+			cannon_pitch = clampf(cannon_pitch-e.relative.y*k,-.2,.35)
+			return
 		rotation.y -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.5, 1.5)
 	elif e is InputEventMouseButton and e.pressed:
@@ -331,6 +340,17 @@ func _flag_spot() -> void:
 		m.material_override = ghost_mat if spot.why != "" else null
 
 func use() -> void:
+	if cannon_aim >= 0:
+		_end_cannon()
+		return
+	if alive() and game.aboard(peer) and item() == "grapple" and deck.y >= ShipDeck.MAIN-.25:
+		var r := game.battle.board_target(self)
+		if r:
+			if r.disabled:
+				game.battle.srv_board_navy.rpc_id(1,r.id,sel)
+			else:
+				game.message.emit("Erst die Marine auf höchstens ein Drittel Rumpfstärke schwächen.",Color(1,.8,.5))
+			return
 	if lifting:
 		return
 	if game.aboard(peer) and alive():
@@ -377,7 +397,9 @@ func _eat() -> void:
 		if not h.is_empty() and not h.collider is Thing and game.isle_of(h.position).pits.at(h.position.x - game.isle_of(h.position).mid.x, h.position.z - game.isle_of(h.position).mid.y) > 0.0:
 			swing = 1.0
 			game.srv_fill.rpc_id(1, h.position, sel)
-	if item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
+	if item() != "" and Catalog.ITEMS[item()].get("salt", false):
+		game.srv_eat.rpc_id(1, sel)   # ausgießen, nicht trinken
+	elif item() != "" and Catalog.ITEMS[item()].has("food") and eating <= 0.0:
 		eating = 0.9
 		game.srv_eat.rpc_id(1, sel)
 
@@ -397,8 +419,14 @@ func _physics_process(dt: float) -> void:
 		wish = Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W))
 		wish = global_basis * wish.normalized() + bot_wish
 	var on_ship := game.aboard(peer) and alive()
+	if cannon_aim >= 0 and (not on_ship or game.helmsman() == peer or game.big == null):
+		_end_cannon()
 	if on_ship:
-		_on_deck(dt, wish, active)
+		if cannon_aim >= 0:
+			velocity = Vector3.ZERO
+			_stand()
+		else:
+			_on_deck(dt, wish, active)
 	elif boat and alive():
 		_in_boat(dt, boat, active)
 	elif game.ready_to_play and alive():
@@ -413,7 +441,8 @@ func _physics_process(dt: float) -> void:
 			game.srv_ship.rpc_id(1, game.big.rest(), game.big.rotation.y, way, rudder)
 		if boat and boat.data[0] == peer:
 			game.srv_boat.rpc_id(1, boat.rest(), boat.rotation.y)
-	_aim_at()
+	if cannon_aim < 0:
+		_aim_at()
 	fire_t -= dt
 	_reloading(dt)
 	if reel > 0.0:
@@ -422,7 +451,7 @@ func _physics_process(dt: float) -> void:
 			Sfx.play("empty")
 	drunk = maxf(0.0, drunk - dt) if alive() else 0.0
 	if active and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		if not item() in ["pistol", "harpoon"] or not trigger_held:
+		if (cannon_aim < 0 and not item() in ["pistol", "harpoon"]) or not trigger_held:
 			attack()
 		trigger_held = true
 	else:
@@ -614,11 +643,16 @@ func _use_deck() -> void:
 	match ShipDeck.spot(deck):
 		"helm": game.srv_helm.rpc_id(1, true)
 		"anchor": game.srv_anchor.rpc_id(1)
-		"gun":   # gezielt wird mit dem Blick, so weit es die Luke zulässt
+		"gun":
 			var i := ShipDeck.gun_at(deck)
-			var out := signf(ShipDeck.GUNS[i].x)
-			var way_ := game.big.global_basis.inverse() * -cam.global_basis.z
-			game.battle.srv_gun.rpc_id(1, i, -atan2(way_.z * out, way_.x * out), pitch + 0.04)
+			if not game.big.data.get("guns",{}).has(i):
+				game.battle.srv_gun.rpc_id(1,i,0.0,0.0)
+			else:
+				cannon_aim = i
+				cannon_yaw = 0.0
+				cannon_pitch = .06
+				trigger_held = true
+				set_building(false)
 		"bench": game.battle.srv_bench.rpc_id(1)
 		"store": opened.emit(0)
 		"climb", "nest":
@@ -891,13 +925,23 @@ func _aim_at() -> void:
 	look = null
 	if alive():
 		var h := _ray(reach(), Catalog.SOLID | Catalog.L_PICKUP | Catalog.L_CRAB)
-		if not h.is_empty() and (h.collider is Thing or h.collider is Crab or h.collider is Fish):
+		if not h.is_empty() and (h.collider is Thing or h.collider is Crab or h.collider is Fish or h.collider is NavyGuard):
 			look = h.collider
 	near = _grab() if alive() and not game.aboard(peer) and not game.boat_of(peer) else null
 	_mark_doomed()
 	_update_ghost()
 
+func _end_cannon() -> void:
+	cannon_aim = -1
+	cam.position = Vector3(0,EYE,0)
+	cam.rotation = Vector3(pitch,0,0)
+
 func attack() -> void:
+	if cannon_aim >= 0:
+		if alive() and game.aboard(peer) and fire_t <= 0.0:
+			fire_t = .25
+			game.battle.srv_gun.rpc_id(1,cannon_aim,cannon_yaw,cannon_pitch)
+		return
 	if fire_t > 0.0 or not alive():
 		return
 	var it := item()
@@ -915,13 +959,13 @@ func attack() -> void:
 	if near_box() > 0:
 		game.srv_box_up.rpc_id(1, near_box(), true, sel)
 		return
-	if it == "shovel" and not (look is Crab or look is Fish):
+	if it == "shovel" and not (look is Crab or look is Fish or look is NavyGuard):
 		var h := _ray(DIG, Catalog.SOLID)
 		if not h.is_empty() and not h.collider is Thing:
 			game.srv_dig.rpc_id(1, h.position, sel)
 			return
 	if is_instance_valid(look):
-		if look is Crab or look is Fish:
+		if look is Crab or look is Fish or look is NavyGuard:
 			hitmark = 1.0
 			game.srv_stab.rpc_id(1, look.id, sel)
 		elif look.def.kind in ["node", "build"] or look.type in Game.PLACED + Game.FLOTSAM:
@@ -965,7 +1009,7 @@ func _shoot() -> void:
 	var cid := 0
 	if not h.is_empty():
 		to = h.position
-		if h.collider is Crab or h.collider is Fish:
+		if h.collider is Crab or h.collider is Fish or h.collider is NavyGuard:
 			cid = h.collider.id
 			hitmark = 1.0
 	var muzzle := held_node.to_global(Vector3(0, 0.11, -0.24)) if held_node else from
@@ -1219,5 +1263,12 @@ func _process(dt: float) -> void:
 	hand.position = Vector3(cos(bob) * 0.006, -absf(sin(bob)) * 0.01, kick * 0.05)
 	hand.rotation.x = kick * 0.12
 	_show_held(dt)
+	if cannon_aim >= 0 and game.big != null and alive():
+		var ship := game.big
+		var dir: Vector3 = ship.global_basis * Battle.heading(cannon_aim,cannon_yaw,cannon_pitch)
+		cam.global_position = ship.to_global(Battle.muzzle(cannon_aim)-Battle.heading(cannon_aim,0,0)*.20)
+		cam.look_at(cam.global_position+dir,ship.global_basis.y)
+		cam.fov = 58.0
+		hand.visible = false
 
 var _lift_was := 0.0

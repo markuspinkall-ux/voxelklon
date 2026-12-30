@@ -3,10 +3,15 @@ extends Node3D
 ## Feindliches Piratenschiff mit schwarzen Segeln. Der Server steuert es, siehe Battle.
 
 const HITS := 8
+const NAVY_HITS := 9
 
 var game: Game
 var id := 0
 var hp := HITS
+var navy := -1
+var top: int = HITS
+var disabled: bool:
+	get: return navy >= 0 and hp > 0 and hp*3 <= top
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var net_speed := 0.0
@@ -25,7 +30,29 @@ func _ready() -> void:
 	model = Thing.make_model("ship")
 	add_child(model)
 	var cloth := ShipLook.apply(model)
-	cloth.set_shader_parameter("dye", Color(0.1, 0.09, 0.1))
+	cloth.set_shader_parameter("dye", Color(.88,.9,.95) if navy >= 0 else Color(0.1, 0.09, 0.1))
+	if navy >= 0:
+		var flag := Node3D.new()
+		flag.position = Vector3(0,14.4,-.8)
+		model.add_child(flag)
+		var banner := MeshInstance3D.new()
+		var cloth_mesh := BoxMesh.new()
+		cloth_mesh.size = Vector3(1.7,.95,.04)
+		banner.mesh = cloth_mesh
+		banner.position = Vector3(.9,1.3,0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(.91,.93,.95)
+		banner.material_override = mat
+		flag.add_child(banner)
+		for scale_ in [Vector3(1.7,.16,.05),Vector3(.17,.95,.05)]:
+			var cross := MeshInstance3D.new()
+			var bar := BoxMesh.new()
+			bar.size = scale_
+			cross.mesh = bar
+			var red := StandardMaterial3D.new()
+			red.albedo_color = Color(.67,.07,.08)
+			cross.material_override = red
+			banner.add_child(cross)
 	ShipLook.trim(cloth, 0.0, 0.0)
 	for i in ShipDeck.GUNS.size():
 		var gun := Catalog.scene("cannon")

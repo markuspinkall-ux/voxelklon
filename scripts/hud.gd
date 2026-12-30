@@ -47,6 +47,7 @@ var big: Label
 var radar: Chart
 var map: Chart
 var sail_text: Label
+var hull_bar: ProgressBar
 var pause: PanelContainer
 var help: PanelContainer
 var crews: CrewPanel
@@ -68,7 +69,7 @@ static var icons := {}
 
 static func icon(n: String) -> Texture2D:
 	if not icons.has(n):
-		var p := "res://ui/icons/%s.png" % n
+		var p := "res://ui/icons/%s.png" % (n.trim_suffix("_salt") + "_full" if n.ends_with("_salt") else n)
 		icons[n] = load(p) if ResourceLoader.exists(p) else null
 	return icons[n]
 
@@ -124,6 +125,10 @@ class Overlay extends Control:
 			draw_arc(c, r, 0, TAU, 96, Color(0.55, 0.38, 0.16, p.scope), 5.0, true)
 			return
 		if p.alive() and not hud.bag.visible:
+			if p.cannon_aim >= 0:
+				for d in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+					draw_line(c+d*8,c+d*28,Color(0,0,0,.8),4)
+					draw_line(c+d*8,c+d*28,Color(.95,.94,.87),2)
 			draw_circle(c, 4, Color(0, 0, 0, 0.45))
 			draw_circle(c, 2.4, Color(1, 1, 1, 0.95))
 			if p.hitmark > 0.0:
@@ -188,6 +193,19 @@ func _ready() -> void:
 	sail_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sail_text.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	sail_text.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hull_bar = ProgressBar.new()
+	hull_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	hull_bar.offset_left = -440
+	hull_bar.offset_right = -250
+	hull_bar.offset_top = -34
+	hull_bar.offset_bottom = -18
+	hull_bar.max_value = Battle.HULL
+	hull_bar.show_percentage = false
+	hull_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hull_bar.add_theme_stylebox_override("background", Style.box(Color(0,0,0,0.65),4,0))
+	hull_bar.add_theme_stylebox_override("fill", Style.box(Color(0.75,0.28,0.15),4,0))
+	hull_bar.visible = false
+	root.add_child(hull_bar)
 	_values()
 	_hotbar()
 	log_box = VBoxContainer.new()
@@ -525,9 +543,9 @@ func refresh() -> void:
 	cursor_n.text = str(h[1]) if h != null and h[1] > 1 else ""
 	for e in recipe_btns:
 		for k in e[1]:
-			var have := b.count(k)
+			var have := b.material_count(k)
 			var dry: bool = k == "bucket_full" and have == 0 and b.count("bucket") > 0
-			e[2][k].text = "%d/%d %s%s  " % [have, e[1][k], Catalog.ITEMS[k].name, ", erst mit Wasser füllen" if dry else ""]
+			e[2][k].text = "%d/%d %s%s  " % [have, e[1][k], "Eimer Wasser (süß oder salzig)" if k == "bucket_full" else Catalog.ITEMS[k].name, ", erst mit Wasser füllen" if dry else ""]
 			e[2][k].add_theme_color_override("font_color", Color(0.62, 0.9, 0.5) if have >= e[1][k] else Color(1, 0.55, 0.42))
 		var can: bool = b.has_all(e[1]) and (e[3] == "" or game.beside(game.me, e[3]))
 		e[0].modulate.a = 1.0 if can else 0.62
@@ -574,7 +592,7 @@ F1   Hilfe,   Esc   Pause
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
-8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz ab. Läuft der Laderaum voll, sinkt das Schiff mit allem, was darauf ist.
+8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E feuert, gezielt wird mit dem Blick. Wer allein segelt, feuert mit G vom Steuer aus. Lecks dichtet ihr mit Holz auch während der Fahrt ab und repariert so den Rumpf. Bei null Rumpfpunkten oder vollem Laderaum sinkt das Schiff mit allem, was darauf ist.
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
 10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, dabei entsteht ein Loch. Mit Erde in der Hand schüttet ein Rechtsklick es wieder zu. Den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt den Lehm in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Erlegen kann man sie nur mit der Harpune (8 Erz, 3 Holz, 1 Bambus, 2 Seile, am Schmelzofen): Zwei Treffer, dann hängt ein Haifischsteak am Seil, das ihr am Feuer bratet. Die Harpune schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil selbst zurück. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
@@ -890,7 +908,7 @@ func _process(_dt: float) -> void:
 	over.queue_redraw()
 	if p == null or game.terrain == null:
 		top.text = "Verbinde mit dem Server …"
-		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text]:
+		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
 	if not p.alive():
@@ -906,6 +924,10 @@ func _process(_dt: float) -> void:
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
 	sail_text.visible = game.aboard(p.peer)
 	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
+	hull_bar.visible = sail_text.visible
+	if sail_text.visible:
+		hull_bar.value = Battle.hull(game.big)
+		sail_text.text += "\nRumpf: %d / %d" % [Battle.hull(game.big), Battle.HULL]
 	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
 	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
 	var sky := Weather.kind(game.world, game.clock)
@@ -1078,6 +1100,13 @@ func _hint(p: Player) -> String:
 		return ""
 	if game.aboard(p.peer):
 		var ship := game.big
+		if p.cannon_aim >= 0:
+			var rest := game.battle.ready_in(ship,p.cannon_aim)
+			return "Maus: zielen · Linksklick: feuern · E: verlassen\n" + ("Nachladen: %d s" % ceili(rest) if rest > 0 else "Kugeln: %d" % _balls(ship))
+		if p.item() == "grapple" and p.deck.y >= ShipDeck.MAIN-.25:
+			var r := game.battle.board_target(p)
+			if r:
+				return "E  Marine-Schiff entern" if r.disabled else "Rumpf auf höchstens 1/3 schwächen, dann Enterhaken verwenden"
 		if game.helmsman() == p.peer:
 			if ship.data.get("anchor", false):
 				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
@@ -1085,7 +1114,7 @@ func _hint(p: Player) -> String:
 		if p.climb >= 0.0:
 			return "W  hinauf, S  hinunter"
 		if Battle.leak_at(ship, p.deck) >= 0:
-			return "E  Leck mit %d Holz abdichten (du hast %d)" % [Battle.PATCH, game.bag.count("wood")]
+			return "E  Leck abdichten und Rumpf reparieren: %d Holz (du hast %d)" % [Battle.PATCH, game.bag.count("wood")]
 		if p.ghost_type == "box":
 			return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Holzkiste abstellen, R: drehen"
 		if p.near_box() > 0:
@@ -1098,7 +1127,7 @@ func _hint(p: Player) -> String:
 				var rest := game.battle.ready_in(ship, i)
 				if rest > 0.0:
 					return "Wird geladen, noch %d s" % ceili(rest)
-				return "E  feuern, gezielt wird mit dem Blick (Kugeln: %d)" % _balls(ship)
+				return "E  Kanone bemannen und zielen (Kugeln: %d)" % _balls(ship)
 			"bench": return "E  %d Kanonenkugeln herstellen: %s" % [Catalog.BALLS, Catalog.cost_text(Catalog.BALL_COST, _have(Catalog.BALL_COST))]
 			"store": return "E  Vorratskiste öffnen"
 			"helm": return "E  ans Steuer" if game.helmsman() == 0 else "%s steuert" % game.roster[game.helmsman()].name
@@ -1146,7 +1175,7 @@ func _hint(p: Player) -> String:
 				var empty := game.bag.empty_vessel(p.sel)
 				return "E  trinken" if empty < 0 else _fill_text(empty)
 			"box": return "E  Holzkiste öffnen, X  einpacken"
-			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Harpune, Bleikugeln"
+			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Harpune, Enterhaken, Bleikugeln"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
@@ -1163,6 +1192,8 @@ func _hint(p: Player) -> String:
 				if not t.crabs.is_empty():
 					return "Brät noch %d s" % ceili(t.crabs[0][1])
 				return "Rohe Krabbe, Fisch oder Haifischsteak in die Hand nehmen und E drücken"
+	if is_instance_valid(p.look) and p.look is NavyGuard:
+		return "Royal Navy – %d %% Leben" % int(p.look.hp)
 	if p.scoops() >= 0:
 		return _fill_text(p.scoops())
 	if it in Inv.VESSELS:
@@ -1191,6 +1222,8 @@ func _hint(p: Player) -> String:
 		return "Rechts klicken: Flagge gestalten"
 	if it == "rum":
 		return "Rechts klicken: trinken"
+	if it != "" and Catalog.ITEMS[it].get("salt", false):
+		return "Salzwasser – nicht trinkbar. Rechts klicken: ausgießen"
 	if it != "" and Catalog.ITEMS[it].has("food") and (p.hunger < 90.0 or p.thirst < 90.0):
 		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""
