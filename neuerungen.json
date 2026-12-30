@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.21.5",
+    "titel": "Kreativ-Inventar und Holzpalisaden",
+    "neu": [
+      "Admin-Inventar mit bebildertem Asset-Katalog, Suche, Drag & Drop und unabhängiger Schnellleiste für Natur, Objekte, Tiere, Items und Gebäude.",
+      "Eigener Admin-Baukatalog mit Marine-Gebäuden und Pirates-Bar-Bauteilen.",
+      "3,2 Meter hohe Holzpalisaden und zweiflügeliges Palisadentor mit 4K-Holztextur, passenden Kollisionen und Einrastpunkten."
+    ],
+    "verbessert": [
+      "Admin-Bau und Dekoration direkt mit der linken Maustaste, Mausrad oder Tasten 1–9 auswählen; Spielerinventar bleibt erhalten.",
+      "Normale Spieler können Palisaden und Tore im Baumodus gegen Material bauen."
+    ],
+    "behoben": [
+      "Server prüft Adminrechte auch bei neuen Kreativ-Bauaktionen.",
+      "Enterhaken mit passendem 3D-Modell und Inventarsymbol, Herstellung und Werkzeugplatz geprüft.",
+      "Forum-Installer prüft öffentlich ausgelieferte Schnittstelle zur Kontolöschung."
+    ]
+  },
+  {
     "version": "0.21.4",
     "titel": "Marthas Pirates Bar",
     "neu": [
@@ -7,7 +25,9 @@
       "Bier und Wein als Inventargegenstände mit unterschiedlich langem Rausch. Neue Weinflaschen, Bierkrüge und warme Öllampen aus bereitgestellten 3D-Modellen.",
       "Die Wirtin trägt historische Leinen- und Lederkleidung, Rock und Schürze."
     ],
-    "verbessert": ["Server prüft Kaufreichweite, Gold und freien Inventarplatz."],
+    "verbessert": [
+      "Server prüft Kaufreichweite, Gold und freien Inventarplatz."
+    ],
     "behoben": []
   },
   {

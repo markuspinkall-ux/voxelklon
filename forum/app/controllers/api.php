@@ -170,7 +170,7 @@ function api_logout_everywhere(int $userId): void
 
 function api_info(array $in): never
 {
-    api_ok(['registrierung' => setting('allow_registration') === '1', 'min' => (int)setting('username_min', '3'), 'max' => (int)setting('username_max', '24')]);
+    api_ok(['api_version' => 2, 'funktionen' => ['konto_loeschen'], 'registrierung' => setting('allow_registration') === '1', 'min' => (int)setting('username_min', '3'), 'max' => (int)setting('username_max', '24')]);
 }
 
 function api_register(array $in): never

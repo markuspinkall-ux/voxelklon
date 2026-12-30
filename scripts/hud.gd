@@ -122,7 +122,7 @@ class Slot extends PanelContainer:
 	func put(s) -> void:
 		item = s[0] if s != null else ""
 		pic.texture = Hud.icon(item) if item != "" else null
-		num.text = str(s[1]) if s != null and s[1] > 1 else ""
+		num.text = (Catalog.ITEMS.get(item, {}).get("name", item) if pic.texture == null else "") if s != null and s[1] == 1 else str(s[1]) if s != null and s[1] > 1 else ""
 
 	func mark(on: bool) -> void:
 		add_theme_stylebox_override("panel", chosen if on else plain)
@@ -330,8 +330,8 @@ func _build_bar() -> void:
 	for t in Catalog.BUILD_BAR:
 		var s := Slot.new(68)
 		s.pic.texture = icon("h_floor" if t=="h_pier" else t)
-		if t=="h_pier":
-			s.num.text = "P · Steg"
+		if t in ["h_pier","h_palisade","h_palisade_gate"]:
+			s.num.text = {"h_pier":"P · Steg","h_palisade":"Z · Zaun","h_palisade_gate":"H · Tor"}[t]
 			s.num.add_theme_font_size_override("font_size",12)
 		h.add_child(s)
 		build_cells.append(s)
@@ -988,6 +988,20 @@ func _refresh_chat() -> void:
 		chat_hint.text = "[T] Weltchat (%d)" % chat_unread
 
 func _input(e: InputEvent) -> void:
+	if admin_panel and game.can_edit_harbor() and admin_panel.hotbar and admin_panel.hotbar.visible and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and e is InputEventMouseButton and e.pressed:
+		var p:=_me()
+		match e.button_index:
+			MOUSE_BUTTON_WHEEL_UP:admin_panel.select_slot(admin_panel.active_slot-1)
+			MOUSE_BUTTON_WHEEL_DOWN:admin_panel.select_slot(admin_panel.active_slot+1)
+			MOUSE_BUTTON_LEFT:
+				if p and p.admin_animal!="":return
+				admin_panel.place()
+			MOUSE_BUTTON_RIGHT:
+				if p and p.admin_animal!="":return
+				if p:p.turn+=PI/2
+			_:return
+		get_viewport().set_input_as_handled()
+		return
 	if not e is InputEventKey or not e.pressed or e.echo:
 		return
 	if tavern_panel and tavern_panel.visible:
@@ -1024,11 +1038,34 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if admin_panel and admin_panel.visible:
-		if e.physical_keycode in [KEY_ESCAPE,KEY_F4]:
+		if e.physical_keycode==KEY_F2:
+			admin_panel.close()
+			_admin_toggle()
+			get_viewport().set_input_as_handled()
+			return
+		if e.physical_keycode in [KEY_ESCAPE,KEY_F4,KEY_I,KEY_TAB,KEY_B]:
 			admin_panel.close()
 			get_viewport().set_input_as_handled()
 		return
 	if game.is_admin():
+		if game.admin_mode and not pause.visible and not help.visible and not map.visible and not bag.visible:
+			var k:int=e.physical_keycode
+			if k in [KEY_I,KEY_TAB,KEY_B]:
+				admin_panel.open(k==KEY_B)
+				get_viewport().set_input_as_handled()
+				return
+			if k>=KEY_1 and k<=KEY_9:
+				admin_panel.select_slot(k-KEY_1)
+				get_viewport().set_input_as_handled()
+				return
+			if k==KEY_Q:
+				get_viewport().set_input_as_handled()
+				return
+			if k==KEY_R:
+				var p:=_me()
+				if p:p.turn+=PI/2
+				get_viewport().set_input_as_handled()
+				return
 		match e.physical_keycode:
 			KEY_F2:
 				_admin_toggle()
@@ -1151,7 +1188,7 @@ func _process(_dt: float) -> void:
 		admin_button.text="Adminmodus beenden (F2)" if game.admin_mode else "Adminmodus aktivieren (F2)"
 	if admin_status:
 		admin_status.visible=game.admin_mode and game.is_admin()
-		admin_status.text="ADMIN · %s  |  F3 Form · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
+		admin_status.text="ADMIN · %s  |  I Inventar · B Baukatalog · F3 Form · F6 entfernen"%admin_panel.tool_name()
 		if p.admin_parrot:admin_status.text+=" · F9 "+("Landen" if p.admin_flying else "Abheben")
 		if p.admin_flying:admin_status.text+=" · F8 Papageienpost"
 		if p.admin_animal!="":admin_status.text+=" · "+str(AdminAnimals.FORMS[p.admin_animal][0])+" · unverwundbar · LMT Angriff"
@@ -1202,8 +1239,8 @@ func _process(_dt: float) -> void:
 	team.text = "\n".join(names)
 	goal.visible = not poker_panel.visible
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering and not poker_panel.visible
-	build_box.visible = p.building and p.alive()
+	bar_box.visible = not steering and not poker_panel.visible and not game.admin_mode
+	build_box.visible = p.building and p.alive() and not game.admin_mode
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
