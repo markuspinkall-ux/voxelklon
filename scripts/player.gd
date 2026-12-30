@@ -66,28 +66,63 @@ var hitmark := 0.0
 var frozen := false
 var tavern_seat:Array=[]
 var tavern_pose:=false
+# Form and locomotion are separate: a perched/walking bird is still a bird.
+var admin_parrot:=false
 var admin_flying:=false
 var admin_bird:Node3D
-func set_admin_flight(on:bool)->void:
-	if on==admin_flying:return
-	admin_flying=on
+var admin_bird_anim:AnimationPlayer
+var bird_stride:=0.0
+
+func set_admin_form(bird:bool,flying:bool)->void:
+	flying=bird and flying
+	if bird==admin_parrot and flying==admin_flying:return
+	var form_changed:=bird!=admin_parrot
+	admin_parrot=bird
+	admin_flying=flying
+	if local and form_changed:
+		velocity=Vector3.ZERO
+		if bird:
+			set_building(false)
+			_drop_ghost()
+			scope=0.0
 	if not game.visual:return
-	if on and Parrots.present():
+	if bird and not is_instance_valid(admin_bird) and Parrots.present():
 		admin_bird=Catalog.scene("parrot")
-		admin_bird.position.y=.9
+		admin_bird.rotation.y=PI
 		add_child(admin_bird)
-		var anim:=admin_bird.find_child("AnimationPlayer",true,false) as AnimationPlayer
-		if anim:
-			for n in anim.get_animation_list():
-				if "fly" in n.to_lower():
-					anim.get_animation(n).loop_mode=Animation.LOOP_LINEAR
-					anim.play(n)
-					break
-	elif is_instance_valid(admin_bird):
+		admin_bird_anim=admin_bird.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if admin_bird_anim:
+			for n in admin_bird_anim.get_animation_list():admin_bird_anim.get_animation(n).loop_mode=Animation.LOOP_LINEAR
+	elif not bird and is_instance_valid(admin_bird):
 		admin_bird.queue_free()
 		admin_bird=null
-	if model:model.visible=not on
-	if cam:cam.position.z=3.0 if on else 0.0
+		admin_bird_anim=null
+	if model:model.visible=not bird
+	if label:label.position.y=.9 if bird else 2.5
+	if cam:
+		cam.position.z=(3.0 if flying else 1.85) if bird else 0.0
+	if admin_bird:
+		admin_bird.position.y=.9 if flying else .02
+		admin_bird.rotation.x=0.0
+		bird_stride=0.0
+		if admin_bird_anim:
+			for key in (["fly"] if flying else ["iddle01","iddle","idle"]):
+				var found:=false
+				for n in admin_bird_anim.get_animation_list():
+					if key in n.to_lower():
+						admin_bird_anim.play(n,.18)
+						found=true
+						break
+				if found:break
+
+func _bird_walk_visual(dt:float,travel_speed:float)->void:
+	if not is_instance_valid(admin_bird) or admin_flying:return
+	# Existing parrot has flying/perching clips only. Hop with folded wings
+	# as the bird walks; drive the hop from movement for remote clients too.
+	var amount:=clampf(travel_speed/2.5,0.0,1.0)
+	bird_stride+=dt*travel_speed*5.0
+	admin_bird.position.y=lerpf(admin_bird.position.y,.02+absf(sin(bird_stride))*.085*amount,minf(1,dt*15))
+	admin_bird.rotation.x=sin(bird_stride)*.11*amount
 
 var wet := false
 var bot_wish := Vector3.ZERO   # nur für automatische Tests
@@ -184,6 +219,7 @@ func _show_remote(dt: float) -> void:
 	last = position
 	speed = lerpf(speed, minf(Vector2(v.x, v.z).length(), 9), minf(1, dt * 8))
 	stride += dt * speed * 1.9
+	_bird_walk_visual(dt,speed)
 	for m in walk_mats:
 		m.set_shader_parameter("amount", minf(speed * 0.25, 1.0))
 		m.set_shader_parameter("step_", stride)
@@ -192,7 +228,7 @@ func _show_remote(dt: float) -> void:
 	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
 	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)
 	label.modulate = tint if alive() else Color(1, 0.4, 0.4)
-	_show_gun(alive() and flags & 2 != 0, swim)
+	_show_gun(alive() and not admin_parrot and flags & 2 != 0, swim)
 
 ## Hält ein Mitspieler die Harpune, sieht man sie vor seiner Brust
 func _show_gun(on: bool, swim: bool) -> void:
@@ -271,6 +307,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		rotation.y -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.5, 1.5)
+	elif admin_parrot:
+		return
 	elif not tavern_seat.is_empty():
 		if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_E:use()
 		return
@@ -532,7 +570,7 @@ func _physics_process(dt: float) -> void:
 		if reel <= 0.0 and item() == "harpoon":
 			Sfx.play("empty")
 	drunk = maxf(0.0, drunk - dt) if alive() else 0.0
-	if active and not admin_flying and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if active and not admin_parrot and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		if (cannon_aim < 0 and not item() in ["pistol", "harpoon"]) or not trigger_held:
 			attack()
 		trigger_held = true
@@ -824,6 +862,7 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 	var sp := 7.0 if sprint else 4.6
 	if hunger <= 0.0 or thirst <= 0.0:
 		sp = 3.4
+	if admin_parrot:sp=4.0 if sprint else 2.5
 	var level := game.water(position)
 	var rise := clampf((level - tide) / dt, -4.0, 4.0) if absf(level - tide) < 1.0 else 0.0
 	tide = level
@@ -854,7 +893,7 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 		position.y += rise * dt   # die Wellen tragen einen mit
 	elif is_on_floor():
 		if jump:
-			velocity.y = 5.6
+			velocity.y = 2.8 if admin_parrot else 5.6
 	else:
 		velocity.y -= 15.0 * dt
 	# Kleine Stufen wie die Kante eines Hausbodens ohne Sprung nehmen. Nur vor einer Wand, denn Schrägen läuft man
@@ -1330,7 +1369,8 @@ func _process(dt: float) -> void:
 	else:
 		_lean(null)
 	var v := Vector2(velocity.x, velocity.z).length()
-	if is_on_floor():
+	_bird_walk_visual(dt,v)
+	if is_on_floor() and not admin_parrot:
 		var before := int(bob / PI)
 		bob += dt * v * 1.6
 		if int(bob / PI) != before and v > 1.0:
@@ -1343,13 +1383,13 @@ func _process(dt: float) -> void:
 	eating = maxf(0, eating - dt)
 	lift = lerpf(lift, 0.0, minf(1.0, dt * 12.0))
 	var down := 0.0 if alive() else 1.0
-	var spy := alive() and not building and item() == "spyglass" and raise <= 0.0 \
+	var spy := alive() and not admin_parrot and not building and item() == "spyglass" and raise <= 0.0 \
 		and (scope_wish or (not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)))
 	scope = move_toward(scope, 1.0 if spy else 0.0, dt * 5.0)
-	hand.visible = scope < 0.6 and not admin_flying and tavern_seat.is_empty()
+	hand.visible = scope < 0.6 and not admin_parrot and tavern_seat.is_empty()
 	cam.fov = lerpf(Cfg.fov, 11.0, smoothstep(0.4, 1.0, scope))
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
-	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift
+	cam.position.y = lerpf(cam.position.y - _lift_was, (.80 if admin_parrot and not admin_flying else EYE) - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift
 	_lift_was = lift
 	hand.position = Vector3(cos(bob) * 0.006, -absf(sin(bob)) * 0.01, kick * 0.05)
 	hand.rotation.x = kick * 0.12

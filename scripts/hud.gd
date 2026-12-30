@@ -952,13 +952,16 @@ func _input(e: InputEvent) -> void:
 				_admin_toggle()
 				get_viewport().set_input_as_handled()
 				return
-			KEY_F3,KEY_F4,KEY_F5,KEY_F6,KEY_F7,KEY_F8:
+			KEY_F3,KEY_F4,KEY_F5,KEY_F6,KEY_F7,KEY_F8,KEY_F9:
 				if game.admin_mode and not bag.visible and not help.visible and not pause.visible and not map.visible:
 					match e.physical_keycode:
 						KEY_F3:_admin_fly()
 						KEY_F4:admin_panel.open()
 						KEY_F5:admin_panel.place()
 						KEY_F6:admin_panel.remove()
+						KEY_F9:
+							var bird:=_me()
+							if bird and bird.admin_parrot:game.srv_admin_bird_walk.rpc_id(1,bird.admin_flying)
 						KEY_F8:
 							var bird:=_me()
 							if bird and bird.admin_flying:game.srv_parrot_prank.rpc_id(1)
@@ -1063,7 +1066,8 @@ func _process(_dt: float) -> void:
 		admin_button.text="Adminmodus beenden (F2)" if game.admin_mode else "Adminmodus aktivieren (F2)"
 	if admin_status:
 		admin_status.visible=game.admin_mode and game.is_admin()
-		admin_status.text="ADMIN · %s  |  F3 Flug · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
+		admin_status.text="ADMIN · %s  |  F3 Form · F4 Werkzeuge · F5 setzen · F6 entfernen"%admin_panel.tool_name()
+		if p.admin_parrot:admin_status.text+=" · F9 "+("Landen" if p.admin_flying else "Abheben")
 		if p.admin_flying:admin_status.text+=" · F8 Papageienpost"
 	if admin_panel and admin_panel.visible and not game.admin_mode:admin_panel.close()
 	if not p.alive():
@@ -1398,7 +1402,7 @@ func _admin_toggle()->void:
 	game.srv_admin_mode.rpc_id(1,not game.admin_mode)
 func _admin_fly()->void:
 	var p:=_me()
-	if game.admin_mode and p:game.srv_admin_fly.rpc_id(1,not p.admin_flying)
+	if game.admin_mode and p:game.srv_admin_fly.rpc_id(1,not p.admin_parrot)
 
 
 func _poker_changed()->void:

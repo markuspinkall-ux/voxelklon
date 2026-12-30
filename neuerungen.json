@@ -3,7 +3,8 @@
     "version": "0.21.1",
     "titel": "Papageienpost",
     "neu": [
-      "Admin-Papageien können im Flug mit F8 eine kleine Ladung Papageienpost fallen lassen. Treffer erzeugen nur einen kurzen optischen Gag, keinen Schaden."
+      "Admin-Papageien können im Flug mit F8 eine kleine Ladung Papageienpost fallen lassen. Treffer erzeugen nur einen kurzen optischen Gag, keinen Schaden.",
+      "F9 wechselt in der Papageienform zwischen Flug und Bodenbewegung; F3 verwandelt jederzeit zurück in den ursprünglichen Charakter."
     ],
     "verbessert": [
       "Server prüft Adminrang und Flugmodus und begrenzt die Häufigkeit."

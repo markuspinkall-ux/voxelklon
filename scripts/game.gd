@@ -1203,30 +1203,42 @@ func cl_harbor_admin(allowed:bool)->void:
 	if not allowed:admin_mode=false
 
 @rpc("authority","reliable")
-func cl_admin_mode(on:bool,flying:bool)->void:
+func cl_admin_mode(on:bool,flying:bool,bird:bool)->void:
 	admin_mode=on
-	if players.has(me):players[me].set_admin_flight(flying)
+	if players.has(me):players[me].set_admin_form(on and bird,on and flying)
 
-func _land_admin(id:int)->void:
+# Land only on valid dry terrain/structure below the current position. Never
+# pick a roof above the parrot or make it walk on the sea.
+func _admin_ground(id:int)->Vector3:
 	var p:Player=players.get(id)
-	if p==null:return
+	if p==null:return Vector3.INF
 	var at:=p.net_pos
 	var t:=isle_of(at)
-	if t.state==Terrain.AWAKE and t.height(at.x,at.z)>0.0:
-		var ray:=PhysicsRayQueryParameters3D.create(Vector3(at.x,180,at.z),Vector3(at.x,-5,at.z),Catalog.SOLID)
-		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
-		at.y=(hit.position.y if not hit.is_empty() else t.height(at.x,at.z))+.22
-	else:at=spawn_point(id)
-	p.set_admin_flight(false)
+	if t.state!=Terrain.AWAKE:return Vector3.INF
+	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*.25,Vector3(at.x,-5,at.z),Catalog.SOLID)
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or hit.position.y<=water(at)+.05 or hit.normal.y<.55:return Vector3.INF
+	return hit.position+Vector3.UP*.12
+
+func _land_admin(id:int)->void:
+	if not players.has(id):return
+	var at:=_admin_ground(id)
+	if not at.is_finite():at=spawn_point(id)
 	_put(id,at)
+
+func _admin_form(id:int,bird:bool,flying:bool)->void:
+	var s:Dictionary=stats[id]
+	s.admin_parrot=bird
+	s.admin_flight=bird and flying
+	players[id].set_admin_form(bird,flying)
+	_one(id,"cl_admin_mode",[s.get("admin_mode",false),s.admin_flight,bird])
 
 func _set_admin(id:int,on:bool)->void:
 	if not stats.has(id):return
 	var s:Dictionary=stats[id]
 	if not on and s.get("admin_flight",false):_land_admin(id)
 	s.admin_mode=on
-	if not on:s.admin_flight=false
-	_one(id,"cl_admin_mode",[on,s.get("admin_flight",false)])
+	_admin_form(id,on and s.get("admin_parrot",false),on and s.get("admin_flight",false))
 
 @rpc("any_peer","call_local","reliable")
 func srv_admin_mode(on:bool)->void:
@@ -1234,6 +1246,7 @@ func srv_admin_mode(on:bool)->void:
 	if id==0 or not is_admin(id):return
 	_set_admin(id,on)
 
+# F3 transforms to a bird and starts flight, or returns to the human form.
 @rpc("any_peer","call_local","reliable")
 func srv_admin_fly(on:bool)->void:
 	var id:=_acting()
@@ -1241,9 +1254,20 @@ func srv_admin_fly(on:bool)->void:
 	if on and (aboard(id) or boat_of(id)!=null):return
 	var s:Dictionary=stats[id]
 	if not on and s.get("admin_flight",false):_land_admin(id)
-	s.admin_flight=on
-	players[id].set_admin_flight(on)
-	_one(id,"cl_admin_mode",[true,on])
+	_admin_form(id,on,on)
+
+# F9 toggles locomotion without transforming. Landing requests are validated.
+@rpc("any_peer","call_local","reliable")
+func srv_admin_bird_walk(walk:bool)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or not stats[id].get("admin_parrot",false):return
+	if walk:
+		var at:=_admin_ground(id)
+		if not at.is_finite():
+			_tell(id,"Hier kannst du nicht landen. Fliege über festen Boden.")
+			return
+		_put(id,at)
+	_admin_form(id,true,not walk)
 
 func _account_of(id: int) -> int:
 	return int(stats[id].pid.trim_prefix("konto:")) if stats.has(id) and stats[id].pid.begins_with("konto:") else 0
@@ -2716,7 +2740,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0) | (8 if s.get("admin_parrot",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -2760,7 +2784,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 			p.net_yaw = e[2]
 			p.net_pitch = e[3]
 			p.flags = e[4]
-			p.set_admin_flight(bool(e[4]&4))
+			p.set_admin_form(bool(e[4]&8),bool(e[4]&4))
 	if is_server or terrain == null:
 		return
 	var seen := {}
@@ -4367,5 +4391,7 @@ func cl_prank_impact(n:int,at:Vector3,victim:int)->void:
 		stain.mesh=shape
 		stain.position=Vector3(0,1.55 if not poker_seats.has(victim) else 1.15,.06)
 		target.add_child(stain)
+		var ref:=weakref(stain)
 		get_tree().create_timer(4.0).timeout.connect(func():
-			if is_instance_valid(stain):stain.queue_free())
+			var mark=ref.get_ref()
+			if is_instance_valid(mark):mark.queue_free())

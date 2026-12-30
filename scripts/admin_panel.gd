@@ -21,7 +21,7 @@ func _ready()->void:
 	v.add_child(Style.label("Administrator · Welt bearbeiten",25,Style.GLOW))
 	selection_label=Style.label("",16)
 	v.add_child(selection_label)
-	flight_button=Style.button("Papageienflug (F3)",func():hud._admin_fly();close())
+	flight_button=Style.button("Papageienform / Mensch (F3)",func():hud._admin_fly();close())
 	v.add_child(flight_button)
 	tabs=TabContainer.new()
 	tabs.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -58,7 +58,7 @@ func _ready()->void:
 	chest.add_child(Style.button("Truhe als Werkzeug auswählen",func():
 		selected="admin_chest"
 		close()))
-	var info:=Style.label("B: normales Baumenü · F5: mit Blick auf Ziel platzieren\nF6: anvisiertes Objekt entfernen · F7: Werkzeug drehen\nF2: Adminmodus beenden · F3: Flug · F4: Werkzeugauswahl\nF8: Papageienpost im Flug (nur Spaß, kein Schaden)",15)
+	var info:=Style.label("B: normales Baumenü · F5: mit Blick auf Ziel platzieren\nF6: anvisiertes Objekt entfernen · F7: Werkzeug drehen\nF2: Adminmodus beenden · F3: Papageienform / Mensch · F4: Werkzeugauswahl\nF8: Papageienpost im Flug · F9: Landen / Abheben",15)
 	v.add_child(info)
 	v.add_child(Style.button("Schließen",close))
 	visible=false
