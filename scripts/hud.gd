@@ -438,13 +438,31 @@ func _bag() -> void:
 	gear_row.add_child(right_gear)
 	for i in 4:
 		var col:=left_gear if i<2 else right_gear
-		col.add_child(Style.label("%d · %s"%[i+1,Inv.EQUIP_NAMES[i]],16,Style.MUTED))
+		var heading := HBoxContainer.new()
+		heading.alignment = BoxContainer.ALIGNMENT_CENTER
+		heading.add_theme_constant_override("separation",5)
+		col.add_child(heading)
+		var cap := PanelContainer.new()
+		cap.name = "GearKey%d" % (i+1)
+		cap.custom_minimum_size = Vector2(26,26)
+		var face := Style.box(Color(0.18,0.12,0.08),4,2)
+		face.border_color = Style.GLOW
+		face.set_border_width_all(1)
+		face.border_width_bottom = 3
+		cap.add_theme_stylebox_override("panel",face)
+		heading.add_child(cap)
+		var digit := Style.label(str(i+1),16,Style.GLOW)
+		digit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		digit.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cap.add_child(digit)
+		heading.add_child(Style.label(Inv.EQUIP_NAMES[i],15,Style.MUTED))
 		col.add_child(_grid(Inv.EQUIP+i,1,1))
 		var l:=Style.label("Leer",15)
 		equipment_names.append(l)
 		col.add_child(l)
 	var info:=Style.label("Ein Item aus dem Rucksack auf den passenden Platz ziehen oder Umschalt + Klick zum Ausrüsten.
-1–2: Waffen · 3–4: Werkzeuge.
+1–2: Waffen · 3–4: Werkzeuge (auch Nummernblock).
+Mausrad: Schnellleiste.
 C oder Esc: zurück",15,Style.MUTED)
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	equipment_column.add_child(info)
@@ -672,7 +690,8 @@ E   aufheben, benutzen, braten, am Schiff bauen
 Rote Linie auf dem Meer   Seemonster-Zone. Hinein geht es nur mit Kanonen, J sagt ja, N nein
 Tab oder I   Rucksack und Handwerk
 C   Ausrüstung (zwei Waffen, zwei Werkzeuge)
-1–2   Ausgerüstete Waffen, 3–4   Ausgerüstete Werkzeuge; unbesetzte Tasten sowie 5–9 und Mausrad: Schnellleiste
+1–2   Ausgerüstete Waffen, 3–4   Ausgerüstete Werkzeuge (auch Nummernblock); leere und nicht belegte Zahlentasten ohne Funktion
+Mausrad   Schnellleiste (außer im Baumodus)
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
 B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Schau eine Lücke in Wand, Boden oder Dach an: Das Teil passt sich in der Größe an. Hohe und halbhohe Steinwände (8 und 9) verstärken Holzwände. P wählt den Bootssteg. Taste 0 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause

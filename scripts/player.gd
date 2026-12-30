@@ -24,7 +24,7 @@ var net_pitch := 0.0
 var flags := 0
 var deck := Vector3.ZERO   # Ort an Bord des Einmasters, im Schiff gemessen
 var ship_yaw := 0.0
-var sel := 0             # gewählter Platz der Schnellleiste
+var sel := 0             # gewählter Schnellleisten- oder Ausrüstungsplatz
 var shape: CollisionShape3D
 
 # Eigene Figur
@@ -341,8 +341,9 @@ func select(i: int) -> void:
 	set_building(false)
 
 func select_shortcut(i:int) -> void:
-	# Equipped gear has priority; unassigned keys still work for the quickbar.
-	select(Inv.EQUIP+i if i>=0 and i<4 and game.bag.item_at(Inv.EQUIP+i)!="" else i)
+	# Number keys are exclusively for equipment; empty/unassigned keys do nothing.
+	if i>=0 and i<Inv.SIZE-Inv.EQUIP and game.bag.item_at(Inv.EQUIP+i)!="":
+		select(Inv.EQUIP+i)
 
 func set_building(v: bool) -> void:
 	if v and cannon_aim >= 0:
@@ -404,6 +405,11 @@ func _unhandled_input(e: InputEvent) -> void:
 				piece = k - KEY_1
 			else:
 				select_shortcut(k - KEY_1)
+			return
+		# Numpad shortcuts use the same equipment slots, never the hotbar.
+		if k >= KEY_KP_1 and k <= KEY_KP_4:
+			if not building:
+				select_shortcut(k - KEY_KP_1)
 			return
 		match k:
 			KEY_B: set_building(not building)

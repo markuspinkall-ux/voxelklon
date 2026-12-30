@@ -23,7 +23,12 @@ func craft(out: String) -> void:
 func hold(n: String) -> void:
 	for i in Inv.BAR:
 		if g.bag.item_at(i) == n:
-			await key(KEY_1 + i)
+			if Inv.gear_slot(p.sel):
+				await mouse(MOUSE_BUTTON_WHEEL_DOWN)
+			while p.sel != i:
+				var down := posmod(i-p.sel,Inv.BAR)
+				await mouse(MOUSE_BUTTON_WHEEL_DOWN if down<=Inv.BAR/2 else MOUSE_BUTTON_WHEEL_UP)
+			return
 
 func earth(at: Vector3, inland: Vector3) -> void:
 	await hold("shovel")

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.2",
+    "titel": "Getrennte Schnellleiste und Ausrüstung",
+    "neu": [],
+    "verbessert": [
+      "Die Schnellleiste wird außerhalb des Baumodus ausschließlich mit dem Mausrad gewählt. 1–2 wählen zugewiesene Waffen, 3–4 zugewiesene Werkzeuge. Leere und übrige Zahlentasten ändern die Auswahl nicht.",
+      "Kleine goldumrandete Tastenfelder 1–4 zeigen im Ausrüstungsmenü den jeweiligen Shortcut. Auch der Nummernblock wählt die Ausrüstung.",
+      "Die bisherigen Zahlentasten im Baumenü bleiben erhalten."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.21.1",
     "titel": "Tierverwandlungen & Papageienpost",
     "neu": [

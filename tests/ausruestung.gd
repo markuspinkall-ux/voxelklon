@@ -2,11 +2,13 @@ extends Node
 func _key(k:Key) -> void:
 	var e:=InputEventKey.new()
 	e.physical_keycode=k
+	e.keycode=k
 	e.pressed=true
 	Input.parse_input_event(e)
 	await get_tree().process_frame
 	e=InputEventKey.new()
 	e.physical_keycode=k
+	e.keycode=k
 	e.pressed=false
 	Input.parse_input_event(e)
 	await get_tree().process_frame
@@ -28,6 +30,11 @@ func _ready() -> void:
 		inv.add(item,12)
 	g._send_inv(1)
 	var slots:=[Inv.EQUIP,Inv.EQUIP+1,Inv.EQUIP+2,Inv.EQUIP+3]
+	# The hotbar must be unaffected by empty/unassigned number keys.
+	p.select(5)
+	for k in range(9):
+		p.select_shortcut(k)
+		assert(p.sel==5)
 	# Same server RPC the graphical inventory uses.
 	for item in ["saber","pistol","pick","shovel"]:
 		var i:=range(Inv.PACK).filter(func(j):return inv.item_at(j)==item)[0] as int
@@ -47,6 +54,16 @@ func _ready() -> void:
 		p.select_shortcut(k)
 		assert(p.sel==slots[k])
 	p.select(slots[0])
+	for k in range(4,9):
+		p.select_shortcut(k)
+		assert(p.sel==slots[0])
+	p._wheel(1)
+	assert(p.sel==0)
+	p._wheel(-1)
+	assert(p.sel==Inv.BAR-1)
+	p._wheel(1)
+	assert(p.sel==0)
+	p.select_shortcut(0)
 	assert(p.item()=="saber" and g._held(1,slots[0])=="saber")
 	assert(g._held(1,Inv.HAND)=="")
 	var ship:Thing=g.crew_ship(g.crew_of(1))
@@ -76,6 +93,9 @@ func _ready() -> void:
 		await _key(KEY_C)
 		assert(hud.bag.visible and hud.equipment_mode and hud.equipment_column.visible)
 		assert(hud.equipment_names[0].text=="Säbel")
+		for k in 4:
+			var cap := hud.equipment_column.find_child("GearKey%d" % (k+1),true,false) as PanelContainer
+			assert(cap!=null and cap.get_child(0).text==str(k+1))
 		var out:String=Net.args.get("out","")
 		if out!="":
 			RenderingServer.render_loop_enabled=true
@@ -92,6 +112,11 @@ func _ready() -> void:
 		else:
 			await _key(KEY_3)
 		assert(p.sel==Inv.EQUIP+2 and p.item()=="pick")
+		if DisplayServer.get_name()!="headless":
+			await _key(KEY_KP_4)
+			assert(p.sel==Inv.EQUIP+3 and p.item()=="shovel")
+			await _key(KEY_KP_1)
+			assert(p.sel==Inv.EQUIP and p.item()=="saber")
 		await _key(KEY_ESCAPE)
 		assert(hud.pause.visible)
 		var control:=hud.pause.find_children("*","Button",true,false).filter(func(b):return b.text=="Steuerung")
@@ -101,5 +126,8 @@ func _ready() -> void:
 	# Unequip and save round trip; gear is not duplicated.
 	g.srv_inv("equip",slots[2])
 	assert(inv.item_at(slots[2])=="" and inv.count("pick")==1)
+	p.select(6)
+	p.select_shortcut(2)
+	assert(p.sel==6)
 	print("Ausrüstung: RPC, Kategorien, vier Tasten, UI, Spielstand und Bordvorräte bestanden")
 	get_tree().quit()

@@ -89,8 +89,11 @@ func _ready() -> void:
 		await key(KEY_E)
 		if i == 0:
 			check(g.bag.count("stone") > had, "E hebt einen Stein auf")
-	await key(KEY_9)
-	check(p.sel == 8, "Zahlentaste wählt den Platz")
+	for k in range(KEY_1,KEY_9+1):
+		await key(k as Key)
+		check(p.sel == 0, "Unbelegte Zahlentaste ändert die Schnellleiste nicht")
+	await mouse(MOUSE_BUTTON_WHEEL_UP)
+	check(p.sel == 8, "Mausrad wählt den letzten Schnellleistenplatz")
 	for t in [["tuft", "grass", 0.4, 4], ["bamboo", "bamboo", 1.2, 1]]:
 		for i in t[3]:
 			if g.bag.count(t[1]) >= t[3] * (2 if t[0] == "tuft" else 1) and t[0] == "bamboo":
@@ -144,7 +147,8 @@ func _ready() -> void:
 		await frames(30)
 	check(not g.crabs.has(cid), "Krabbe mit dem Speer erlegt")
 	# Schuss
-	await key(KEY_1)
+	await mouse(MOUSE_BUTTON_WHEEL_DOWN)
+	check(p.sel == 0, "Mausrad springt vom letzten zum ersten Schnellleistenplatz")
 	await mouse(MOUSE_BUTTON_LEFT)
 	await frames(45)
 	check(not g.loaded, "Pistole hat ihren einen Schuss abgegeben")

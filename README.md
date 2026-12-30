@@ -38,7 +38,9 @@ Fassung, prüft sie und tauscht das Programm im selben Ordner aus. Spielstände 
 | G am Steuer | Breitseite, wenn man allein an Bord ist |
 | M | Seekarte, sobald der Einmaster fertig ist |
 | Tab oder I | Rucksack und Handwerk |
-| 1 bis 9, Mausrad | Schnellleiste |
+| C | Ausrüstung: zwei Waffen, zwei Werkzeuge |
+| 1 bis 4 (auch Nummernblock) | Nur zugewiesene Ausrüstung (1–2 Waffen, 3–4 Werkzeuge); unbelegte Tasten ohne Funktion |
+| Mausrad | Schnellleiste (außer im Baumodus) |
 | Q | Gegenstand fallen lassen |
 | B | Hausbau: 1 bis 9 wählt das Teil, R dreht, Taste 0 reißt ab und gibt alle Rohstoffe zurück |
 | J, N | Einladung in ein Bündnis ansehen oder ablehnen, an der roten Linie in die Seemonster-Zone fahren oder nicht |
