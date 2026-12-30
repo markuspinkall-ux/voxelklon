@@ -51,28 +51,47 @@ static func leak_at(s: Thing, deck: Vector3) -> int:
 func ready_in(s: Thing, i: int) -> float:
 	return maxf(0.0, (loading.get("%d/%d" % [s.id, i], 0) - Time.get_ticks_msec()) / 1000.0)
 
-func _balls(id: int, s: Thing) -> int:
-	var n: int = game.stats[id].inv.count("ball")
-	for e in s.data.get("store", []):
-		if e != null and e[0] == "ball":
-			n += e[1]
+## Only actual ship storage counts, not players' backpacks or crates ashore.
+static func supplies(s: Thing,item: String) -> int:
+	var n:=0
+	var stores:Array=[s.data.get("store",[])]
+	for box in s.data.get("boxes",[]):
+		stores.append(box[3])
+	for store in stores:
+		for e in store:
+			if e!=null and e[0]==item:
+				n+=int(e[1])
 	return n
 
-## Eine Kugel aus dem Rucksack, sonst aus der Kiste
-func _take_ball(id: int, s: Thing) -> bool:
-	if game.stats[id].inv.count("ball") > 0:
-		game.stats[id].inv.take("ball", 1)
-		game._send_inv(id)
-		return true
-	var store: Array = s.data.get("store", []).duplicate(true)
-	for i in store.size():
-		if store[i] != null and store[i][0] == "ball":
-			store[i][1] -= 1
-			if store[i][1] <= 0:
-				store[i] = null
-			_change(s, {"store": store})
-			return true
-	return false
+static func spend_supply(s:Thing,item:String,n:int) -> Dictionary:
+	if n<=0 or supplies(s,item)<n:
+		return {}
+	var store:Array=s.data.get("store",[]).duplicate(true)
+	var boxes:Array=s.data.get("boxes",[]).duplicate(true)
+	var stores:Array=[store]
+	for box in boxes:
+		stores.append(box[3])
+	for cells in stores:
+		for i in cells.size():
+			if n<=0:
+				break
+			if cells[i]!=null and cells[i][0]==item:
+				var take:=mini(n,int(cells[i][1]))
+				cells[i][1]-=take
+				n-=take
+				if cells[i][1]<=0:
+					cells[i]=null
+	return {"store":store,"boxes":boxes}
+
+func _balls(_id: int,s:Thing) -> int:
+	return supplies(s,"ball")
+
+func _take_ball(_id:int,s:Thing) -> bool:
+	var stock:=spend_supply(s,"ball",1)
+	if stock.is_empty():
+		return false
+	_change(s,stock)
+	return true
 
 func _change(s: Thing, what: Dictionary) -> void:
 	var d: Dictionary = s.data.duplicate(true)
@@ -119,7 +138,7 @@ func srv_gun(i: int, yaw: float, pitch: float) -> void:
 	if ready_in(s, i) > 0.0:
 		return
 	if not _take_ball(id, s):
-		game._tell(id, "Keine Kanonenkugel da. An der Werkbank hinten im Laderaum stellst du welche her.")
+		game._tell(id, "Keine Kanonenkugeln in den Bordkisten. Lege hergestellte Kugeln dort hinein.")
 		return
 	_fire(s, i, clampf(yaw, -0.4, 0.4), clampf(pitch, -0.2, 0.35), true)
 
@@ -147,7 +166,7 @@ func srv_broadside(right: bool) -> void:
 			fired += 1
 			continue
 		if not _take_ball(id, s):
-			game._tell(id, "Keine Kanonenkugeln mehr, weder im Rucksack noch in der Vorratskiste.")
+			game._tell(id, "Keine Kanonenkugeln mehr in den Bordkisten.")
 			return
 		var a := _aim(s, i)
 		_fire(s, i, a.x, a.y)
@@ -178,7 +197,7 @@ func _solo_volley(id: int, s: Thing) -> void:
 		if signf(ShipDeck.GUNS[i].x) != side or ready_in(s,i)>0.0:
 			continue
 		if not _take_ball(id,s):
-			game._tell(id,"Keine Kanonenkugeln mehr.")
+			game._tell(id,"Keine Kanonenkugeln mehr in den Bordkisten.")
 			break
 		var a: Vector2 = aims[i].angle
 		_fire(s,i,a.x,a.y)
@@ -198,35 +217,16 @@ func srv_solo_patch() -> void:
 		return
 	if Time.get_ticks_msec() < repair_at.get(s.id,0):
 		return
-	var inv: Inv = game.stats[id].inv
-	var store: Array = s.data.get("store", []).duplicate(true)
-	var wood := inv.count("wood")
-	for e in store:
-		if e != null and e[0] == "wood":
-			wood += int(e[1])
-	if wood < PATCH:
-		game._tell(id,"Für eine Reparatur brauchst du %d Holz im Rucksack oder in der Vorratskiste." % PATCH)
+	var stock:=spend_supply(s,"wood",PATCH)
+	if stock.is_empty():
+		game._tell(id,"Für eine Reparatur brauchst du %d Holz in den Bordkisten." % PATCH)
 		return
-	var from_inv := mini(PATCH,inv.count("wood"))
-	if from_inv>0:
-		inv.take("wood",from_inv)
-	var remaining := PATCH-from_inv
-	for i in store.size():
-		if remaining<=0:
-			break
-		if store[i]!=null and store[i][0]=="wood":
-			var count := mini(remaining,int(store[i][1]))
-			store[i][1] -= count
-			remaining -= count
-			if store[i][1]<=0:
-				store[i] = null
 	var at := Vector3.ZERO
 	var was_leak := not leaks.is_empty()
 	if was_leak:
 		at = leaks.pop_front()
 	var repaired := HULL if was_leak and leaks.is_empty() else mini(HULL,hull(s)+1)
-	_change(s,{"leaks":leaks,"hull":repaired,"store":store})
-	game._send_inv(id)
+	_change(s,stock.merged({"leaks":leaks,"hull":repaired},true))
 	repair_at[s.id] = Time.get_ticks_msec()+int(SOLO_REPAIR_DELAY*1000)
 	game._all("cl_sound",["build",s.to_global(at)])
 	game._tell(id,"Repariert: Rumpf %d/%d, Lecks %d." % [repaired,HULL,leaks.size()],Color(.7,1,.8))
@@ -258,15 +258,13 @@ func srv_patch() -> void:
 	var i := leak_at(s, game.players[id].deck) if s else -1
 	if i < 0 or s.data.has("sinking") or game.helmsman(s) == id:
 		return
-	var inv: Inv = game.stats[id].inv
-	if inv.count("wood") < PATCH:
-		game._tell(id, "Zum Abdichten brauchst du %d Holz." % PATCH)
+	var stock:=spend_supply(s,"wood",PATCH)
+	if stock.is_empty():
+		game._tell(id,"Zum Abdichten brauchst du %d Holz in den Bordkisten." % PATCH)
 		return
-	inv.take("wood", PATCH)
-	game._send_inv(id)
 	var leaks: Array = s.data.leaks.duplicate()
 	var at: Vector3 = leaks.pop_at(i)
-	_change(s, {"leaks": leaks, "hull": HULL if leaks.is_empty() else mini(HULL, hull(s) + 1)})
+	_change(s, stock.merged({"leaks": leaks, "hull": HULL if leaks.is_empty() else mini(HULL, hull(s) + 1)},true))
 	game._all("cl_sound", ["build", s.to_global(at)])
 	if leaks.is_empty():
 		for o in s.data.aboard:

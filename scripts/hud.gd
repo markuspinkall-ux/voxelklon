@@ -63,6 +63,13 @@ var cursor_n: Label
 var tip: Label
 var recipe_btns: Array = []
 var recipes: ScrollContainer
+var craft_column: VBoxContainer
+var equipment_column: VBoxContainer
+var equipment_stage: SubViewportContainer
+var equipment_mode := false
+var equipment_names: Array[Label] = []
+var active_gear: Label
+var equipment_look := {}
 var press_slot := -1
 var press_at := 0
 static var icons := {}
@@ -277,6 +284,14 @@ func _hotbar() -> void:
 		bar_box.add_child(s)
 		hot.append(s)
 	root.add_child(bar_box)
+	active_gear = Style.label("",16,Style.GLOW)
+	active_gear.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	active_gear.grow_horizontal=Control.GROW_DIRECTION_BOTH
+	active_gear.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	active_gear.offset_bottom=-80
+	active_gear.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	active_gear.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	root.add_child(active_gear)
 
 func _build_bar() -> void:
 	build_box = PanelContainer.new()
@@ -375,6 +390,7 @@ func _bag() -> void:
 	left.add_child(room)
 	_tip("")
 	var right := VBoxContainer.new()
+	craft_column=right
 	right.add_theme_constant_override("separation", 6)
 	cols.add_child(right)
 	right.add_child(Style.label("Herstellen", 20, Style.GLOW))
@@ -388,6 +404,36 @@ func _bag() -> void:
 	for i in Catalog.RECIPES.size():
 		rows.add_child(_recipe(i))
 	right.add_child(Style.label("Klick: einmal herstellen, Umschalt und Klick: so viele wie möglich", 14, Style.MUTED))
+	equipment_column=VBoxContainer.new()
+	equipment_column.custom_minimum_size.x=420
+	equipment_column.add_theme_constant_override("separation",8)
+	cols.add_child(equipment_column)
+	equipment_column.add_child(Style.label("Ausrüstung",24,Style.GLOW))
+	var gear_row:=HBoxContainer.new()
+	gear_row.alignment=BoxContainer.ALIGNMENT_CENTER
+	equipment_column.add_child(gear_row)
+	var left_gear:=VBoxContainer.new()
+	var right_gear:=VBoxContainer.new()
+	left_gear.alignment=BoxContainer.ALIGNMENT_CENTER
+	right_gear.alignment=BoxContainer.ALIGNMENT_CENTER
+	gear_row.add_child(left_gear)
+	var preview:=VBoxContainer.new()
+	preview.name="CharacterPreview"
+	gear_row.add_child(preview)
+	gear_row.add_child(right_gear)
+	for i in 4:
+		var col:=left_gear if i<2 else right_gear
+		col.add_child(Style.label("%d · %s"%[i+1,Inv.EQUIP_NAMES[i]],16,Style.MUTED))
+		col.add_child(_grid(Inv.EQUIP+i,1,1))
+		var l:=Style.label("Leer",15)
+		equipment_names.append(l)
+		col.add_child(l)
+	var info:=Style.label("Ein Item aus dem Rucksack auf den passenden Platz ziehen oder Umschalt + Klick zum Ausrüsten.
+1–2: Waffen · 3–4: Werkzeuge.
+C oder Esc: zurück",15,Style.MUTED)
+	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	equipment_column.add_child(info)
+	equipment_column.visible=false
 	cursor = Control.new()
 	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bag.add_child(cursor)
@@ -499,11 +545,13 @@ func _store_input(e: InputEvent, i: int) -> void:
 
 ## Am Schmelzofen beginnt die Liste mit dem, was nur dort geht
 func open_furnace() -> void:
+	_equipment_view(false)
 	open_bag(true)
 	await get_tree().process_frame
 	recipes.ensure_control_visible(recipe_btns.back()[0])
 
 func open_store(nr := 0) -> void:
+	_equipment_view(false)
 	store_nr = nr
 	store_title.text = "Vorratskiste" if nr == 0 else "Holzkiste"
 	store_box.visible = true
@@ -516,6 +564,8 @@ func _slot_input(e: InputEvent, i: int) -> void:
 		if e.shift_pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			if store_box.visible:
 				_store("in", i)
+			elif equipment_mode:
+				game.srv_inv.rpc_id(1,"equip",i)
 			else:
 				game.srv_inv.rpc_id(1, "quick", i)
 			return
@@ -531,7 +581,7 @@ func _slot_input(e: InputEvent, i: int) -> void:
 
 func _slot_at(p: Vector2) -> int:
 	for i in cells:
-		if cells[i].get_global_rect().has_point(p):
+		if cells[i].is_visible_in_tree() and cells[i].get_global_rect().has_point(p):
 			return i
 	return -1
 
@@ -541,6 +591,9 @@ func refresh() -> void:
 		hot[i].put(b.slots[i])
 	for i in cells:
 		cells[i].put(b.slots[i])
+	for i in equipment_names.size():
+		var item:=b.item_at(Inv.EQUIP+i)
+		equipment_names[i].text=Catalog.ITEMS[item].name if item!="" else "Leer"
 	var h = b.slots[Inv.HAND]
 	cursor_icon.texture = icon(h[0]) if h != null else null
 	cursor_n.text = str(h[1]) if h != null and h[1] > 1 else ""
@@ -557,11 +610,29 @@ func refresh() -> void:
 		else:
 			e[0].remove_theme_stylebox_override("normal")
 
+func _equipment_view(on:bool) -> void:
+	equipment_mode=on
+	craft_column.visible=not on
+	equipment_column.visible=on
+	if on:
+		store_box.visible=false
+		var p:=_me()
+		var look:=Figure.clean(p.figure if p else Cfg.look)
+		if equipment_stage==null or equipment_look!=look:
+			if is_instance_valid(equipment_stage):
+				equipment_stage.queue_free()
+			equipment_look=look.duplicate(true)
+			equipment_stage=CharPanel.stage(look,Vector2(220,310))
+			equipment_stage.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			equipment_column.find_child("CharacterPreview",true,false).add_child(equipment_stage)
+	refresh()
+
 func open_bag(on: bool) -> void:
 	if bag.visible == on:
 		return
 	bag.visible = on
 	if not on:
+		_equipment_view(false)
 		store_box.visible = false
 		game.srv_inv.rpc_id(1, "close", 0)
 	_mouse()
@@ -583,9 +654,10 @@ Rechte Maustaste   essen und trinken, was du in der Hand hast, durchs Fernglas s
 E   aufheben, benutzen, braten, am Schiff bauen
 Rote Linie auf dem Meer   Seemonster-Zone. Hinein geht es nur mit Kanonen, J sagt ja, N nein
 Tab oder I   Rucksack und Handwerk
-1 bis 9, Mausrad   Schnellleiste
+C   Ausrüstung (zwei Waffen, zwei Werkzeuge)
+1–2   Ausgerüstete Waffen, 3–4   Ausgerüstete Werkzeuge; unbesetzte Tasten sowie 5–9 und Mausrad: Schnellleiste
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
-B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Schau eine Lücke in Wand, Boden oder Dach an: Das Teil passt sich in der Größe an. Hohe und halbhohe Steinwände (8 und 9) verstärken Holzwände. Taste 0 reißt ab und gibt alle Rohstoffe zurück
+B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Schau eine Lücke in Wand, Boden oder Dach an: Das Teil passt sich in der Größe an. Hohe und halbhohe Steinwände (8 und 9) verstärken Holzwände. P wählt den Bootssteg. Taste 0 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -595,7 +667,7 @@ F1   Hilfe,   Esc   Pause
 5. Einen Tisch aufstellen und die Blaupause darauf ausbreiten. Ohne ihn gibt es kein Schiff.
 6. Mit der Blaupause in der Hand am Strand den Bauplatz abstecken und Material bringen.
 7. Auf dem Achterdeck übernimmt E das Steuer: W schneller, S langsamer, A und D lenken. Nochmal E lässt es los, das Schiff hält Kurs. Vorn am Bug liegt der Anker, die Wanten führen in den Ausguck, dort holt F die Segel ein. An der Reling geht es von Bord.
-8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E bemannt die Kanone, Maus zielt, Linksklick feuert. Im Solospiel feuert G vom Steuer die passende Breitseite, H repariert mit Holz im Rucksack oder der Bordkiste. Lecks dichtet ihr mit Holz auch während der Fahrt ab und repariert so den Rumpf. Bei null Rumpfpunkten oder vollem Laderaum sinkt das Schiff mit allem, was darauf ist.
+8. Unter Deck sind sechs Plätze für Kanonen (Schwarzpulver, Feuerstein, Stein), eine Werkbank für Kugeln und eine Vorratskiste. E bemannt die Kanone, Maus zielt, Linksklick feuert. Im Solospiel feuert G vom Steuer die passende Breitseite, H repariert mit Holz aus den Bordkisten. Kanonenkugeln zählen nur in Bordkisten. Lecks dichtet ihr mit Holz aus den Bordkisten auch während der Fahrt ab und repariert so den Rumpf. Bei null Rumpfpunkten oder vollem Laderaum sinkt das Schiff mit allem, was darauf ist.
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
 10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, dabei entsteht ein Loch. Mit Erde in der Hand schüttet ein Rechtsklick es wieder zu. Den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt den Lehm in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Erlegen kann man sie nur mit der Harpune (8 Erz, 3 Holz, 1 Bambus, 2 Seile, am Schmelzofen): Zwei Treffer, dann hängt ein Haifischsteak am Seil, das ihr am Feuer bratet. Die Harpune schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil selbst zurück. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
@@ -626,7 +698,7 @@ func _menus() -> void:
 		b.visible = e[1].call()
 		pause.visibility_changed.connect(func(): b.visible = e[1].call())
 		v.add_child(b)
-	v.add_child(Style.button("Hilfe", func(): _show_pause(false); help.visible = true))
+	v.add_child(Style.button("Steuerung", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
 	fresh.visible = false
 	v.add_child(fresh)
@@ -849,9 +921,19 @@ func _input(e: InputEvent) -> void:
 				sheet.visible = false
 			else:
 				_show_pause(not pause.visible)
+		KEY_C:
+			if not pause.visible and not help.visible and _me() and _me().alive():
+				if bag.visible and equipment_mode:
+					open_bag(false)
+				else:
+					_equipment_view(true)
+					open_bag(true)
 		KEY_TAB, KEY_I:
-			if not pause.visible and _me() and _me().alive():
-				open_bag(not bag.visible)
+			if not pause.visible and not help.visible and _me() and _me().alive():
+				if bag.visible and equipment_mode:
+					_equipment_view(false)
+				else:
+					open_bag(not bag.visible)
 		KEY_E:
 			if not bag.visible:
 				return
@@ -930,7 +1012,7 @@ func _process(_dt: float) -> void:
 	hull_bar.visible = sail_text.visible
 	if sail_text.visible:
 		hull_bar.value = Battle.hull(game.big)
-		sail_text.text += "\nRumpf: %d / %d" % [Battle.hull(game.big), Battle.HULL]
+		sail_text.text += "\nRumpf: %d / %d\nBordvorräte: %d Kugeln · %d Holz" % [Battle.hull(game.big), Battle.HULL,Battle.supplies(game.big,"ball"),Battle.supplies(game.big,"wood")]
 	var hours := fmod(game.daytime() * 24.0 + 6.0, 24.0)
 	top.text = "Tag %d, %02d:%02d Uhr" % [game.day(), int(hours), int(fmod(hours, 1.0) * 6) * 10]
 	var sky := Weather.kind(game.world, game.clock)
@@ -945,6 +1027,8 @@ func _process(_dt: float) -> void:
 		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
 	for i in hot.size():
 		hot[i].mark(i == p.sel and not p.building)
+	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering
+	active_gear.text=("%d · %s"%[p.sel-Inv.EQUIP+1,Catalog.ITEMS[p.item()].name]) if active_gear.visible else ""
 	var names := []
 	for id in game.roster:
 		if id != game.me and game.crew_of(id) == game.crew_of(game.me):
@@ -1079,12 +1163,8 @@ func _have(cost: Dictionary) -> Dictionary:
 		out[k] = game.bag.count(k)
 	return out
 
-func _balls(ship: Thing) -> int:
-	var n := game.bag.count("ball")
-	for e in ship.data.get("store", []):
-		if e != null and e[0] == "ball":
-			n += e[1]
-	return n
+func _balls(ship:Thing) -> int:
+	return Battle.supplies(ship,"ball")
 
 func _prompt(p: Player) -> String:
 	var text := _hint(p)
@@ -1114,7 +1194,7 @@ func _hint(p: Player) -> String:
 				return "E  Marine-Schiff entern" if r.disabled else "Rumpf auf höchstens 1/3 schwächen, dann Enterhaken verwenden"
 		if game.helmsman() == p.peer:
 			if Battle.solo_mode():
-				var controls := "G  Breitseite automatisch (%d Kugeln) · H  Reparieren (%d Holz je Reparatur)\nE  Steuer verlassen" % [_balls(ship),Battle.PATCH]
+				var controls := "G  Breitseite (%d Kugeln) · H  Reparieren (%d Holz vorhanden, %d je Reparatur)\nE  Steuer verlassen" % [_balls(ship),Battle.supplies(ship,"wood"),Battle.PATCH]
 				return ("Anker unten – am Bug einholen\n" if ship.data.get("anchor",false) else "W/S  Segel · A/D  lenken\n")+controls
 			if ship.data.get("anchor", false):
 				return "Der Anker liegt. Hol ihn vorn am Bug ein.\nE  Steuer loslassen und umhergehen"
@@ -1122,7 +1202,7 @@ func _hint(p: Player) -> String:
 		if p.climb >= 0.0:
 			return "W  hinauf, S  hinunter"
 		if Battle.leak_at(ship, p.deck) >= 0:
-			return "E  Leck abdichten und Rumpf reparieren: %d Holz (du hast %d)" % [Battle.PATCH, game.bag.count("wood")]
+			return "E  Leck abdichten: %d Holz (Bordkisten: %d)" % [Battle.PATCH, Battle.supplies(ship,"wood")]
 		if p.ghost_type == "box":
 			return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Holzkiste abstellen, R: drehen"
 		if p.near_box() > 0:

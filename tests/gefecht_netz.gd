@@ -38,10 +38,14 @@ func _ready() -> void:
 		check(await until(func(): return g.bag.count("wood") == 40, 5), "Holz aus der Vorratskiste")
 		b.srv_store.rpc_id(1, "out", 0)
 		check(await until(func(): return g.bag.count("ball") == 20, 5), "Kugeln aus der Vorratskiste")
+		for i in Inv.PACK:
+			if g.bag.item_at(i) in ["ball","wood"]:
+				b.srv_store.rpc_id(1,"in",i)
+		check(await until(func(): return Battle.supplies(s,"ball")==20 and Battle.supplies(s,"wood")==40,5),"Kugeln und Holz wieder eingelagert")
 		check(await until(func(): return not b.raiders.is_empty(), 60), "ein Feind kommt")
 		await _stand(Vector3(1.1, ShipDeck.HOLD, ShipDeck.GUNS[2].z))
 		b.srv_gun.rpc_id(1, 2, 0.0, 0.1)
-		check(await until(func(): return g.bag.count("ball") == 19, 5), "von Hand gefeuert")
+		check(await until(func(): return Battle.supplies(s,"ball") == 19, 5), "von Hand gefeuert")
 	if Cfg.player_name == "A":
 		ok = await until(func(): return b.loading.has("%d/2" % s.id), 20)
 		check(ok, "der Schuss des anderen ist zu sehen")
@@ -52,7 +56,7 @@ func _ready() -> void:
 		await _stand(Vector3(signf(at.x) * 1.6, ShipDeck.HOLD, at.z))
 		b.srv_patch.rpc_id(1)
 	if Cfg.player_name == "B":
-		check(await until(func(): return g.bag.count("wood") == 40 - Battle.PATCH, 5), "ein Leck abgedichtet")
+		check(await until(func(): return Battle.supplies(s,"wood") == 40 - Battle.PATCH, 5), "ein Leck abgedichtet")
 	await wait(5.0)
 	print("ERGEBNIS %s: %d Fehler" % [Cfg.player_name, fails])
 	get_tree().quit(mini(fails, 1))

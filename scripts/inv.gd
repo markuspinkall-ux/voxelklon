@@ -6,18 +6,34 @@ extends RefCounted
 const BAR := 9
 const PACK := 36
 const HAND := 36
-const SIZE := 37
+const EQUIP := 37
+const SIZE := 41
+const WEAPONS := ["pistol","saber","spear","harpoon"]
+const TOOLS := ["pick","shovel","grapple","spyglass","bucket","bucket_full","bucket_salt"]
+const EQUIP_NAMES := ["Waffe 1","Waffe 2","Werkzeug 1","Werkzeug 2"]
+
+static func gear_slot(i: int) -> bool:
+	return i >= EQUIP and i < SIZE
+
+static func selectable(i: int) -> bool:
+	return (i >= 0 and i < BAR) or gear_slot(i)
+
+static func accepts(i: int,item: String) -> bool:
+	return not gear_slot(i) or item in (WEAPONS if i<EQUIP+2 else TOOLS)
+
+static func carried_slots() -> Array:
+	return range(PACK)+range(EQUIP,SIZE)
 const VESSELS := ["bucket", "pitcher"]
 
 var spill := []   # passte nirgends mehr hin, das Spiel legt es auf den Boden
 var slots := []   # leer: null, sonst [Gegenstand, Anzahl]
 
-func _init(from := []) -> void:
+func _init(from := [], equipment := false) -> void:
 	slots.resize(SIZE)
 	for i in from.size():
 		var s = from[i]
 		if s is Array and s.size() == 2 and Catalog.ITEMS.has(s[0]) and int(s[1]) > 0:
-			if i < PACK:
+			if i < PACK or (equipment and gear_slot(i) and accepts(i,s[0]) and int(s[1])==1):
 				slots[i] = [s[0], int(s[1])]
 			else:   # hing am Mauszeiger oder lag bis 0.2.3 im Handwerksfeld
 				_stow(s[0], int(s[1]))
@@ -44,7 +60,7 @@ func add(item: String, n: int) -> int:
 
 func count(item: String) -> int:
 	var n := 0
-	for i in PACK:
+	for i in carried_slots():
 		if slots[i] != null and slots[i][0] == item:
 			n += slots[i][1]
 	return n
@@ -64,7 +80,7 @@ func has_all(cost: Dictionary) -> bool:
 	return true
 
 func take(item: String, n: int) -> void:
-	for i in range(PACK - 1, -1, -1):
+	for i in range(PACK - 1, -1, -1)+range(SIZE-1,EQUIP-1,-1):
 		if n <= 0:
 			return
 		if slots[i] != null and slots[i][0] == item:
@@ -85,17 +101,19 @@ func empty_vessel(sel: int) -> int:
 	if item_at(sel) in VESSELS:
 		return sel
 	for v in VESSELS:
-		for i in PACK:
+		for i in carried_slots():
 			if item_at(i) == v:
 				return i
 	return -1
 
 ## Mausklick auf einen Platz: links alles, rechts die Hälfte aufnehmen oder ein Stück ablegen.
 func click(i: int, right: bool) -> void:
-	if i < 0 or i >= HAND:
+	if i < 0 or i >= SIZE or i==HAND:
 		return
 	var s = slots[i]
 	var h = slots[HAND]
+	if h!=null and not accepts(i,h[0]):
+		return
 	if h == null:
 		if s == null:
 			return
@@ -188,3 +206,22 @@ func _stow(item: String, n: int) -> void:
 
 static func stuck(item: String) -> bool:
 	return Catalog.ITEMS[item].has("stuck")
+
+
+func equip_quick(i: int) -> void:
+	if i<0 or i>=SIZE or i==HAND or slots[i]==null or slots[HAND]!=null:
+		return
+	var s=slots[i]
+	if gear_slot(i):
+		# Unequip to the backpack first, never lose an item when all slots are full.
+		for k in range(BAR,PACK)+range(BAR):
+			if slots[k]==null:
+				slots[k]=s
+				slots[i]=null
+				return
+		return
+	for k in range(EQUIP,SIZE):
+		if accepts(k,s[0]) and slots[k]==null:
+			slots[k]=[s[0],1]
+			use_slot(i)
+			return

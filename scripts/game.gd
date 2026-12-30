@@ -664,7 +664,7 @@ func world_state(crew: int) -> Array:
 
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
-	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
+	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "equipment":true, "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
 		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": players[id].net_pos, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
 func save() -> void:
@@ -1258,7 +1258,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	var old: Dictionary = known.get(pid, {})
 	var s := _kit()
 	if not old.is_empty():
-		s.merge({"inv": Inv.new(old.slots), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "bed": old.get("bed", 0)}, true)
+		s.merge({"inv": Inv.new(old.slots,old.get("equipment",false)), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "bed": old.get("bed", 0)}, true)
 	if crew == 0:
 		crew = old.crew if crews.has(old.get("crew", 0)) else crews.keys()[0]
 	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
@@ -2552,7 +2552,7 @@ func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> 
 		p.net_pos = pos.clamp(Vector3(-3300, -20, -3300), Vector3(3300, 60, 3300))
 	p.net_yaw = yaw
 	p.net_pitch = pitch
-	p.sel = clampi(sel, 0, Inv.BAR - 1)
+	p.sel = sel if Inv.selectable(sel) else 0
 	p.flags = flags
 
 func _send_state() -> void:
@@ -2772,9 +2772,14 @@ func srv_inv(op: String, i: int) -> void:
 		return
 	var inv: Inv = stats[id].inv
 	match op:
-		"left": inv.click(i, false)
-		"right": inv.click(i, true)
+		"left", "right":
+			var item:=inv.item_at(Inv.HAND)
+			if Inv.gear_slot(i) and item!="" and not Inv.accepts(i,item):
+				_tell(id,"Das passt nicht in diesen Ausrüstungsplatz.")
+			else:
+				inv.click(i,op=="right")
 		"quick": inv.quick(i)
+		"equip": inv.equip_quick(i)
 		"craft", "craftall":
 			if i < 0 or i >= Catalog.RECIPES.size():
 				return
@@ -2854,7 +2859,7 @@ func srv_fill(pos: Vector3, sel: int) -> void:
 	if heap.why != "":
 		_tell(id, heap.why)
 		return
-	stats[id].inv.use_slot(clampi(sel, 0, Inv.BAR - 1))
+	stats[id].inv.use_slot(sel)
 	_send_inv(id)
 	_carve(isle, heap)
 	_all("cl_dug", [pos])
@@ -2978,7 +2983,7 @@ func _reach(id: int, t: Thing) -> bool:
 	return t != null and players[id].net_pos.distance_to(t.position) < (18.0 if t.type == "ship" else 6.5)
 
 func _held(id: int, sel: int) -> String:
-	return stats[id].inv.item_at(clampi(sel, 0, Inv.BAR - 1))
+	return stats[id].inv.item_at(sel) if Inv.selectable(sel) else ""
 
 ## Linke Maustaste auf etwas zum Ernten
 @rpc("any_peer", "call_local", "reliable")
