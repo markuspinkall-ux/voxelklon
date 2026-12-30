@@ -286,9 +286,36 @@ func _ready() -> void:
 	check(craft("boat"), "Fischerboot aus 5 Holz und einem Seil")
 	put(g.terrain.at(g.camp.x, g.camp.z))
 	check(g.check_place("boat", p.position + Vector3(1, 0, 0), 0.0, 0, p.position) != "", "An Land lässt es sich nicht absetzen")
+	# Random shore shapes can put the camp-facing launch point almost at
+	# BOAT_LIMIT. Choose a real navigable bay with room for the full rowing
+	# assertion, then still test the limit and grounding below.
 	var ba := Vector2(g.camp.x, g.camp.z).angle()
 	var away := Vector2.from_angle(ba)
-	var bay := away * (g.terrain.shore(ba) + 7.0)
+	var bay := Vector2.ZERO
+	var navigable := false
+	for i in 64:
+		var angle := ba + TAU * i / 64.0
+		var candidate_dir := Vector2.from_angle(angle)
+		var radius := g.terrain.shore(angle) + 7.0
+		if radius + 14.0 >= Catalog.BOAT_LIMIT:
+			continue
+		var candidate := candidate_dir * radius
+		var yaw := atan2(-candidate_dir.x, -candidate_dir.y)
+		var clear := true
+		for d in range(15):
+			var q := candidate + candidate_dir * d
+			if g.boat_room(Vector3(q.x, 0, q.y), yaw) < 0.0:
+				clear = false
+				break
+		if clear:
+			away = candidate_dir
+			bay = candidate
+			navigable = true
+			break
+	check(navigable, "Fischerboot: freie Fahrrinne vor dem Strand")
+	if not navigable:
+		get_tree().quit(1)
+		return
 	put(Vector3(bay.x - away.x * 5.0, 0, bay.y - away.y * 5.0))
 	g.srv_place("boat", Vector3(bay.x, 0, bay.y), atan2(-away.x, -away.y), 0, hold("boat"))
 	check(g.boats.size() == 1, "Boot liegt im Wasser")
