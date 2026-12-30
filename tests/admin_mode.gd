@@ -11,9 +11,9 @@ func _ready()->void:
 	g.srv_admin_mode(true)
 	assert(g.admin_mode and g.can_edit_harbor())
 	g.srv_admin_fly(true)
-	assert(p.admin_flying and g.stats[1].admin_flight)
+	assert(p.admin_flying and p.admin_parrot and g.stats[1].admin_flight)
 	g.srv_admin_fly(false)
-	assert(not p.admin_flying)
+	assert(not p.admin_flying and not p.admin_parrot)
 	g.srv_admin_mode(false)
 	assert(not g.can_edit_harbor() and not g.admin_mode)
 	# Exercise server directly using the same actor for role checks.
@@ -33,6 +33,25 @@ func _ready()->void:
 		if t.state==Terrain.AWAKE and g.waiting.is_empty():break
 		await get_tree().physics_frame
 	assert(t.harbor_revision==2 and t.state==Terrain.AWAKE)
+	var midway:=Vector3(t.mid.x,10,t.mid.y+13)
+	p.position=midway
+	p.net_pos=midway
+	g.srv_admin_fly(true)
+	g.srv_admin_bird_walk(true)
+	assert(p.admin_parrot and not p.admin_flying,"Land without changing the model")
+	var walked_from:=p.position
+	p.bot_wish=Vector3.BACK
+	for i in 45:await get_tree().physics_frame
+	p.bot_wish=Vector3.ZERO
+	assert(p.admin_parrot and not p.admin_flying and p.position.distance_to(walked_from)>.6,"Walk as parrot")
+	g.srv_admin_fly(false)
+	assert(not p.admin_parrot and not p.admin_flying,"F3 returns to human from ground")
+	g.srv_admin_fly(true)
+	g.srv_admin_bird_walk(true)
+	assert(p.admin_parrot and not p.admin_flying)
+	g.srv_admin_mode(false)
+	assert(not p.admin_parrot and not p.admin_flying,"F2 returns to human from ground")
+	g.srv_admin_mode(true)
 	var f:Thing=g.things.values().filter(func(o):return o.type=="h_floor" and g.neutral_at(o.position))[0]
 	p.position=f.position+Vector3.UP
 	p.net_pos=p.position

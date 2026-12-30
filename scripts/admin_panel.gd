@@ -21,8 +21,21 @@ func _ready()->void:
 	v.add_child(Style.label("Administrator · Welt bearbeiten",25,Style.GLOW))
 	selection_label=Style.label("",16)
 	v.add_child(selection_label)
-	flight_button=Style.button("Papageienflug (F3)",func():hud._admin_fly();close())
+	flight_button=Style.button("Papagei / Mensch (F3)",func():hud._admin_fly();close())
 	v.add_child(flight_button)
+	var forms:=HBoxContainer.new()
+	var animal:=OptionButton.new()
+	animal.add_item("Mensch (normale Form)")
+	animal.set_item_metadata(0,"")
+	for kind in AdminAnimals.FORMS:
+		animal.add_item(AdminAnimals.FORMS[kind][0])
+		animal.set_item_metadata(animal.item_count-1,kind)
+	animal.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	forms.add_child(animal)
+	forms.add_child(Style.button("Verwandeln",func():
+		hud.game.srv_admin_animal.rpc_id(1,str(animal.get_selected_metadata()))
+		close()))
+	v.add_child(forms)
 	tabs=TabContainer.new()
 	tabs.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	v.add_child(tabs)
@@ -58,7 +71,7 @@ func _ready()->void:
 	chest.add_child(Style.button("Truhe als Werkzeug auswählen",func():
 		selected="admin_chest"
 		close()))
-	var info:=Style.label("B: normales Baumenü · F5: mit Blick auf Ziel platzieren\nF6: anvisiertes Objekt entfernen · F7: Werkzeug drehen\nF2: Adminmodus beenden · F3: Flug · F4: Werkzeugauswahl",15)
+	var info:=Style.label("B: normales Baumenü · F5: mit Blick auf Ziel platzieren\nF6: anvisiertes Objekt entfernen · F7: Werkzeug drehen\nF2: Adminmodus beenden · F3: Papagei / Mensch · F4: Werkzeugauswahl\nF8: Papageienpost im Flug · F9: Landen / Abheben\nTierform: linke Maustaste angreifen · Wasser: Leertaste hoch, Strg runter",15)
 	v.add_child(info)
 	v.add_child(Style.button("Schließen",close))
 	visible=false

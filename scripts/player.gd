@@ -66,28 +66,124 @@ var hitmark := 0.0
 var frozen := false
 var tavern_seat:Array=[]
 var tavern_pose:=false
+# Form and locomotion are separate: a perched/walking bird is still a bird.
+var admin_parrot:=false
+var admin_animal:=""
+var animal_attack_t:=0.0
+var animal_swing:=0.0
 var admin_flying:=false
 var admin_bird:Node3D
-func set_admin_flight(on:bool)->void:
-	if on==admin_flying:return
-	admin_flying=on
+var admin_bird_anim:AnimationPlayer
+var bird_stride:=0.0
+
+func set_admin_form(bird:bool,flying:bool)->void:
+	set_animal_form("parrot" if bird else "",flying)
+
+func set_animal_form(kind:String,flying:bool=false)->void:
+	if not AdminAnimals.FORMS.has(kind):kind=""
+	var bird:=kind=="parrot"
+	flying=bird and flying
+	if kind==admin_animal and flying==admin_flying:return
+	var form_changed:=kind!=admin_animal
+	admin_animal=kind
+	admin_parrot=bird
+	admin_flying=flying
+	if local and form_changed:
+		velocity=Vector3.ZERO
+		if kind!="":
+			set_building(false)
+			_drop_ghost()
+			scope=0.0
 	if not game.visual:return
-	if on and Parrots.present():
-		admin_bird=Catalog.scene("parrot")
-		admin_bird.position.y=.9
-		add_child(admin_bird)
-		var anim:=admin_bird.find_child("AnimationPlayer",true,false) as AnimationPlayer
-		if anim:
-			for n in anim.get_animation_list():
-				if "fly" in n.to_lower():
-					anim.get_animation(n).loop_mode=Animation.LOOP_LINEAR
-					anim.play(n)
-					break
-	elif is_instance_valid(admin_bird):
+	if form_changed and is_instance_valid(admin_bird):
 		admin_bird.queue_free()
 		admin_bird=null
-	if model:model.visible=not on
-	if cam:cam.position.z=3.0 if on else 0.0
+		admin_bird_anim=null
+	if kind!="" and not is_instance_valid(admin_bird) and Catalog.has_model(kind):
+		admin_bird=Catalog.scene(kind)
+		admin_bird.rotation.y=PI if kind in ["parrot","snake","crocodile","crab","turtle"] else 0.0
+		add_child(admin_bird)
+		if not bird:_fit_admin_animal()
+		admin_bird_anim=admin_bird.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if admin_bird_anim:
+			for n in admin_bird_anim.get_animation_list():admin_bird_anim.get_animation(n).loop_mode=Animation.LOOP_LINEAR
+	elif kind=="" and is_instance_valid(admin_bird):
+		admin_bird.queue_free()
+		admin_bird=null
+		admin_bird_anim=null
+	if model:model.visible=kind==""
+	if label:label.position.y=.9 if bird else (maxf(1.0,float(AdminAnimals.FORMS[kind][2])*.38) if kind!="" else 2.5)
+	if cam:
+		cam.position.z=(3.0 if flying else 1.85) if bird else (maxf(2.0,float(AdminAnimals.FORMS[kind][2])*1.15) if kind!="" else 0.0)
+	if admin_bird and bird:
+		admin_bird.position.y=.9 if flying else .02
+		admin_bird.rotation.x=0.0
+		bird_stride=0.0
+		if admin_bird_anim:
+			for key in (["fly"] if flying else ["iddle01","iddle","idle"]):
+				var found:=false
+				for n in admin_bird_anim.get_animation_list():
+					if key in n.to_lower():
+						admin_bird_anim.play(n,.18)
+						found=true
+						break
+				if found:break
+
+func _fit_admin_animal()->void:
+	# Normalize the other existing assets to the intended playable length.
+	var bounds:=AABB()
+	var first:=true
+	for mesh in admin_bird.find_children("*","MeshInstance3D",true,false):
+		var box:AABB=admin_bird.global_transform.affine_inverse()*mesh.global_transform*mesh.get_aabb()
+		bounds=box if first else bounds.merge(box)
+		first=false
+	if first:return
+	var factor:=float(AdminAnimals.FORMS[admin_animal][2])/maxf(.001,maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z)))
+	admin_bird.scale=Vector3.ONE*factor
+	var center:=bounds.get_center()
+	if not AdminAnimals.sea(admin_animal):center.y=bounds.position.y
+	admin_bird.position=-(admin_bird.basis*center)
+
+func _animal_visual(dt:float,travel_speed:float)->void:
+	if admin_parrot:
+		animal_swing=maxf(0.0,animal_swing-dt*3.0)
+		_bird_walk_visual(dt,travel_speed)
+		if is_instance_valid(admin_bird) and animal_swing>0.0:admin_bird.rotation.x=animal_swing*.2
+		elif is_instance_valid(admin_bird) and admin_flying:admin_bird.rotation.x=0.0
+		return
+	if not is_instance_valid(admin_bird):return
+	animal_swing=maxf(0.0,animal_swing-dt*3.0)
+	if admin_bird_anim:
+		if animal_swing>.0 and admin_bird_anim.current_animation in ["bite","attack"]:return
+		var moving:=travel_speed>.2
+		var keys:=["swim","move","run","walk","idle"] if AdminAnimals.sea(admin_animal) or position.y<game.water(position)-.4 else (["run","walk","move","idle"] if moving else ["idle","iddle","move"])
+		for key in keys:
+			for n in admin_bird_anim.get_animation_list():
+				if key in n.to_lower():
+					if admin_bird_anim.current_animation!=n:admin_bird_anim.play(n,.15)
+					admin_bird_anim.speed_scale=clampf(travel_speed/2.0,.3,2.3) if moving else .7
+					return
+	bird_stride+=dt*(2.0+travel_speed*2.0)
+	admin_bird.rotation.z=sin(bird_stride)*.035+animal_swing*.12
+	admin_bird.rotation.x=sin(bird_stride)*.035
+
+func animal_strike()->void:
+	animal_swing=1.0
+	if admin_bird_anim:
+		for key in ["bite","attack"]:
+			if admin_bird_anim.has_animation(key):
+				admin_bird_anim.get_animation(key).loop_mode=Animation.LOOP_NONE
+				admin_bird_anim.play(key,.05)
+				break
+
+func _bird_walk_visual(dt:float,travel_speed:float)->void:
+	if not is_instance_valid(admin_bird) or admin_flying:return
+	# Existing parrot has flying/perching clips only. Hop with folded wings
+	# as the bird walks; drive the hop from movement for remote clients too.
+	var amount:=clampf(travel_speed/2.5,0.0,1.0)
+	bird_stride+=dt*travel_speed*5.0
+	admin_bird.position.y=lerpf(admin_bird.position.y,.02+absf(sin(bird_stride))*.085*amount,minf(1,dt*15))
+	admin_bird.rotation.x=sin(bird_stride)*.11*amount
 
 var wet := false
 var bot_wish := Vector3.ZERO   # nur für automatische Tests
@@ -184,6 +280,7 @@ func _show_remote(dt: float) -> void:
 	last = position
 	speed = lerpf(speed, minf(Vector2(v.x, v.z).length(), 9), minf(1, dt * 8))
 	stride += dt * speed * 1.9
+	_animal_visual(dt,speed)
 	for m in walk_mats:
 		m.set_shader_parameter("amount", minf(speed * 0.25, 1.0))
 		m.set_shader_parameter("step_", stride)
@@ -192,7 +289,7 @@ func _show_remote(dt: float) -> void:
 	model.rotation.x = lerpf(model.rotation.x, 0.0 if alive() and not swim else (-1.2 if alive() else -PI / 2), minf(1, dt * 6))
 	model.position.y = absf(sin(stride)) * 0.04 * minf(speed * 0.3, 1.0) + (0.9 if swim else 0.0)
 	label.modulate = tint if alive() else Color(1, 0.4, 0.4)
-	_show_gun(alive() and flags & 2 != 0, swim)
+	_show_gun(alive() and admin_animal=="" and flags & 2 != 0, swim)
 
 ## Hält ein Mitspieler die Harpune, sieht man sie vor seiner Brust
 func _show_gun(on: bool, swim: bool) -> void:
@@ -271,6 +368,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		rotation.y -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.5, 1.5)
+	elif admin_animal!="":
+		return
 	elif not tavern_seat.is_empty():
 		if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_E:use()
 		return
@@ -481,7 +580,7 @@ func _key(k: Key) -> float:
 
 func _physics_process(dt: float) -> void:
 	var boat := game.boat_of(peer)
-	shape.disabled = not alive() or boat != null or game.aboard(peer) or admin_flying or game.poker_seats.has(peer)
+	shape.disabled = not alive() or boat != null or game.aboard(peer) or (admin_flying or AdminAnimals.sea(admin_animal)) or game.poker_seats.has(peer)
 	if not local:
 		if not game.visual:
 			position = net_pos
@@ -503,6 +602,8 @@ func _physics_process(dt: float) -> void:
 		var sp:=36.0 if active and _key(KEY_SHIFT)>0 else 13.0
 		position=(position+(wish+Vector3.UP*vertical).normalized()*sp*dt).clamp(Vector3(-3300,.4,-3300),Vector3(3300,175,3300))
 		velocity=Vector3.ZERO
+	elif AdminAnimals.sea(admin_animal) and alive():
+		_swim_animal(dt,wish,active)
 	elif on_ship:
 		if cannon_aim >= 0:
 			velocity = Vector3.ZERO
@@ -532,7 +633,11 @@ func _physics_process(dt: float) -> void:
 		if reel <= 0.0 and item() == "harpoon":
 			Sfx.play("empty")
 	drunk = maxf(0.0, drunk - dt) if alive() else 0.0
-	if active and not admin_flying and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	animal_attack_t-=dt
+	if active and admin_animal!="" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and animal_attack_t<=0.0:
+		animal_attack_t=1.0
+		game.srv_animal_attack.rpc_id(1)
+	if active and admin_animal=="" and ghost_type == "" and not building and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		if (cannon_aim < 0 and not item() in ["pistol", "harpoon"]) or not trigger_held:
 			attack()
 		trigger_held = true
@@ -816,6 +921,16 @@ var boat_yaw := INF      # Richtung des Boots beim letzten Mal
 
 var tide := 0.0          # Wasserhöhe beim letzten Schritt
 
+func _swim_animal(dt:float,wish:Vector3,active:bool)->void:
+	var vertical:=(_key(KEY_SPACE)-_key(KEY_CTRL)) if active else 0.0
+	var sp:=AdminAnimals.speed(admin_animal)*(1.5 if active and _key(KEY_SHIFT)>0 else 1.0)
+	var next:Vector3=(position+(wish+Vector3.UP*vertical).normalized()*sp*dt).clamp(Vector3(-3300,-20,-3300),Vector3(3300,0,3300))
+	var safe:=AdminAnimals.sea_position(game,admin_animal,next)
+	if safe.is_finite():
+		velocity=(safe-position)/maxf(dt,.001)
+		position=safe
+	else:velocity=Vector3.ZERO
+
 func _move(dt: float, wish: Vector3, active: bool) -> void:
 	var isle := game.isle_of(position)
 	if isle.state != Terrain.AWAKE and isle.from_mid(position) < Terrain.HALF * 1.4:   # der Boden entsteht gerade
@@ -824,6 +939,8 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 	var sp := 7.0 if sprint else 4.6
 	if hunger <= 0.0 or thirst <= 0.0:
 		sp = 3.4
+	if admin_animal!="":sp=AdminAnimals.speed(admin_animal)*(1.55 if sprint else 1.0)
+	var before_animal:=position
 	var level := game.water(position)
 	var rise := clampf((level - tide) / dt, -4.0, 4.0) if absf(level - tide) < 1.0 else 0.0
 	tide = level
@@ -854,7 +971,7 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 		position.y += rise * dt   # die Wellen tragen einen mit
 	elif is_on_floor():
 		if jump:
-			velocity.y = 5.6
+			velocity.y = 2.8 if admin_parrot else 5.6
 	else:
 		velocity.y -= 15.0 * dt
 	# Kleine Stufen wie die Kante eines Hausbodens ohne Sprung nehmen. Nur vor einer Wand, denn Schrägen läuft man
@@ -874,6 +991,9 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 			stepped = true
 	if not stepped:
 		move_and_slide()
+	if admin_animal=="snake" and game.height(position.x,position.z)<-.2:
+		position=before_animal
+		velocity=Vector3.ZERO
 	# Weit draussen trägt die Strömung Schwimmer zur Insel zurück, ausser das eigene Schiff ist nah
 	var over := isle.from_mid(position) - Terrain.LIMIT
 	edge_t -= dt
@@ -1330,7 +1450,8 @@ func _process(dt: float) -> void:
 	else:
 		_lean(null)
 	var v := Vector2(velocity.x, velocity.z).length()
-	if is_on_floor():
+	_animal_visual(dt,v)
+	if is_on_floor() and admin_animal=="":
 		var before := int(bob / PI)
 		bob += dt * v * 1.6
 		if int(bob / PI) != before and v > 1.0:
@@ -1343,13 +1464,13 @@ func _process(dt: float) -> void:
 	eating = maxf(0, eating - dt)
 	lift = lerpf(lift, 0.0, minf(1.0, dt * 12.0))
 	var down := 0.0 if alive() else 1.0
-	var spy := alive() and not building and item() == "spyglass" and raise <= 0.0 \
+	var spy := alive() and admin_animal=="" and not building and item() == "spyglass" and raise <= 0.0 \
 		and (scope_wish or (not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)))
 	scope = move_toward(scope, 1.0 if spy else 0.0, dt * 5.0)
-	hand.visible = scope < 0.6 and not admin_flying and tavern_seat.is_empty()
+	hand.visible = scope < 0.6 and admin_animal=="" and tavern_seat.is_empty()
 	cam.fov = lerpf(Cfg.fov, 11.0, smoothstep(0.4, 1.0, scope))
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
-	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift
+	cam.position.y = lerpf(cam.position.y - _lift_was, (.80 if admin_parrot and not admin_flying else (0.0 if AdminAnimals.sea(admin_animal) else (.7 if admin_animal!="" and not admin_flying else EYE))) - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift
 	_lift_was = lift
 	hand.position = Vector3(cos(bob) * 0.006, -absf(sin(bob)) * 0.01, kick * 0.05)
 	hand.rotation.x = kick * 0.12

@@ -721,6 +721,8 @@ func _remember(id: int) -> void:
 		var seat:Array=poker.seats[id]
 		var p:=poker.seat_at(seat[0],seat[1])
 		remembered=p+(p-poker.center(seat[0])).normalized()*.8+Vector3.UP*.15
+	if AdminAnimals.sea(str(s.get("admin_animal",""))):
+		remembered.y=water(remembered)-.85
 	if s.get("admin_flight",false):
 		var island:=isle_of(remembered)
 		remembered=Vector3(remembered.x,island.height(remembered.x,remembered.z)+.3,remembered.z) if island.state==Terrain.AWAKE and island.height(remembered.x,remembered.z)>0.0 else spawn_point(id)
@@ -1203,30 +1205,136 @@ func cl_harbor_admin(allowed:bool)->void:
 	if not allowed:admin_mode=false
 
 @rpc("authority","reliable")
-func cl_admin_mode(on:bool,flying:bool)->void:
+func cl_admin_mode(on:bool,flying:bool,bird:bool,kind:String="")->void:
 	admin_mode=on
-	if players.has(me):players[me].set_admin_flight(flying)
+	if players.has(me):players[me].set_animal_form((kind if kind!="" else ("parrot" if bird else "")) if on else "",on and flying)
 
-func _land_admin(id:int)->void:
+# Land only on valid dry terrain/structure below the current position. Never
+# pick a roof above the parrot or make it walk on the sea.
+func _admin_ground(id:int)->Vector3:
 	var p:Player=players.get(id)
-	if p==null:return
+	if p==null:return Vector3.INF
 	var at:=p.net_pos
 	var t:=isle_of(at)
-	if t.state==Terrain.AWAKE and t.height(at.x,at.z)>0.0:
-		var ray:=PhysicsRayQueryParameters3D.create(Vector3(at.x,180,at.z),Vector3(at.x,-5,at.z),Catalog.SOLID)
-		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
-		at.y=(hit.position.y if not hit.is_empty() else t.height(at.x,at.z))+.22
-	else:at=spawn_point(id)
-	p.set_admin_flight(false)
+	if t.state!=Terrain.AWAKE:return Vector3.INF
+	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*.25,Vector3(at.x,-5,at.z),Catalog.SOLID)
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or hit.position.y<=water(at)+.05 or hit.normal.y<.55:return Vector3.INF
+	return hit.position+Vector3.UP*.12
+
+func _land_admin(id:int)->void:
+	if not players.has(id):return
+	var at:=_admin_ground(id)
+	if not at.is_finite():at=spawn_point(id)
 	_put(id,at)
+
+func _admin_form(id:int,bird:bool,flying:bool)->void:
+	_set_animal_form(id,"parrot" if bird else "",flying)
+
+func _set_animal_form(id:int,kind:String,flying:bool=false)->void:
+	var s:Dictionary=stats[id]
+	s.admin_animal=kind
+	s.admin_parrot=kind=="parrot"
+	s.admin_flight=s.admin_parrot and flying
+	players[id].set_animal_form(kind,s.admin_flight)
+	_one(id,"cl_admin_mode",[s.get("admin_mode",false),s.admin_flight,s.admin_parrot,kind])
+
+func _animal_kind(id:int)->String:
+	return str(stats.get(id,{}).get("admin_animal","")) if can_edit_harbor(id) else ""
+
+func _animal_invulnerable(id:int)->bool:
+	return AdminAnimals.FORMS.has(_animal_kind(id))
+
+func _exit_animal(id:int)->void:
+	var kind:String=stats[id].get("admin_animal","")
+	if stats[id].get("admin_flight",false):_land_admin(id)
+	elif AdminAnimals.sea(kind):
+		var at:Vector3=players[id].net_pos
+		at.y=water(at)-.85
+		_put(id,at)
+
+# Transformations are only accepted for authenticated active administrators.
+# From land, a marine form moves to safe nearby water; if none exists, reject.
+@rpc("any_peer","call_local","reliable")
+func srv_admin_animal(kind:String)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id):return
+	if kind=="":
+		_exit_animal(id)
+		_set_animal_form(id,"")
+		return
+	if not AdminAnimals.FORMS.has(kind) or aboard(id) or boat_of(id)!=null:return
+	var p:Vector3=players[id].net_pos
+	if AdminAnimals.sea(kind):
+		var at:=AdminAnimals.sea_position(self,kind,p)
+		if not at.is_finite():
+			var t:=isle_of(p)
+			var angle:=t.angle_of(p)
+			var nearest:=INF
+			for i in 16:
+				for distance in [12.0,28.0,48.0]:
+					var candidate:=t.coast_at(angle+TAU*i/16.0,distance)
+					candidate.y=-2.5
+					if absf(candidate.x)>3300 or absf(candidate.z)>3300:continue
+					var safe:=AdminAnimals.sea_position(self,kind,candidate)
+					if safe.is_finite() and p.distance_squared_to(safe)<nearest:
+						nearest=p.distance_squared_to(safe)
+						at=safe
+		if not at.is_finite():
+			_tell(id,"Hier ist kein ausreichend tiefes Wasser für dieses Tier.")
+			return
+		_put(id,at)
+	elif kind!="parrot":
+		if stats[id].get("admin_flight",false) or AdminAnimals.sea(_animal_kind(id)) or height(p.x,p.z)<-.2:
+			_land_admin(id)
+	_set_animal_form(id,kind,kind=="parrot")
+
+@rpc("any_peer","call_local","reliable")
+func srv_animal_attack()->void:
+	var id:=_acting()
+	var kind:=_animal_kind(id)
+	if id==0 or not AdminAnimals.FORMS.has(kind):return
+	var s:Dictionary=stats[id]
+	if s.hit_t>0.0:return
+	var p:Player=players[id]
+	if neutral_at(p.net_pos):return
+	s.hit_t=1.0
+	var reach:float=AdminAnimals.FORMS[kind][4]
+	var damage:float=AdminAnimals.FORMS[kind][3]
+	var origin:=p.net_pos+Vector3.UP*(0.0 if AdminAnimals.sea(kind) else (.9 if s.get("admin_flight",false) else .45))
+	var direction:=Vector3(0,0,-1).rotated(Vector3.RIGHT,clampf(p.net_pitch,-1.5,1.5)).rotated(Vector3.UP,p.net_yaw)
+	var victim:=0
+	var closest:=reach
+	for other in players:
+		if other==id or not stats[other].alive or neutral_at(players[other].net_pos) or _animal_invulnerable(other):continue
+		var target:Vector3=players[other].net_pos+Vector3.UP*(0.0 if _animal_kind(other)!="" else .85)
+		var delta:=target-origin
+		var length:=delta.length()
+		if length>closest or (length>.2 and direction.dot(delta.normalized())<.35):continue
+		var ray:=PhysicsRayQueryParameters3D.create(origin,target,Catalog.SOLID)
+		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():continue
+		victim=other
+		closest=length
+	_all("cl_animal_strike",[id])
+	if victim!=0:
+		hurt_player(victim,damage,origin,"wurde von einem %s angegriffen"%AdminAnimals.FORMS[kind][0])
+		return
+	for guard in battle.guards.values():
+		var delta:Vector3=guard.position-origin
+		if delta.length()<=reach and not neutral_at(guard.position) and (delta.length()<.2 or direction.dot(delta.normalized())>.35):
+			battle.hurt_guard(id,guard.id,damage,reach)
+			break
+
+@rpc("authority","reliable")
+func cl_animal_strike(id:int)->void:
+	if players.has(id):players[id].animal_strike()
 
 func _set_admin(id:int,on:bool)->void:
 	if not stats.has(id):return
 	var s:Dictionary=stats[id]
-	if not on and s.get("admin_flight",false):_land_admin(id)
+	if not on:_exit_animal(id)
 	s.admin_mode=on
-	if not on:s.admin_flight=false
-	_one(id,"cl_admin_mode",[on,s.get("admin_flight",false)])
+	_set_animal_form(id,str(s.get("admin_animal","")) if on else "",on and s.get("admin_flight",false))
 
 @rpc("any_peer","call_local","reliable")
 func srv_admin_mode(on:bool)->void:
@@ -1234,16 +1342,28 @@ func srv_admin_mode(on:bool)->void:
 	if id==0 or not is_admin(id):return
 	_set_admin(id,on)
 
+# F3 transforms to a bird and starts flight, or returns to the human form.
 @rpc("any_peer","call_local","reliable")
 func srv_admin_fly(on:bool)->void:
 	var id:=_acting()
 	if id==0 or not can_edit_harbor(id):return
 	if on and (aboard(id) or boat_of(id)!=null):return
 	var s:Dictionary=stats[id]
-	if not on and s.get("admin_flight",false):_land_admin(id)
-	s.admin_flight=on
-	players[id].set_admin_flight(on)
-	_one(id,"cl_admin_mode",[true,on])
+	if not on:_exit_animal(id)
+	_admin_form(id,on,on)
+
+# F9 toggles locomotion without transforming. Landing requests are validated.
+@rpc("any_peer","call_local","reliable")
+func srv_admin_bird_walk(walk:bool)->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or not stats[id].get("admin_parrot",false):return
+	if walk:
+		var at:=_admin_ground(id)
+		if not at.is_finite():
+			_tell(id,"Hier kannst du nicht landen. Fliege über festen Boden.")
+			return
+		_put(id,at)
+	_admin_form(id,true,not walk)
 
 func _account_of(id: int) -> int:
 	return int(stats[id].pid.trim_prefix("konto:")) if stats.has(id) and stats[id].pid.begins_with("konto:") else 0
@@ -1422,6 +1542,8 @@ func _peer_left(id: int) -> void:
 	if not roster.has(id):
 		return
 	poker.leave(id,true)
+	prank_last.erase(id)
+	prank_target_last.erase(id)
 	if stats[id].get("admin_flight",false):
 		var at:Vector3=players[id].net_pos
 		var t:=isle_of(at)
@@ -2140,6 +2262,7 @@ func cl_say(text: String, col: Color) -> void:
 # --- Takt -----------------------------------------------------------------------
 
 func _process(dt: float) -> void:
+	_prank_visual_tick(dt)
 	if not roster.is_empty():
 		clock += dt
 		watch_t -= dt
@@ -2195,6 +2318,7 @@ func _gulls(dt: float, p: Player, t: Terrain) -> void:
 func _physics_process(dt: float) -> void:
 	if not is_server:
 		return
+	_prank_tick(dt)
 	second_t -= dt
 	if second_t <= 0.0:
 		second_t = 1.0
@@ -2629,6 +2753,17 @@ func _players_tick(dt: float) -> void:
 					var isle := isle_of(ship_.position)
 					_tell(id, "Euer Schiff liegt noch %s. Die Seekarte (M) zeigt es, mit dem Fischerboot kommt ihr hin." % ("bei „%s“" % isle_name(isle) if isle.from_mid(ship_.position) < Isles.DOZE else "auf See"), Color(1, 0.75, 0.5))
 			continue
+		# Only active animal forms are protected. Keep normal vitals unchanged.
+		if _animal_invulnerable(id):
+			var kind:=_animal_kind(id)
+			if AdminAnimals.sea(kind):
+				var at:Vector3=players[id].net_pos
+				var safe:=AdminAnimals.sea_position(self,kind,at)
+				if not safe.is_finite():
+					_set_animal_form(id,"")
+					_land_admin(id)
+				elif absf(safe.y-at.y)>.15:_put(id,safe)
+			continue
 		# Luft reicht beim Tauchen für 35 Sekunden
 		if players[id].net_pos.y + Player.EYE < water(players[id].net_pos) - 0.05:
 			s.air = maxf(0.0, s.air - dt * 100.0 / 35.0)
@@ -2649,6 +2784,7 @@ func _players_tick(dt: float) -> void:
 			s.hp = minf(100.0, s.hp + dt * 1.2)
 
 func _die(id: int, how: String) -> void:
+	if _animal_invulnerable(id):return
 	poker.leave(id)
 	if stats[id].get("admin_mode",false):_set_admin(id,false)
 	_leave_boat(id)
@@ -2659,6 +2795,7 @@ func _die(id: int, how: String) -> void:
 	_say_crew(stats[id].crew, "%s %s." % [roster[id].name, how], Color(1, 0.5, 0.4))
 
 func hurt_player(id: int, dmg: float, from: Vector3, how := "wurde von einer Krabbe besiegt") -> void:
+	if _animal_invulnerable(id):return
 	if players.has(id) and (neutral_at(players[id].net_pos) or neutral_at(from)):
 		return
 	var s: Dictionary = stats.get(id, {})
@@ -2688,7 +2825,7 @@ func _fires(dt: float) -> void:
 @rpc("any_peer", "call_local", "unreliable_ordered")
 func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> void:
 	var p: Player = players.get(_sender())
-	if not is_server or p == null or not pos.is_finite():
+	if not is_server or p == null or not pos.is_finite() or not is_finite(yaw) or not is_finite(pitch):
 		return
 	if poker.seated(p.peer):
 		var seat:Array=poker.seats[p.peer]
@@ -2700,6 +2837,27 @@ func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> 
 			p.deck = pos.clamp(Vector3(-3.4, 0, -10.4), Vector3(3.4, 16, 10.4))
 		p.net_pos = ship_of(p.peer).to_global(p.deck)
 	elif not flags & 1:
+		var kind:=_animal_kind(p.peer)
+		if AdminAnimals.sea(kind):
+			var at:=AdminAnimals.sea_position(self,kind,pos.clamp(Vector3(-3300,-20,-3300),Vector3(3300,0,3300)))
+			if not at.is_finite():
+				_put(p.peer,p.net_pos)
+				return
+			# The client predicts these same boundaries. Also reject a path across
+			# dry ground even if a forged endpoint is in water on the other side.
+			var jump:=p.net_pos.distance_to(at)
+			if jump>6.0:
+				_put(p.peer,p.net_pos)
+				return
+			for i in range(1,ceili(jump)+1):
+				if not AdminAnimals.sea_position(self,kind,p.net_pos.lerp(at,float(i)/maxf(1.0,ceilf(jump)))).is_finite():
+					_put(p.peer,p.net_pos)
+					return
+			if pos.distance_to(at)>.2:_put(p.peer,at)
+			pos=at
+		elif kind=="snake" and height(pos.x,pos.z)<-.2:
+			_put(p.peer,p.net_pos)
+			return
 		p.net_pos = pos.clamp(Vector3(-3300, -20, -3300), Vector3(3300, 180 if stats[p.peer].get("admin_flight",false) and can_edit_harbor(p.peer) else 60, 3300))
 	p.net_yaw = yaw
 	p.net_pitch = pitch
@@ -2712,7 +2870,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0) | (8 if s.get("admin_parrot",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air, _animal_kind(id)])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -2756,7 +2914,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 			p.net_yaw = e[2]
 			p.net_pitch = e[3]
 			p.flags = e[4]
-			p.set_admin_flight(bool(e[4]&4))
+			p.set_animal_form(str(e[9]) if e.size()>9 else ("parrot" if e[4]&8 else ""),bool(e[4]&4))
 	if is_server or terrain == null:
 		return
 	var seen := {}
@@ -3631,7 +3789,7 @@ func srv_scoop(pos: Vector3, sel: int) -> void:
 func srv_use(tid: int, sel: int) -> void:
 	var id := _acting()
 	var t: Thing = things.get(tid)
-	if id == 0 or not _reach(id, t):
+	if id == 0 or _animal_kind(id)!="" or not _reach(id, t):
 		return
 	var s: Dictionary = stats[id]
 	var item := _held(id, sel)
@@ -4193,7 +4351,7 @@ func _poker_actor()->int:
 @rpc("any_peer","call_local","reliable")
 func srv_poker_seat(table:int,seat:int=-1)->void:
 	var id:=_poker_actor()
-	if id!=0:poker.sit(id,table,seat)
+	if id!=0 and _animal_kind(id)=="":poker.sit(id,table,seat)
 
 @rpc("any_peer","call_local","reliable")
 func srv_poker_leave()->void:
@@ -4239,3 +4397,131 @@ func cl_poker_seats(list:Dictionary)->void:
 func cl_poker_view(info:Dictionary)->void:
 	poker_view=info
 	poker_changed.emit()
+
+# --- Parrot prank: a strictly cosmetic, server-authoritative falling projectile.
+const PRANK_COOLDOWN:=3.0
+const PRANK_GRAVITY:=12.0
+const PRANK_TTL:=7.0
+var prank_next:=1
+var prank_drops:={}
+var prank_visuals:={}
+var prank_last:={}
+var prank_target_last:={}
+var prank_screen_until:=0.0
+
+@rpc("any_peer","call_local","reliable")
+func srv_parrot_prank()->void:
+	var id:=_acting()
+	if id==0 or not can_edit_harbor(id) or _animal_kind(id)!="parrot" or not stats[id].get("admin_flight",false):return
+	var now:=Time.get_ticks_msec()/1000.0
+	if now-float(prank_last.get(id,-100.0))<PRANK_COOLDOWN or prank_drops.size()>=24:return
+	var p:Vector3=players[id].net_pos
+	if not p.is_finite():return
+	prank_last[id]=now
+	var n:=prank_next
+	prank_next+=1
+	var at:=p+Vector3.UP*.60
+	prank_drops[n]={"owner":id,"pos":at,"velocity":Vector3.DOWN*1.5,"age":0.0}
+	_all("cl_prank_drop",[n,at])
+
+func _prank_tick(dt:float)->void:
+	for n in prank_drops.keys():
+		var d:Dictionary=prank_drops[n]
+		var before:Vector3=d.pos
+		d.age+=dt
+		d.velocity+=Vector3.DOWN*PRANK_GRAVITY*dt
+		var after:Vector3=d.pos+d.velocity*dt
+		var ray:=PhysicsRayQueryParameters3D.create(before,after,Catalog.SOLID)
+		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+		var distance:=before.distance_to(after)
+		var at:=after
+		var impact:=false
+		if not hit.is_empty():
+			at=hit.position
+			distance=before.distance_to(at)
+			impact=true
+		var water_y:=water(after)
+		if before.y>=water_y and after.y<=water_y:
+			var surface:=Vector3(after.x,water_y,after.z)
+			if before.distance_to(surface)<distance:
+				at=surface
+				distance=before.distance_to(surface)
+				impact=true
+		var victim:=0
+		for id in stats:
+			if id==d.owner or not stats[id].alive or not players.has(id):continue
+			var target:Vector3=players[id].net_pos+Vector3.UP*1.35
+			if poker.seated(id):target.y-=.40
+			var q:=Geometry3D.get_closest_point_to_segment(target,before,after)
+			if q.distance_to(target)<.63 and before.distance_to(q)<=distance:
+				victim=id
+				at=q
+				distance=before.distance_to(q)
+				impact=true
+		if impact:
+			prank_drops.erase(n)
+			var now:=Time.get_ticks_msec()/1000.0
+			if victim!=0 and now-float(prank_target_last.get(victim,-100.0))<6.0:victim=0
+			if victim!=0:prank_target_last[victim]=now
+			_all("cl_prank_impact",[n,at,victim])
+			if victim!=0 and stats.has(d.owner):_tell(d.owner,"Volltreffer! Papageienpost zugestellt.",Style.GLOW)
+		elif d.age>=PRANK_TTL or after.y<-5:
+			prank_drops.erase(n)
+			_all("cl_prank_impact",[n,after,0])
+		else:d.pos=after
+
+@rpc("authority","reliable")
+func cl_prank_drop(n:int,at:Vector3)->void:
+	if not visual:return
+	var node:=Node3D.new()
+	node.position=at
+	var mesh:=MeshInstance3D.new()
+	var shape:=SphereMesh.new()
+	shape.radius=.11
+	shape.height=.27
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=Color("#e7e4c4")
+	mat.roughness=.85
+	shape.material=mat
+	mesh.mesh=shape
+	node.add_child(mesh)
+	add_child(node)
+	prank_visuals[n]={"node":node,"v":Vector3.DOWN*1.5,"age":0.0}
+
+func _prank_visual_tick(dt:float)->void:
+	for n in prank_visuals.keys():
+		var v:Dictionary=prank_visuals[n]
+		v.age+=dt
+		v.v+=Vector3.DOWN*PRANK_GRAVITY*dt
+		if not is_instance_valid(v.node) or v.age>PRANK_TTL+1:
+			if is_instance_valid(v.node):v.node.queue_free()
+			prank_visuals.erase(n)
+		else:v.node.position+=v.v*dt
+
+@rpc("authority","reliable")
+func cl_prank_impact(n:int,at:Vector3,victim:int)->void:
+	if prank_visuals.has(n):
+		var node:Node3D=prank_visuals[n].node
+		prank_visuals.erase(n)
+		if is_instance_valid(node):node.queue_free()
+	if not visual:return
+	fx.puff(at,Color("#dfdcc0"),12)
+	if victim==me:
+		prank_screen_until=Time.get_ticks_msec()/1000.0+2.6
+		message.emit("Ein Papagei hat dir einen Gruß hinterlassen!",Style.GLOW)
+	elif victim!=0 and players.has(victim):
+		var target:Player=players[victim]
+		var stain:=MeshInstance3D.new()
+		var shape:=SphereMesh.new()
+		shape.radius=.19
+		shape.height=.05
+		var mat:=StandardMaterial3D.new()
+		mat.albedo_color=Color("#e0ddbd")
+		shape.material=mat
+		stain.mesh=shape
+		stain.position=Vector3(0,1.55 if not poker_seats.has(victim) else 1.15,.06)
+		target.add_child(stain)
+		var ref:WeakRef=weakref(stain)
+		get_tree().create_timer(4.0).timeout.connect(func():
+			var mark=ref.get_ref()
+			if is_instance_valid(mark):mark.queue_free())
