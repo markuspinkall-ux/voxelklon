@@ -161,12 +161,15 @@ static func stock(t: Terrain) -> Array:
 		out.append_array(NavyOutpost.loot_spots(t))
 	else:
 		put.call("chest", 3 if t.form.kind == 3 else rng.randi_range(1, 3), 1.1, 30.0, 9.0)
-	put.call("palm", 26 * size * k.palm + 3, 0.9, 1.7, 4.5)
-	put.call("palm", 34 * size * k.palm, 1.7, 30.0, 4.5)
-	put.call("bamboo", 20 * size * k.bamboo, 1.5, 30.0, 3.4)
+	var greenery := 1.9 if t.form.has("navy") else 1.0
+	if t.form.has("navy"):
+		out.append_array(NavyOutpost.gardens(t))
+	put.call("palm", (26 * size * k.palm + 3)*greenery, 0.9, 1.7, 4.5)
+	put.call("palm", 34 * size * k.palm * greenery, 1.7, 30.0, 4.5)
+	put.call("bamboo", 20 * size * k.bamboo * greenery, 1.5, 30.0, 3.4)
 	put.call("pile", 12 * size * k.pile + 1, 1.0, 30.0, 5.0)
 	put.call("ore_pile", (5 if t.form.kind == 1 else 3) * size, 1.4, 30.0, 5.0)
-	put.call("tuft", 60 * size * k.tuft, 1.6, 30.0, 2.4)
+	put.call("tuft", 60 * size * k.tuft * (1.4 if t.form.has("navy") else 1.0), 1.6, 30.0, 2.4)
 	put.call("p_stone", 20 * size, 0.5, 30.0, 2.4)
 	put.call("p_wood", 14 * size, 0.3, 1.2, 2.6)
 	put.call("p_coconut", 12 * size * k.palm, 0.5, 5.0, 2.4)

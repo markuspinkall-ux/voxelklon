@@ -123,12 +123,14 @@ func coast_at(angle: float, out: float) -> Vector3:
 	var d := mid + Vector2.from_angle(angle) * (shore(angle) + out)
 	return at(d.x, d.y)
 
+var navy_revision := 0
+
 func pack() -> Dictionary:
 	var b := PackedByteArray()
 	b.resize(N * N * 2)
 	for i in N * N:
 		b.encode_s16(i * 2, roundi(heights[i] * 100))
-	var out := {"h": b, "look": look, "mine": mine}
+	var out := {"h": b, "look": look, "mine": mine, "navy_revision":navy_revision}
 	if not pits.is_empty():
 		out.pits = pits.pack()
 	return out
@@ -138,6 +140,7 @@ func unpack(d: Dictionary) -> void:
 	for i in N * N:
 		heights[i] = d.h.decode_s16(i * 2) / 100.0
 	look = d.look
+	navy_revision = d.get("navy_revision",0)
 	mine = d.get("mine", {})
 	pits.unpack(d.get("pits", PackedByteArray()))
 	late.clear()
@@ -821,7 +824,7 @@ func _flora(calm: bool) -> void:
 			for i in mats.size():
 				looks[k].surface_set_material(i, mats[i])
 		var tiles := {}
-		for n in e[1]:
+		for n in roundi(e[1]*(1.35 if form.has("navy") else 1.0)):
 			if n % 40 == 0 and not await _breathe(calm):
 				return
 			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 74.0

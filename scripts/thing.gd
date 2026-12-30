@@ -94,6 +94,12 @@ func setup(d: Array, visual: bool) -> void:
 		var b := BoxShape3D.new()
 		b.size = c[1]
 		door_shape = _shape(b, c[0])
+	if type == "h_pier":
+		for x in [-1.4,1.4]:
+			for z in [-1.4,1.4]:
+				var post := BoxShape3D.new()
+				post.size = Vector3(.20,4.8,.20)
+				_shape(post,Vector3(x,-2.4,z))
 	for k in ["hull", "hull_z"]:
 		if def.has(k) and fit.is_empty():
 			var v := ConvexPolygonShape3D.new()
@@ -142,6 +148,10 @@ static func make_model(t: String) -> Node3D:
 	if t == "ship":
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
 			mi.scale *= ShipDeck.SIZE
+	if t == "h_pier":
+		var legs := Catalog.scene("house#h_stilts")
+		legs.scale.y = 2.0
+		m.add_child(legs)
 	if t == "h_doorway":
 		m.add_child(_leaf())
 	return m

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.20.2",
+    "titel": "Befestigte Marinestädte und Bootsstege",
+    "neu": [
+      "Bootssteg: Bausystem mit B öffnen, P wählen, am Ufer beginnen und die 3-Meter-Holzmodule über flaches Wasser verlängern. Sechs Holz pro Modul.",
+      "Fort Crown und Port Royal Navy: je 13 begehbare Gebäude, Stadtmauer mit vier Toren, neue Loot-Räume und gepflasterte Straßen."
+    ],
+    "verbessert": [
+      "Mehr Palmen, Bambus, Vegetation und Gebäudedetails mit vorhandenen Spiel-Assets.",
+      "Barbar heißt jetzt Freibeuter, Zwerg heißt Bootsmann; gespeicherte Charaktere behalten ihre Modelle."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.20.1",
     "titel": "Einhandsegler und Steuerrad",
     "neu": [

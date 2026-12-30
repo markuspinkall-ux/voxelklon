@@ -250,6 +250,32 @@ func _awake(nr: int) -> void:
 		for e in finds:
 			list.append([next_id, e[0], e[1], e[2], 1.0, 0, null, 0])
 			next_id += 1
+	if t.form.has("navy") and t.navy_revision < NavyOutpost.REVISION:
+		if not t.fresh:
+			for o in list:
+				if o[1] not in ["palm","bamboo","tuft","pile","ore_pile"]:
+					continue
+				var local:Vector2=Vector2(o[2].x,o[2].z)-t.mid
+				if not NavyOutpost.occupied(t,local,.6):
+					continue
+				for i in 32:
+					var d:=local.normalized().rotated((i%8-4)*.12)
+					var candidate:=d*(43.0+floori(i/8.0)*3.0)
+					var at:=t.at(t.mid.x+candidate.x,t.mid.y+candidate.y)
+					if at.y>=1.5 and not list.any(func(other):return other[2].distance_to(at)<3.0):
+						o[2]=at
+						break
+			# Preserve saved chests and player structures; supplement new loot
+			# and plants once, never reset a previously visited island.
+			for e in Isles.stock(t):
+				if e[0] not in ["navy_chest","palm","bamboo"]:
+					continue
+				var clearance := .8 if e[0]=="navy_chest" else 3.0
+				if list.any(func(o): return o[2].distance_to(e[1])<clearance):
+					continue
+				list.append([next_id,e[0],e[1],e[2],float(Catalog.thing(e[0]).get("hp",1)),0,null,0])
+				next_id+=1
+		t.navy_revision=NavyOutpost.REVISION
 	t.known = true
 	t.found = []
 	t.stored = []
@@ -3736,7 +3762,7 @@ func _shed(t: Thing) -> void:
 			if k.type == "hammock" and t.id in k.data.walls:
 				for e in _pack_up(k):
 					_spawn("p_" + e, k.position + Vector3.DOWN * (Catalog.HANG_H - 0.05), k.rotation.y)
-	if t.type == "h_floor":
+	if t.type in ["h_floor","h_pier"]:
 		for k in things.values():
 			if k.def.kind in ["fire", "desk", "furnace", "box"] and absf(k.position.y - t.position.y) < 0.4 and absf(k.position.x - t.position.x) < 2.0 and absf(k.position.z - t.position.z) < 2.0:
 				_spill(k.data if k.type == "box" else [], at(k.position.x, k.position.z))

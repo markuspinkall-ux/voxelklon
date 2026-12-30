@@ -12,6 +12,9 @@ static func places(things: Dictionary, type: String, near: Vector3) -> Array:
 		var xf := Transform3D(Basis(Vector3.UP, t.rotation.y), t.position)
 		var put := func(p: Vector3, turn: float) -> void: out.append([xf * p, wrapf(t.rotation.y + turn, -PI, PI), t.id])
 		match [t.def.slot, slot]:
+			["pier","pier"]:
+				for k in 4:
+					put.call(Vector3(0,0,Catalog.CELL).rotated(Vector3.UP,k*PI/2),0.0)
 			["floor", "floor"]:
 				for k in 4:
 					put.call(Vector3(0, 0, Catalog.CELL).rotated(Vector3.UP, k * PI / 2), 0.0)
@@ -68,6 +71,14 @@ static func _covers(t: Thing, type: String, yaw: float) -> bool:
 ## Platz zum Blick: eine Lücke, in die sich das Teil einpasst, sonst der eingerastete Platz, der dem Sehstrahl am
 ## nächsten liegt, sonst freier Boden. seen: Entfernung bis zum ersten Hindernis
 static func aim(game: Game, type: String, from: Vector3, dir: Vector3, hit: Vector3, yaw: float, seen := 7.0) -> Dictionary:
+	if type=="h_pier":
+		var dock := snap(game,type,from,dir,yaw)
+		if not dock.is_empty():
+			return dock
+		var far := clampf((PIER_Y-from.y)/dir.y,1.0,7.0) if dir.y<-.02 else 4.5
+		var p := from+dir*far
+		p.y=PIER_Y
+		return {"pos":p,"yaw":yaw,"parent":0}
 	var fits := Fit.bends(type)
 	if fits != "":
 		var gap := Fit.find(game.things, fits, from, dir, seen)
@@ -208,7 +219,7 @@ static func fall(game: Game, tid: int) -> Array:
 			for c in places(rest, k.type, k.position):
 				if c[2] != k.id and c[0].distance_to(k.position) < 0.05 and not _hangs_on(on, c[2], k.id):
 					hold = c[2]
-			if hold != 0 or (k.type == "h_floor" and k.position.y - game.height(k.position.x, k.position.z) < 1.8):
+			if hold != 0 or (k.type == "h_floor" and k.position.y - game.height(k.position.x, k.position.z) < 1.8) or (k.type == "h_pier" and _pier_ground(game,k.position,k.rotation.y,true) == ""):
 				on[k.id] = hold
 			else:
 				rest.erase(k.id)
@@ -294,6 +305,12 @@ static func _ground(game: Game, p: Vector3, yaw: float) -> Array:
 static func check(game: Game, type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, fit := PackedVector2Array()) -> String:
 	if pos.distance_to(who) > 9.0:
 		return "Zu weit weg."
+	if type=="h_pier":
+		return _pier_check(game,pos,yaw,parent)
+	if type=="h_floor":
+		for t in game.things.values():
+			if t.type=="h_pier" and absf(pos.y-t.position.y)<.3 and _pier_overlap(pos,yaw,t):
+				return "Hier steht schon ein Bootssteg."
 	if not fit.is_empty() and Catalog.THINGS[type].slot != "stone":
 		return _floor_fits(game, pos, yaw, fit) if type == "h_floor" else ""
 	if taken(game.things, type, pos, yaw):
@@ -339,4 +356,54 @@ static func _floor_fits(game: Game, pos: Vector3, yaw: float, fit: PackedVector2
 	for t in game.things.values():
 		if t.def.kind in ["node", "spring", "fire", "furnace", "chest"] and not t.def.has("soft") and absf(t.position.y - pos.y) < 2.0 and Fit.holds(fit, Fit.flat(f, t.position), 1.2 if t.def.kind == "spring" else 0.35):
 			return "%s steht im Weg." % t.def.name
+	return ""
+
+
+const PIER_Y := .65
+
+static func _pier_ground(game: Game,pos: Vector3,yaw: float,root: bool) -> String:
+	var g := _ground(game,pos,yaw)
+	if absf(pos.y-PIER_Y)>.045:
+		return "Der Steg muss über dem Wasser liegen."
+	if g[0]<PIER_Y-4.7:
+		return "Hier ist das Wasser zu tief für die Holzpfähle."
+	if g[1]>PIER_Y+.07:
+		return "Der Hang ist im Weg."
+	if root and g[1]<.28:
+		return "Beginne am Ufer oder verlängere einen Steg."
+	return ""
+
+static func _pier_poly(pos: Vector3,yaw: float) -> PackedVector2Array:
+	var poly := PackedVector2Array()
+	for c in [Vector3(-1.5,0,-1.5),Vector3(1.5,0,-1.5),Vector3(1.5,0,1.5),Vector3(-1.5,0,1.5)]:
+		var q:Vector3=pos+c.rotated(Vector3.UP,yaw)
+		poly.append(Vector2(q.x,q.z))
+	return poly
+
+static func _pier_overlap(pos: Vector3,yaw: float,t: Thing) -> bool:
+	for p in Geometry2D.intersect_polygons(_pier_poly(pos,yaw),_pier_poly(t.position,t.rotation.y)):
+		if absf(Fit.area(p))>.06:
+			return true
+	return false
+
+static func _pier_check(game: Game,pos:Vector3,yaw:float,parent:int) -> String:
+	var why := _pier_ground(game,pos,yaw,parent==0)
+	if why!="":
+		return why
+	if parent!=0:
+		var connected:=false
+		for c in places(game.things,"h_pier",pos):
+			if c[2]==parent and c[0].distance_to(pos)<.05 and absf(angle_difference(c[1],yaw))<.02:
+				connected=true
+		if not connected:
+			return "Der Steg muss an einem vorhandenen Steg einrasten."
+	for t in game.things.values():
+		if t.type in ["h_floor","h_pier"] and absf(t.position.y-pos.y)<.4 and _pier_overlap(pos,yaw,t):
+			return "Hier steht schon ein Bauteil."
+		if t.def.kind=="ship" and ShipDeck.gap(t.position,t.rotation.y,pos)<2.2:
+			return "Das Schiff steht im Weg."
+		if t.def.kind in ["node","spring","fire","furnace","chest","boat","box"] and not t.def.has("soft"):
+			var d:Vector3=(t.position-pos).rotated(Vector3.UP,-yaw)
+			if absf(d.x)<1.9 and absf(d.z)<1.9 and absf(d.y)<3.0:
+				return "%s steht im Weg."%t.def.name
 	return ""

@@ -24,9 +24,9 @@ var label: Label3D
 static func post(hour: float, slot_: int, phase: int) -> Vector2:
 	var route := [Vector2(-9,-1),Vector2(-5,5),Vector2(5,5),Vector2(9,-1)]
 	if hour >= 22.0 or hour < 6.0:
-		return Vector2(-11,-1.0+slot_*2.0) if slot_<2 else Vector2(8.0,-2.0+(slot_-2)*3.0)
+		return Vector2(-6,-1.0+slot_*2.0) if slot_<2 else Vector2(6.0,-2.0+(slot_-2)*3.0)
 	if hour >= 18.0:
-		return Vector2(-9.0+slot_*4.0,7.0)
+		return Vector2(-6.0+slot_*4.0,7.0)
 	if hour < 9.0:
 		return Vector2(-6.0+slot_*4.0,0.0)
 	return route[(slot_+phase)%route.size()]

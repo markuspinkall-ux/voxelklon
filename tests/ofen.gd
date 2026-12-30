@@ -170,7 +170,7 @@ func _ready() -> void:
 		var list := Isles.stock(t)
 		var found := list.filter(func(e): return kinds.has(e[0]))
 		if t.form.has("navy"):
-			check(found.is_empty() and list.filter(func(e): return e[0]=="navy_chest").size()==8, "%s: bewohnter Marineposten mit acht Truhen statt Skelett" % t.form.name)
+			check(found.is_empty() and list.filter(func(e): return e[0]=="navy_chest").size()==NavyOutpost.loot_spots(t).size(), "%s: bewohnter Marineposten mit Loot statt Skelett" % t.form.name)
 			continue
 		if found.size() != 1:
 			check(false, "%s hat %d Skelette" % [t.form.name, found.size()])
