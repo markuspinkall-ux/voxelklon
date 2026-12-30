@@ -61,12 +61,17 @@ func _gear() -> void:
 		if g.bag.item_at(i) == "fish_cooked":
 			at = i
 	b.srv_store("in", at)
-	check(g.bag.count("fish_cooked") == 0 and s.data.store[0] == ["fish_cooked", 5], "Essen eingelagert")
-	b.srv_store("swap", 0)
-	check(g.bag.slots[Inv.HAND] == ["fish_cooked", 5] and s.data.store[0] == null, "Mit der Maus herausgenommen")
-	b.srv_store("swap", 7)
-	b.srv_store("out", 7)
-	check(g.bag.count("fish_cooked") == 5 and s.data.store[7] == null, "In den Rucksack geholt")
+	check(g.bag.count("fish_cooked")==5, "Essen darf nicht in die Vorratskiste")
+	var old_store:Array=[]
+	old_store.resize(Battle.STORE)
+	old_store[0]=["fish_cooked",5]
+	b._change(s,{"store":old_store})
+	b.srv_store("swap",0)
+	check(g.bag.slots[Inv.HAND]==["fish_cooked",5] and s.data.store[0]==null,"Altes Essen bleibt entnehmbar")
+	b.srv_store("swap",7)
+	check(g.bag.slots[Inv.HAND]==["fish_cooked",5] and s.data.store[7]==null,"Altes Essen kann nicht wieder eingelagert werden")
+	g.srv_inv("close",0)
+	check(g.bag.count("fish_cooked")==10,"Altes Essen wurde gerettet")
 	b.srv_store("out", 99)
 	b.srv_store("in", -4)
 	var own: Inv = g.stats[1].inv

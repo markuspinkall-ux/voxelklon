@@ -56,7 +56,7 @@ static func supplies(s: Thing,item: String) -> int:
 	var n:=0
 	var stores:Array=[s.data.get("store",[])]
 	for box in s.data.get("boxes",[]):
-		stores.append(box[3])
+		if Crate.kind(box)!="brine_barrel":stores.append(box[3])
 	for store in stores:
 		for e in store:
 			if e!=null and e[0]==item:
@@ -70,7 +70,7 @@ static func spend_supply(s:Thing,item:String,n:int) -> Dictionary:
 	var boxes:Array=s.data.get("boxes",[]).duplicate(true)
 	var stores:Array=[store]
 	for box in boxes:
-		stores.append(box[3])
+		if Crate.kind(box)!="brine_barrel":stores.append(box[3])
 	for cells in stores:
 		for i in cells.size():
 			if n<=0:
@@ -286,6 +286,9 @@ func srv_store(op: String, i: int) -> void:
 	var mine: String = inv.item_at(Inv.HAND if op == "swap" else i) if op in ["swap", "in"] else ""
 	if mine != "" and Inv.stuck(mine):
 		game._tell(who[0], "%s wirst du nicht mehr los." % Catalog.ITEMS[mine].name)
+		return
+	if op in ["swap","in"] and Crate.food(inv.item_at(Inv.HAND if op=="swap" else i)):
+		game._tell(who[0],"Lebensmittel gehören ins Salzlakefass.")
 		return
 	if not Crate.move(inv, store, op, i):
 		return

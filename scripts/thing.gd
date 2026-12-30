@@ -146,6 +146,8 @@ func _lie() -> Transform3D:
 
 static func make_model(t: String) -> Node3D:
 	var d := Catalog.thing(t)
+	if t==Crate.BRINE:
+		return Crate.brine_model()
 	if d.kind == "pickup":
 		return Catalog.item_model(d.item)
 	if d.has("clay"):
@@ -498,7 +500,7 @@ func _boxes() -> void:
 	for b in list:
 		if inside.has_node("Box%d" % b[0]):
 			continue
-		var m := Catalog.scene("box")
+		var m := make_model(Crate.kind(b))
 		m.name = "Box%d" % b[0]
 		m.position = b[1]
 		m.rotation.y = b[2]

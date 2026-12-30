@@ -15,7 +15,7 @@ env:
 jobs:
   bauen:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +71,10 @@ jobs:
 
       - name: Ausrüstung, Steuerung und Bordvorräte prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/ausruestung.gd
+
+      - name: Salzlakefass und gesicherten Weltreset prüfen
+        run: |
+          for t in salzlake server_reset; do XDG_DATA_HOME="$(mktemp -d)" timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd || exit 1; done
 
       - name: Adminmodus und Marine-Baurechte prüfen
         run: timeout 120 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/admin_mode.gd

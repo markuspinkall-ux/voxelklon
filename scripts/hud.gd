@@ -51,6 +51,8 @@ var hull_bar: ProgressBar
 var poker_panel:PokerPanel
 var admin_panel:AdminPanel
 var admin_button:Button
+var reset_button:Button
+var reset_dialog:ConfirmationDialog
 var admin_status:Label
 var pause: PanelContainer
 var help: PanelContainer
@@ -59,6 +61,8 @@ var flag: FlagPanel
 var sheet: MapSheet         # Schatzkarte
 var board: Board           # Forum oder Verwaltung, solange sie offen sind
 var crew_btn: Button
+var forum_pause_btn: Button
+var staff_pause_btn: Button
 var bag: Control
 var cells := {}          # Platznummer → Slot
 var cursor: Control
@@ -379,16 +383,16 @@ func _bag() -> void:
 	store_box.add_theme_constant_override("separation", 8)
 	store_title = Style.label("Vorratskiste", 20, Style.GLOW)
 	store_box.add_child(store_title)
-	var g := GridContainer.new()
-	g.columns = 9
-	for i in Battle.STORE:
+	store_grid = GridContainer.new()
+	store_grid.columns = 9
+	for i in Crate.BRINE_SLOTS:
 		var s := Slot.new()
 		s.gui_input.connect(_store_input.bind(i))
 		s.mouse_entered.connect(func(): _tip(s.item))
 		s.mouse_exited.connect(func(): _tip(""))
-		g.add_child(s)
+		store_grid.add_child(s)
 		store_cells.append(s)
-	store_box.add_child(g)
+	store_box.add_child(store_grid)
 	store_box.visible = false
 	left.add_child(store_box)
 	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
@@ -549,6 +553,7 @@ func _tip(item: String) -> void:
 
 var store_box: VBoxContainer
 var store_title: Label
+var store_grid: GridContainer
 var store_nr := 0        # welche Kiste offen ist, siehe Player.opened
 
 ## Etwas in die offene Kiste legen oder herausnehmen
@@ -586,7 +591,17 @@ func open_furnace() -> void:
 func open_store(nr := 0) -> void:
 	_equipment_view(false)
 	store_nr = nr
-	store_title.text = "Vorratskiste" if nr == 0 else "Holzkiste"
+	var type:="box"
+	if nr>0 and game.things.has(nr):
+		type=game.things[nr].type
+	elif nr<0 and game.big:
+		var k:=Crate.find(game.big,-nr)
+		if k>=0:type=Crate.kind(game.big.data.boxes[k])
+	var brine:=type==Crate.BRINE
+	store_title.text = "Salzlakefass – 20 Plätze, nur Lebensmittel" if brine else ("Vorratskiste" if nr==0 else "Holzkiste")
+	store_grid.columns=10 if brine else 9
+	for i in store_cells.size():
+		store_cells[i].visible=i<Crate.capacity(type)
 	store_box.visible = true
 	open_bag(true)
 
@@ -707,7 +722,7 @@ F1   Hilfe,   Esc   Pause
 9. Fässer und Kisten am Strand und vor dem Stollen lassen sich aufschlagen, etwas Nützliches ist immer darin. Schwarzpulver liegt in Truhen und steckt in den Wänden des Stollens, fünf Schläge mit der Spitzhacke lösen es. Einen Stollen gibt es auf eurer Insel und auf manchen anderen.
 10. Schmelzofen aus 12 Stein, 2 Schwarzpulver und 2 Feuerstein: Daneben entstehen der Spaten und aus 5 Erz der Eimer. Mit dem Spaten stecht ihr Erde aus dem Gras, dabei entsteht ein Loch. Mit Erde in der Hand schüttet ein Rechtsklick es wieder zu. Den Eimer füllt ihr am Meer oder an einer Quelle mit E. Wasser und 4 Erde ergeben 4 Lehm, der leere Eimer bleibt. Nehmt den Lehm in die Hand und klickt eine Holzwand an, dann ist sie verputzt. Eine offene Stelle am Haus schließt er genauso.
 Muscheln wachsen im flachen Wasser, sie werden wie Krabben gebraten. Tauche mit dem Speer nach Fischen, die Luft reicht für 35 Sekunden. Achtung: Weiße Haie greifen Schwimmer an, ein Speerstich vertreibt sie. Erlegen kann man sie nur mit der Harpune (8 Erz, 3 Holz, 1 Bambus, 2 Seile, am Schmelzofen): Zwei Treffer, dann hängt ein Haifischsteak am Seil, das ihr am Feuer bratet. Die Harpune schießt 35 m weit, auch unter Wasser, und holt ihren Pfeil selbst zurück. Im tiefen Wasser lauert ein Krake, er hält acht Speerstiche aus und gibt Tinte.
-Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
+Holzkiste aus 15 Holz und 3 Erz: E öffnet sie, sie steht an Land oder unter Deck. Lebensmittel gehören ausschließlich ins Salzlakefass (20 Plätze; 12 Holz, 3 Erz, 2 Seile, 1 Eimer Salzwasser; Eimer bleibt leer erhalten). Alles Gebaute geht kaputt, wenn man lange genug darauf einschlägt, mit der Spitzhacke am schnellsten. Nach zwei Minuten ohne Schlag ist es wieder heil.
 Hängematte aus 10 Gras: zwischen zwei nahe Wände spannen und darin schlafen, dann wachst du nach dem Tod dort auf und siehst deine Basis auf der Karte.
 Auf dem Server beginnt jeder auf einer eigenen Insel. Unter Esc, Bündnis lädst du Mitspieler ein, die gerade online sind. Wer annimmt, zieht zu dir, dann weht dort eure Flagge. Bis zu 6 gehören zusammen. Auf fremden Inseln könnt ihr alles klauen, auch wenn niemand da ist. Häuser schlagt ihr auf, Steinwände halten dreimal so lange wie Holz und brauchen die Spitzhacke.
 Tinte und ein Bogen Papier (4 Palmblätter und ein Eimer Wasser ergeben 2) werden zur Schatzkarte: Auf einer anderen Insel liegt eine Truhe vergraben, beim roten Kreuz grabt ihr sie mit dem Spaten aus. Mit Tinte gestaltet ihr auch eure Flagge (Tinte in der Hand, Rechtsklick) und könnt dabei euer Bündnis umbenennen. Sie weht neben eurer Hängematte oder eurem Haus. Schaut den Mast an und drückt E, um sie woanders aufzustellen, auch auf dem Dach.
@@ -729,14 +744,41 @@ func _menus() -> void:
 	crew_btn.visible = Net.online
 	v.add_child(crew_btn)
 	v.add_child(Style.button("Flagge gestalten", func(): show_flag(true)))
-	for e in [["Forum", func(): return Account.on(), func(): _open_board(ForumPanel.new())], ["Verwaltung", Account.staff, func(): _open_board(StaffPanel.new())]]:
-		var b := Style.button(e[0], e[2])
-		b.visible = e[1].call()
-		pause.visibility_changed.connect(func(): b.visible = e[1].call())
-		v.add_child(b)
+	forum_pause_btn = Style.button("Forum", func(): _open_board(ForumPanel.new()))
+	staff_pause_btn = Style.button("Konten & Verwaltung", func(): _open_board(StaffPanel.new()))
+	v.add_child(forum_pause_btn)
+	v.add_child(staff_pause_btn)
+	# A bound method is disconnected when this HUD leaves the tree; never retain
+	# a lambda with dead buttons in the persistent Account singleton.
+	pause.visibility_changed.connect(_refresh_account_buttons)
+	Account.changed.connect(_refresh_account_buttons)
+	_refresh_account_buttons()
 	admin_button=Style.button("Adminmodus aktivieren (F2)",func():_admin_toggle();_show_pause(false))
 	admin_button.visible=false
 	v.add_child(admin_button)
+	reset_button=Style.button("Server Reset",_confirm_reset)
+	reset_button.add_theme_color_override("font_color",Color(1,.55,.45))
+	reset_button.visible=false
+	v.add_child(reset_button)
+	reset_dialog=ConfirmationDialog.new()
+	reset_dialog.title="Server Reset"
+	reset_dialog.dialog_autowrap=true
+	reset_dialog.dialog_text="Alle Spielerbauten, Schiffe, abgelegten Gegenstände, Lagerinhalte und Weltänderungen werden entfernt. Die Standardwelt wird neu aufgebaut. Konten, Ränge, Bündnisse, Charakterinventare und die Weltzeit bleiben erhalten. Vorher wird der Spielstand gesichert.
+
+Zum Bestätigen SERVER RESET eingeben."
+	reset_dialog.ok_button_text="Welt zurücksetzen"
+	var confirm:=LineEdit.new()
+	confirm.placeholder_text="SERVER RESET"
+	confirm.max_length=12
+	reset_dialog.add_child(confirm)
+	reset_dialog.register_text_enter(confirm)
+	reset_dialog.get_ok_button().disabled=true
+	confirm.text_changed.connect(func(t):reset_dialog.get_ok_button().disabled=t!="SERVER RESET")
+	reset_dialog.confirmed.connect(func():
+		if confirm.text=="SERVER RESET" and Net.online and game.is_admin():
+			game.srv_world_reset.rpc_id(1,confirm.text))
+	reset_dialog.about_to_popup.connect(func():confirm.text="";reset_dialog.get_ok_button().disabled=true)
+	root.add_child(reset_dialog)
 	admin_panel=AdminPanel.new()
 	admin_panel.hud=self
 	root.add_child(admin_panel)
@@ -837,7 +879,18 @@ func close_board() -> void:
 		board = null
 	_mouse()
 
+func _refresh_account_buttons() -> void:
+	if not is_inside_tree() or not is_instance_valid(forum_pause_btn) or not is_instance_valid(staff_pause_btn):
+		return
+	forum_pause_btn.visible = Account.on()
+	staff_pause_btn.visible = Account.staff() or (Net.online and is_instance_valid(game) and game.is_admin())
+
+func _exit_tree() -> void:
+	if Account.changed.is_connected(_refresh_account_buttons):
+		Account.changed.disconnect(_refresh_account_buttons)
+
 func _show_pause(v: bool) -> void:
+	if v and Account.on():Account.refresh()
 	pause.visible = v
 	_mouse()
 
@@ -1082,6 +1135,7 @@ func _process(_dt: float) -> void:
 		return
 	if admin_button:
 		admin_button.visible=game.is_admin()
+		reset_button.visible=Net.online and game.is_admin()
 		admin_button.text="Adminmodus beenden (F2)" if game.admin_mode else "Adminmodus aktivieren (F2)"
 	if admin_status:
 		admin_status.visible=game.admin_mode and game.is_admin()
@@ -1305,10 +1359,11 @@ func _hint(p: Player) -> String:
 			return "W  hinauf, S  hinunter"
 		if Battle.leak_at(ship, p.deck) >= 0:
 			return "E  Leck abdichten: %d Holz (Bordkisten: %d)" % [Battle.PATCH, Battle.supplies(ship,"wood")]
-		if p.ghost_type == "box":
-			return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Holzkiste abstellen, R: drehen"
+		if Crate.container(p.ghost_type):
+			return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: %s abstellen, R: drehen" % Catalog.THINGS[p.ghost_type].name
 		if p.near_box() > 0:
-			return "E  Holzkiste öffnen, X  einpacken"
+			var k:=Crate.find(ship,p.near_box())
+			return "E  %s öffnen, X  einpacken" % Catalog.THINGS[Crate.kind(ship.data.boxes[k])].name if k>=0 else ""
 		match ShipDeck.spot(p.deck):
 			"gun":
 				var i := ShipDeck.gun_at(p.deck)
@@ -1366,7 +1421,7 @@ func _hint(p: Player) -> String:
 			"spring":
 				var empty := game.bag.empty_vessel(p.sel)
 				return "E  trinken" if empty < 0 else _fill_text(empty)
-			"box": return "E  Holzkiste öffnen, X  einpacken"
+			"box": return "E  %s öffnen, X  einpacken" % t.def.name
 			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Harpune, Enterhaken, Bleikugeln"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
 			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
@@ -1420,6 +1475,10 @@ func _hint(p: Player) -> String:
 		return "Rechts klicken: %s" % ("essen" if Catalog.ITEMS[it].food[0] > 10 else "trinken")
 	return ""
 
+
+func _confirm_reset()->void:
+	if Net.online and game.is_admin():
+		reset_dialog.popup_centered(Vector2i(610,300))
 
 func _admin_toggle()->void:
 	if not game.is_admin():return

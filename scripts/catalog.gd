@@ -18,7 +18,7 @@ const DAY := 1200.0   # Sekunden für Tag und Nacht
 
 ## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
 ## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
-const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box"}   # Gegenstand in der Hand → Ding auf der Insel
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel"}   # Gegenstand in der Hand → Ding auf der Insel
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
 const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
@@ -64,6 +64,7 @@ const ITEMS := {
 	"bucket_salt": {"name": "Eimer mit Salzwasser", "max": 1, "model": "bucket", "hold": [Vector3(0.6, 0.95, 0.55), Vector3(10, 30, 0), 0.8], "water": true, "salt": true, "leaves": "bucket"},
 	"furnace": {"name": "Schmelzofen", "max": 1, "model": "furnace", "zoom": 0.24},
 	"box": {"name": "Holzkiste", "max": 4, "model": "box", "zoom": 0.5, "hold": [Vector3(0.62, 0.95, 0.7), Vector3(14, 25, 0), 0.62]},
+	"brine_barrel": {"name":"Salzlakefass","max":4,"model":"flotsam#barrel","zoom":0.5,"hold":[Vector3(.62,.95,.7),Vector3(14,25,0),.55]},
 	"ball": {"name": "Kanonenkugel", "max": 32, "model": "ball"},
 	"bullet": {"name": "Bleikugel", "max": 32, "model": "bullet"},
 	"paper": {"name": "Papier", "max": 32, "model": "paper"},
@@ -96,6 +97,7 @@ const RECIPES := [
 	{"out": "paper", "n": 2, "need": {"bucket_full": 1, "leaf": 4}, "back": "bucket"},
 	{"out": "cartridge", "need": {"bullet": 1, "powder": 2, "paper": 1}},
 	{"out": "map", "need": {"ink": 1, "paper": 1}},
+	{"out":"brine_barrel","need":{"wood":12,"ore":3,"rope":2,"bucket_salt":1},"back":"bucket"},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -137,6 +139,7 @@ const THINGS := {
 	"fire": {"kind": "fire", "name": "Lagerfeuer", "model": "campfire", "col": [[Vector3(0, 0.12, 0), Vector3(1.0, 0.24, 1.0)]]},
 	"desk": {"kind": "desk", "name": "Tisch", "model": "desk", "col": [[Vector3(0, 0.4, 0), Vector3(0.95, 0.8, 1.68)]]},
 	"furnace": {"kind": "furnace", "name": "Schmelzofen", "model": "furnace", "col": [[Vector3(0, 0.55, -0.05), Vector3(1.9, 1.1, 1.9)], [Vector3(0, 1.3, -0.25), Vector3(1.1, 0.7, 1.1)], [Vector3(0, 0.2, 1.63), Vector3(0.55, 0.4, 1.4)]]},
+	"brine_barrel": {"kind":"box","name":"Salzlakefass","model":"flotsam#barrel","col":[[Vector3(0,.475,0),Crate.BRINE_SIZE]]},
 	"box": {"kind": "box", "name": "Holzkiste", "model": "box", "col": [[Vector3(0, 0.26, 0), Crate.SIZE]]},
 	"hammock": {"kind": "hammock", "name": "Hängematte", "model": "hammock", "col": [[Vector3(0, 0.35, 0), Vector3(2.2, 0.6, 0.6)]]},
 	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
@@ -307,7 +310,7 @@ static var red_mat: StandardMaterial3D
 
 static func item_model(item: String) -> Node3D:
 	var d: Dictionary = ITEMS[item]
-	var m := MapSheet.model() if item == "map" else _grapple() if item == "grapple" else scene(d.model)
+	var m := MapSheet.model() if item == "map" else _grapple() if item == "grapple" else Crate.brine_model() if item=="brine_barrel" else scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
 			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()

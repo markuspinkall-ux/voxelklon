@@ -145,7 +145,13 @@ curl -fsSLo hs-forum.py https://raw.githubusercontent.com/markuspinkall-ux/voxel
 sudo python3 hs-forum.py
 ```
 
+Im Spiel: **Esc → Konten & Verwaltung → Löschen**. Nur Administratoren dürfen andere Nicht-Admin-Konten löschen; der exakte Benutzername bestätigt die Löschung.
+
 Für neue Funktionen der Konto-API (z. B. Konten löschen ab 0.19.0) nach dem Release auch das Forum mit den beiden Befehlen oben aktualisieren; der Spielserver-Updater tauscht nur das Spiel aus.
+
+**Salzlakefass:** 12 Holz, 3 Erz, 2 Seile und ein Eimer Salzwasser ergeben ein Fass mit 20 Fächern (Eimer zurück). An Land oder unter Deck aufstellen. Nur Lebensmittel dürfen hinein; alte Lebensmittel aus normalen Kisten bleiben entnehmbar.
+
+**Server Reset:** Im Esc-Menü nur für Server-Admins, Bestätigung durch Eingabe von `SERVER RESET`. Der Server sichert den Spielstand neben der Originaldatei, baut die Standardwelt neu auf und startet neu. Spielerbauten, Schiffe, Weltänderungen, abgelegte Gegenstände und Inhalte der Weltlager gehen verloren. Konten, Ränge, Bündnisse, Charakterinventare und Weltzeit bleiben. Charaktere erscheinen wieder am Lager.
 
 In `server.cfg` nennt `forum="…"` ein anderes Forum, `forum="aus"` schaltet Konten ab. Auf einem normalen Fedora richtet `sudo sh install.sh` alles ein.
 

@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.21.3",
+    "titel": "Salzlakefässer und Weltverwaltung",
+    "neu": [
+      "Salzlakefass mit sichtbarer Lake und offenem Deckel: 20 Lebensmittel-Fächer, auch unter Deck. Rezept: 12 Holz, 3 Erz, 2 Seile, 1 Eimer Salzwasser; der Eimer bleibt.",
+      "Admin-only Server Reset mit Namensbestätigung SERVER RESET und automatischer Sicherung. Spielerbauten und Weltänderungen werden zurückgesetzt; Konten, Bündnisse, Charakterinventare und Zeit bleiben erhalten."
+    ],
+    "verbessert": [
+      "Lebensmittel können nur in Salzlakefässer eingelagert werden. Alte Lebensmittel bleiben aus Kisten entnehmbar.",
+      "Konten & Verwaltung zeigt die Löschberechtigung der Forum-API und weist auf ein veraltetes Forum hin."
+    ],
+    "behoben": [
+      "Geplanter Server-Neustart nach einem Weltreset zählt nicht als Absturz."
+    ]
+  },
+  {
     "version": "0.21.2",
     "titel": "Getrennte Schnellleiste und Ausrüstung",
     "neu": [],

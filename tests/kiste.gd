@@ -117,7 +117,7 @@ func _deck() -> void:
 	var at := Vector3(1.6, ShipDeck.HOLD, 3.2)
 	p.deck = at + Vector3(-0.9, 0, 0)
 	await wait(0.3)
-	have({"box": 2, "coconut": 5, "pick": 1})
+	have({"box": 2, "rope": 5, "pick": 1})
 	g.srv_box_down(Vector3(2.4, ShipDeck.HOLD, 3.2), 0.0, hold("box"))
 	g.srv_box_down(Vector3(1.4, ShipDeck.HOLD, 0.5), 0.0, hold("box"))
 	check(not s.data.has("boxes") and inv().count("box") == 2, "Nicht in der Bordwand und nicht auf einem Kanonenplatz")
@@ -127,8 +127,8 @@ func _deck() -> void:
 	check(s.data.boxes.size() == 1, "Zwei Kisten stehen nicht ineinander")
 	var nr: int = s.data.boxes[0][0]
 	check(Crate.facing(s, p.deck, Vector3.RIGHT) == nr and Crate.facing(s, p.deck, Vector3.LEFT) == 0, "Man muss sie ansehen")
-	g.srv_box(-nr, "in", hold("coconut"))
-	check(inv().count("coconut") == 0 and s.data.boxes[0][3][0] == ["coconut", 5], "Kokosnüsse eingelagert")
+	g.srv_box(-nr, "in", hold("rope"))
+	check(inv().count("rope") == 0 and s.data.boxes[0][3][0] == ["rope", 5], "Seile eingelagert")
 	await wait(0.2)
 	p.walker.position = ShipDeck.AWAY + p.deck
 	var hit := p.walker.move_and_collide(Vector3(1.2, 0, 0), true)
@@ -140,7 +140,7 @@ func _deck() -> void:
 	for i in Game.TOUGH.box:
 		g.stats[1].hit_t = 0.0
 		g.srv_box_up(nr, true, hold("pick"))
-	check(s.data.boxes.is_empty() and inv().count("coconut") == 5 and inv().count("wood") == 7, "Zerschlagen, der Inhalt landet im Rucksack")
+	check(s.data.boxes.is_empty() and inv().count("rope") == 5 and inv().count("wood") == 7, "Zerschlagen, der Inhalt landet im Rucksack")
 	g.srv_box_down(at, 0.0, hold("box"))
 	g.srv_box_up(s.data.boxes[0][0], false, 0)
 	check(s.data.boxes.is_empty() and inv().count("box") == 1, "Leer wieder eingepackt")

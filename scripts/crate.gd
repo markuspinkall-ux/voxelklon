@@ -3,13 +3,37 @@ class_name Crate
 ## Unter Deck gehört sie zum Schiff: data.boxes enthält [Nummer, Ort im Schiff, Richtung, Fächer] und geht mit ihm unter.
 
 const SLOTS := 18
+const BRINE_SLOTS := 20
+const BRINE_SIZE := Vector3(.88,.95,.88)
+const BRINE := "brine_barrel"
+
+static func container(t: String) -> bool:
+	return t in ["box",BRINE]
+
+static func kind(b: Array) -> String:
+	return b[4] if b.size()>4 and b[4]==BRINE else "box"
+
+static func capacity(t: String) -> int:
+	return BRINE_SLOTS if t==BRINE else SLOTS
+
+static func food(item:String)->bool:
+	var d:Dictionary=Catalog.ITEMS.get(item,{})
+	return d.has("cooks") or (d.has("food") and d.food[0]>0)
+
+static func accepts(t:String,item:String)->bool:
+	return item=="" or (food(item) if t==BRINE else not food(item))
+
 const ABOARD := 8                              # so viele passen höchstens unter Deck
 const SIZE := Vector3(1.0, 0.52, 0.55)
 const REACH := 1.7
 
 ## Verschiebt etwas zwischen Rucksack und Kiste. "swap" tauscht mit dem Mauszeiger, "out" holt einen Stapel
 ## in den Rucksack, "in" legt einen hinein. Liefert false, wenn sich nichts ändert.
-static func move(inv: Inv, store: Array, op: String, i: int) -> bool:
+static func move(inv: Inv, store: Array, op: String, i: int, type := "box") -> bool:
+	if op in ["swap","in"]:
+		var item := inv.item_at(Inv.HAND if op=="swap" else i)
+		if not accepts(type,item):
+			return false
 	match op:
 		"swap":
 			if i < 0 or i >= store.size():
@@ -78,10 +102,10 @@ static func facing(ship: Thing, deck: Vector3, way: Vector3) -> int:
 	return best
 
 ## Warum die Kiste hier nicht stehen kann, sonst "". at: Ort im Schiff
-static func room(ship: Thing, at: Vector3, yaw: float) -> String:
+static func room(ship: Thing, at: Vector3, yaw: float, type := "box") -> String:
 	if ship.data.get("boxes", []).size() >= ABOARD:
 		return "Unter Deck ist kein Platz für noch eine Kiste."
-	var half := box(yaw) / 2.0
+	var half := box(yaw,type) / 2.0
 	var a := Rect2(at.x - half.x, at.z - half.z, half.x * 2.0, half.z * 2.0)
 	for z in [a.position.y, a.end.y]:
 		var wide := _wide(z)
@@ -92,7 +116,7 @@ static func room(ship: Thing, at: Vector3, yaw: float) -> String:
 	for g in ShipDeck.GUNS:
 		solid.append(_spot(g, 1.0, 0.5))
 	for b in ship.data.get("boxes", []):
-		var s := box(b[2]) / 2.0
+		var s := box(b[2],kind(b)) / 2.0
 		solid.append(_spot(b[1], s.x, s.z))
 	return "Hier steht schon etwas." if solid.any(func(r): return r.intersects(a)) else ""
 
@@ -100,7 +124,9 @@ static func _spot(p: Vector3, x: float, z: float) -> Rect2:
 	return Rect2(p.x - x, p.z - z, x * 2.0, z * 2.0)
 
 ## Größe der Kiste im Schiff, sie steht immer längs oder quer
-static func box(yaw: float) -> Vector3:
+static func box(yaw: float, type := "box") -> Vector3:
+	if type == BRINE:
+		return BRINE_SIZE
 	return Vector3(SIZE.z, SIZE.y, SIZE.x) if absf(sin(yaw)) > 0.7 else SIZE
 
 static func _wide(z: float) -> float:
@@ -111,6 +137,68 @@ static func _wide(z: float) -> float:
 		if z >= l[i + 1][0]:
 			return lerpf(l[i + 1][1], l[i][1], (z - l[i + 1][0]) / (l[i][0] - l[i + 1][0]))
 	return 0.0
+
+# Original textured, open barrel. The lid uses its own original wooden floor
+# geometry, leaning against the back; the liquid fills the recessed opening.
+static var lid_mesh: ArrayMesh
+static var brine_mesh: CylinderMesh
+static func brine_model() -> Node3D:
+	var root := Catalog.scene("flotsam#barrel")
+	var barrel := root.find_child("barrel",true,false) as MeshInstance3D
+	if lid_mesh==null and barrel:
+		var arrays := barrel.mesh.surface_get_arrays(0)
+		var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+		var cap:=PackedInt32Array()
+		for i in range(0,indices.size(),3):
+			var tri:=indices.slice(i,i+3)
+			if absf(vertices[tri[0]].y-.0791)<.001 and absf(vertices[tri[1]].y-.0791)<.001 and absf(vertices[tri[2]].y-.0791)<.001:
+				cap.append_array(tri)
+		if not cap.is_empty():
+			var st:=SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for i in cap:
+				st.set_uv(arrays[Mesh.ARRAY_TEX_UV][i])
+				st.set_normal(arrays[Mesh.ARRAY_NORMAL][i])
+				st.add_vertex(vertices[i]-Vector3.UP*.0791)
+			lid_mesh=st.commit()
+			lid_mesh.surface_set_material(0,barrel.mesh.surface_get_material(0))
+	if lid_mesh:
+		var lid:=MeshInstance3D.new()
+		lid.name="OpenLid"
+		lid.mesh=lid_mesh
+		lid.rotation.x=-1.38
+		lid.position=Vector3(0,.51,-.42)
+		root.add_child(lid)
+	if brine_mesh==null:
+		brine_mesh=CylinderMesh.new()
+		brine_mesh.top_radius=.319
+		brine_mesh.bottom_radius=.319
+		brine_mesh.height=.012
+		brine_mesh.radial_segments=24
+		var liquid:=StandardMaterial3D.new()
+		liquid.albedo_color=Color(.42,.58,.55)
+		liquid.roughness=.19
+		liquid.metallic_specular=.8
+		var noise:=FastNoiseLite.new()
+		noise.frequency=.12
+		var ripple:=NoiseTexture2D.new()
+		ripple.width=128
+		ripple.height=128
+		ripple.noise=noise
+		ripple.seamless=true
+		ripple.as_normal_map=true
+		ripple.bump_strength=1.5
+		liquid.normal_enabled=true
+		liquid.normal_texture=ripple
+		liquid.normal_scale=.25
+		brine_mesh.material=liquid
+	var water:=MeshInstance3D.new()
+	water.name="SaltBrine"
+	water.mesh=brine_mesh
+	water.position.y=.90
+	root.add_child(water)
+	return root
 
 # --- Risse ---------------------------------------------------------------------------
 

@@ -65,6 +65,8 @@ func show_list(nr: int) -> void:
 				text(list, "Noch keine Änderungen.", 17, Style.MUTED)
 		else:
 			most = int(d.tage)
+			if most == 0 and d.mitglieder.any(func(m): return not m.has("darf_loeschen")):
+				text(list, "Konten löschen fehlt in dieser Forum-Version. Aktualisiere das Forum auf dem Server mit server_forum.py. Die Spiel-Aktualisierung allein reicht nicht.", 16, Style.GLOW)
 			for m in d.mitglieder:
 				_member(list, m)
 			if d.mitglieder.is_empty():
@@ -73,7 +75,8 @@ func show_list(nr: int) -> void:
 
 func _member(v: Control, m: Dictionary) -> void:
 	var who := figure(int(m.id))
-	var h := row(card(v))
+	var member := stack(card(v))
+	var h := row(member)
 	var s := stack(h)
 	cell(s, m.name + ("" if who[0] == "" else "  (%s)" % who[0]), 0, 18)
 	var under: String = "gerade im Spiel" if who[1] else "zuletzt " + when(m.zuletzt)
@@ -82,26 +85,27 @@ func _member(v: Control, m: Dictionary) -> void:
 	cell(s, under, 0, 14, Style.MUTED)
 	var what: Array = ["Gesperrt", Color(1, 0.5, 0.4)] if m.gesperrt else {"admin": ["Admin", Style.GLOW], "moderator": ["Moderator", Style.ACCENT]}.get(m.rolle, ["Spieler", Style.MUTED])
 	cell(h, what[0], 100, 16, what[1]).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var line := h
-	h = row(line)   # gleich breit, damit die Ränge untereinander stehen
-	h.custom_minimum_size.x = 420 if who[1] else 320
-	h.alignment = BoxContainer.ALIGNMENT_END
+	var actions := HFlowContainer.new()
+	actions.alignment = FlowContainer.ALIGNMENT_END
+	actions.add_theme_constant_override("h_separation", 8)
+	actions.add_theme_constant_override("v_separation", 5)
+	member.add_child(actions)
 	if who[1] and m.darf_sperren:
-		h.add_child(twice("Rauswerfen", "Wirklich?", func():
+		actions.add_child(twice("Rauswerfen", "Wirklich?", func():
 			game.srv_kick.rpc_id(1, int(m.id))
 			tell("%s fliegt aus dem Spiel und kann sofort wieder beitreten." % who[0], Style.MUTED)))
 	if m.darf_rang:
 		var up: bool = m.rolle != "moderator"
-		h.add_child(twice("Zum Moderator" if up else "Rang entziehen", "Wirklich?", func(): ask("rang", {"konto": m.id, "moderator": up}, func(_d): show_list(page))))
+		actions.add_child(twice("Zum Moderator" if up else "Rang entziehen", "Wirklich?", func(): ask("rang", {"konto": m.id, "moderator": up}, func(_d): show_list(page))))
 	if m.darf_sperren:
-		h.add_child(Style.button("Sperren", func(): show_ban(m)))
+		actions.add_child(Style.button("Sperren", func(): show_ban(m)))
 	if m.darf_entsperren:
-		h.add_child(Style.button("Entsperren", func(): ask("entsperren", {"konto": m.id}, func(_d): show_list(page)), true))
-	if Account.role == "admin" and m.get("darf_loeschen", false):
+		actions.add_child(Style.button("Entsperren", func(): ask("entsperren", {"konto": m.id}, func(_d): show_list(page)), true))
+	if m.get("darf_loeschen", false) or m.get("darf_rang", false):
 		var remove := Style.button("Löschen", func(): show_delete(m))
 		remove.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
-		h.add_child(remove)
-	for b in h.get_children():
+		actions.add_child(remove)
+	for b in actions.get_children():
 		if b is Button:
 			b.name = b.text.validate_node_name()
 			b.custom_minimum_size.y = 40
