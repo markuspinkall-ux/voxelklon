@@ -60,6 +60,18 @@ static func _asset(parent:Node3D,id:String,p:Vector3,visual:bool,yaw:float=0.0,s
 	part.position=p
 	part.rotation.y=yaw
 	part.scale=scale_
+	if id=="tavern_glasses":
+		var glass:=StandardMaterial3D.new()
+		glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		glass.albedo_color=Color(.72,.86,.88,.29)
+		glass.roughness=.08
+		for m in part.find_children("*","MeshInstance3D",true,false):m.material_override=glass
+	if id=="tavern_torch":
+		var iron:=StandardMaterial3D.new()
+		iron.albedo_color=Color("#554030")
+		iron.metallic=.63
+		iron.roughness=.62
+		for m in part.find_children("*","MeshInstance3D",true,false):m.material_override=iron
 	parent.add_child(part)
 
 static func _piece(parent:Node3D,type:String,p:Vector3,visual:bool,yaw:float=0.0,scale_:Vector3=Vector3.ONE)->void:
@@ -135,16 +147,16 @@ static func _wall_torch(parent:Node3D,visual:bool)->void:
 	_asset(parent,"tavern_torch",Vector3.ZERO,true)
 	var flame:=MeshInstance3D.new()
 	var mesh:=SphereMesh.new()
-	mesh.radius=.10
-	mesh.height=.27
+	mesh.radius=.058
+	mesh.height=.22
 	var m:=StandardMaterial3D.new()
 	m.albedo_color=Color("#ffb63c")
 	m.emission_enabled=true
 	m.emission=Color("#ff6b0d")
-	m.emission_energy_multiplier=3.0
+	m.emission_energy_multiplier=1.8
 	mesh.material=m
 	flame.mesh=mesh
-	flame.position=Vector3(0,.61,.09)
+	flame.position=Vector3(0,.68,.09)
 	parent.add_child(flame)
 	var l:=OmniLight3D.new()
 	l.position=flame.position

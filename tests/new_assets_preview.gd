@@ -21,8 +21,11 @@ func visit(t:Terrain,offset:Vector3)->void:
 		await get_tree().physics_frame
 func animal(t:Terrain,kind:String,id:int,file:String,angle:float)->void:
 	var at:=t.coast_at(angle,-13.0)
-	if kind=="doberman":at=t.at(t.mid.x+25,t.mid.y)
+	if kind=="doberman":at=t.at(t.mid.x,t.mid.y+3.0)
 	var b:=g._make_beast(id,kind,at)
+	for other in g.crabs.values():
+		if other!=b and other is Beast and other.kind==kind:
+			other.hide()
 	b.home=at
 	b.wait=1000.0
 	b.goal=at
@@ -63,7 +66,9 @@ func _ready()->void:
 	await capture("Pirates_Bar_Moebel_Ingame")
 	aim(center+Vector3(-7.9,2.25,4.0),center+Vector3(-10.2,2.10,3.0),55.0)
 	await capture("Pirates_Bar_Wandleuchte_Ingame")
+	RenderingServer.render_loop_enabled=false
 	await visit(g.terrain,Vector3(0,0,0))
+	RenderingServer.render_loop_enabled=true
 	await animal(g.terrain,"goat",60001,"Ziege_Ingame",0.0)
 	await animal(g.terrain,"komodo",60002,"Komodowaran_Ingame",1.3)
 	var loc:=g.terrain.coast_at(2.6,-14.0)

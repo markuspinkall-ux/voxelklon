@@ -30,9 +30,10 @@ jobs:
       - name: Neue Assets im Spiel aufnehmen
         run: |
           mkdir -p fotos
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1920x1080x24' timeout 420 godot --path . --resolution 1920x1080 --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/new_assets_preview.gd --out="$PWD/fotos"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x720x24' timeout 420 godot --path . --resolution 1280x720 --rendering-method gl_compatibility --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/new_assets_preview.gd --out="$PWD/fotos"
           test "$(find fotos -name '*.png' | wc -l)" -eq 8
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Neue-Assets-Ingame-Fotos
           path: fotos/*.png

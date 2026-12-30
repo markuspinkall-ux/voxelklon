@@ -198,7 +198,7 @@ func _step(to_: Vector3, speed: float, dt: float) -> bool:
 	if step.length() < 0.05:
 		return true
 	var to := isle.at(position.x + step.normalized().x * speed * dt, position.z + step.normalized().z * speed * dt)
-	if (to.y < (-1.1 if kind == "crocodile" else 0.1) and not (kind == "crocodile" and (leaving or to.y > position.y))) or game.housed(to, 0.5) or (kind=="doberman" and not game.navy_at(to)) or game.neutral_at(to):
+	if (to.y < (-1.1 if kind == "crocodile" else 0.1) and not (kind == "crocodile" and (leaving or to.y > position.y))) or game.housed(to, 0.5) or (kind=="doberman" and (not game.navy_at(to) or NavyOutpost.occupied(isle,Vector2(to.x,to.z)-isle.mid,.35))) or game.neutral_at(to):
 		return false
 	position = to
 	rotation.y = lerp_angle(rotation.y, atan2(step.x, step.z), minf(1.0, dt * 6.0))

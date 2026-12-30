@@ -597,6 +597,7 @@ func _prowl(isle: Terrain) -> void:
 					var angle:=rng.randf()*TAU
 					var radius:=rng.randf_range(20.0,29.0)
 					p=isle.at(isle.mid.x+cos(angle)*radius,isle.mid.y+sin(angle)*radius)
+					if NavyOutpost.occupied(isle,Vector2(p.x,p.z)-isle.mid,1.0):continue
 				var room := 26.0 if k == "crocodile" and tries < 40 else 14.0
 				if p.y > 0.2 and not housed(p, 3.0) and p.distance_to(landing) > room and crews.values().all(func(c): return p.distance_to(c.camp) > room) \
 						and players.values().all(func(q): return q.net_pos.distance_to(p) > 16.0):
