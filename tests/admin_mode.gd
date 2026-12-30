@@ -32,7 +32,7 @@ func _ready()->void:
 	for i in 1800:
 		if t.state==Terrain.AWAKE and g.waiting.is_empty():break
 		await get_tree().physics_frame
-	assert(t.harbor_revision==1 and t.state==Terrain.AWAKE)
+	assert(t.harbor_revision==2 and t.state==Terrain.AWAKE)
 	var f:Thing=g.things.values().filter(func(o):return o.type=="h_floor" and g.neutral_at(o.position))[0]
 	p.position=f.position+Vector3.UP
 	p.net_pos=p.position
@@ -66,7 +66,7 @@ func _ready()->void:
 	assert(nt.navy_edit_revision==1)
 	var parts:=g.things.values().filter(func(o):return o.def.kind=="navy_build" and g.navy_at(o.position))
 	assert(parts.size()>40)
-	var part:Thing=parts[0]
+	var part:Thing=parts.filter(func(o):return nt.from_mid(o.position)<35.0)[0]
 	p.position=part.position+Vector3.UP*2
 	p.net_pos=p.position
 	var pid:=part.id

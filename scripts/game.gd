@@ -14,6 +14,10 @@ signal inv_changed
 signal slept
 signal ended(reason: String)
 signal chat_changed
+signal poker_changed
+var poker:Poker
+var poker_seats:={}
+var poker_view:={}
 signal answered(text: String)   # Antwort auf einen Wunsch rund ums Bündnis
 
 var is_server := true
@@ -43,6 +47,7 @@ var invited := {}   # wer einen gerade einlädt: {by, name}, leer: niemand
 var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
+var bar_tables:={}
 var boats := {}     # Nummer → Boot, steht auch in things
 var ships := {}     # Nummer → Einmaster, steht auch in things
 var big: Thing:     # das Schiff, auf dem man steht, sonst das des eigenen Bündnisses
@@ -97,6 +102,8 @@ func _ready() -> void:
 	is_server = multiplayer.is_server()
 	visual = not Net.dedicated
 	me = multiplayer.get_unique_id()
+	poker=Poker.new()
+	poker.game=self
 	fx = Fx.new()
 	fx.visual = visual
 	add_child(fx)
@@ -305,6 +312,11 @@ func _awake(nr: int) -> void:
 			list.append([next_id,e[0],e[1],e[2],1.0,0,data,0])
 			next_id+=1
 		t.harbor_revision=1
+	if t.form.has("harbor") and t.harbor_revision<2:
+		for e in PiratesHarbor.furniture_records(t):
+			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
+			next_id+=1
+		t.harbor_revision=2
 	t.known = true
 	t.found = []
 	t.stored = []
@@ -705,11 +717,15 @@ func world_state(crew: int) -> Array:
 func _remember(id: int) -> void:
 	var s: Dictionary = stats[id]
 	var remembered:Vector3=players[id].net_pos
+	if poker.seated(id):
+		var seat:Array=poker.seats[id]
+		var p:=poker.seat_at(seat[0],seat[1])
+		remembered=p+(p-poker.center(seat[0])).normalized()*.8+Vector3.UP*.15
 	if s.get("admin_flight",false):
 		var island:=isle_of(remembered)
 		remembered=Vector3(remembered.x,island.height(remembered.x,remembered.z)+.3,remembered.z) if island.state==Terrain.AWAKE and island.height(remembered.x,remembered.z)>0.0 else spawn_point(id)
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "equipment":true, "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "crew": s.crew, "bed": s.bed, "pos": remembered, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
+		"loaded": s.loaded, "gold": s.gold, "poker_credit":s.get("poker_credit",0), "crew": s.crew, "bed": s.bed, "pos": remembered, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
 func save() -> void:
 	if save_path == "" or terrain == null:
@@ -731,7 +747,7 @@ func save() -> void:
 	var f := FileAccess.open(save_path + ".neu", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again})
+	f.store_var({"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()})
 	f.close()
 	DirAccess.rename_absolute(save_path + ".neu", save_path)
 
@@ -812,6 +828,9 @@ func _load() -> bool:
 	regrow = d.regrow
 	clock = d.clock
 	known = d.known
+	# A restart cancels unfinished hands and returns committed coins, including offline players.
+	for pid in d.get("poker_escrow",{}):
+		if known.has(pid):known[pid].poker_credit=int(known[pid].get("poker_credit",0))+int(d.poker_escrow[pid])
 	claimed = d.get("claimed", {})
 	if Net.dedicated and not d.has("claimed"):   # letzter Stand aus der Zeit vor den Konten
 		DirAccess.copy_absolute(save_path, save_path + ".vor-konten")
@@ -967,7 +986,7 @@ func _spawn(type: String, pos: Vector3, yaw: float, parent := 0, hp := -1.0, dat
 func _all(method: String, args: Array) -> void:
 	if not quiet:
 		for id in roster:
-			if id != 1:
+			if id != 1 and id in multiplayer.get_peers():
 				callv("rpc_id", [id, method] + args)
 	callv(method, args)
 
@@ -993,6 +1012,7 @@ func _add(d: Array) -> void:
 	t.setup(d, visual)
 	add_child(t)
 	things[d[0]] = t
+	if t.type in ["bar_table","bar_poker"]:bar_tables[int(t.data.slot)]=t
 	if t.def.kind == "boat":
 		boats[t.id] = t
 	elif t.def.kind == "ship":
@@ -1004,6 +1024,7 @@ func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
 	if t:
 		things.erase(id)
+		if t.type in ["bar_table","bar_poker"]:bar_tables.erase(int(t.data.slot))
 		boats.erase(id)
 		ships.erase(id)
 		t.queue_free()
@@ -1367,7 +1388,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	var old: Dictionary = known.get(pid, {})
 	var s := _kit()
 	if not old.is_empty():
-		s.merge({"inv": Inv.new(old.slots,old.get("equipment",false)), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "bed": old.get("bed", 0)}, true)
+		s.merge({"inv": Inv.new(old.slots,old.get("equipment",false)), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "poker_credit":old.get("poker_credit",0), "bed": old.get("bed", 0)}, true)
 	if crew == 0:
 		crew = old.crew if crews.has(old.get("crew", 0)) else crews.keys()[0]
 	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
@@ -1392,6 +1413,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	zones.greet(id)
 	_muster(id)
 	_one(id, "cl_chat_history", [chat_history])
+	_one(id,"cl_poker_seats",[poker.seats.duplicate(true)])
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
@@ -1399,6 +1421,7 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 func _peer_left(id: int) -> void:
 	if not roster.has(id):
 		return
+	poker.leave(id,true)
 	if stats[id].get("admin_flight",false):
 		var at:Vector3=players[id].net_pos
 		var t:=isle_of(at)
@@ -2185,6 +2208,7 @@ func _physics_process(dt: float) -> void:
 			_tidy_invites()
 	if roster.is_empty():
 		return
+	poker.tick()
 	save_t -= dt
 	if save_t <= 0.0:
 		save_t = 60.0
@@ -2625,6 +2649,7 @@ func _players_tick(dt: float) -> void:
 			s.hp = minf(100.0, s.hp + dt * 1.2)
 
 func _die(id: int, how: String) -> void:
+	poker.leave(id)
 	if stats[id].get("admin_mode",false):_set_admin(id,false)
 	_leave_boat(id)
 	_leave_ship(id)
@@ -2664,6 +2689,11 @@ func _fires(dt: float) -> void:
 func srv_state(pos: Vector3, yaw: float, pitch: float, sel: int, flags: int) -> void:
 	var p: Player = players.get(_sender())
 	if not is_server or p == null or not pos.is_finite():
+		return
+	if poker.seated(p.peer):
+		var seat:Array=poker.seats[p.peer]
+		p.net_pos=poker.seat_at(seat[0],seat[1])
+		p.net_yaw=poker.face(seat[0],seat[1])
 		return
 	if aboard(p.peer):
 		if flags & 1:   # an Deck zählt der Ort im Schiff
@@ -2777,7 +2807,7 @@ func _sender() -> int:
 ## Nummer des Absenders, wenn er gerade handeln darf, sonst 0
 func _acting() -> int:
 	var id := _sender()
-	return id if is_server and stats.has(id) and stats[id].alive else 0
+	return id if is_server and stats.has(id) and stats[id].alive and not poker.seated(id) else 0
 
 func _send_inv(id: int) -> void:
 	var s: Dictionary = stats[id]
@@ -4060,6 +4090,27 @@ func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->
 	if kind in NavyOutpost.PARTS:
 		srv_navy_place(kind,Vector3(p.x,ground,p.z),yaw)
 		return
+	if kind in PiratesHarbor.FURNITURE:
+		if not t.form.has("harbor") or not neutral_at(players[id].net_pos):return
+		if p.y<3.0 or p.y>20.0 or t.from_mid(p)>22.0:return
+		if things.values().any(func(o):return o.def.kind=="harbor_furniture" and o.position.distance_to(p)<.7):return
+		var data:={}
+		if kind in ["bar_table","bar_poker"]:
+			if kind=="bar_poker":
+				if poker.table_thing(4)!=null:return
+				data.slot=4
+			else:
+				for slot in range(16):
+					if slot!=4 and poker.table_thing(slot)==null:
+						data.slot=slot
+						break
+				if not data.has("slot"):return
+			# A complete table and chairs need a clear level area to sit in.
+			for o in things.values():
+				if o.type in ["bar_table","bar_poker"] and o.position.distance_to(p)<3.3:return
+		_spawn(kind,p,yaw,0,1.0,data,0)
+		save()
+		return
 	if kind in ADMIN_FLORA or kind=="admin_chest":
 		if ground<.1:return
 		p.y=ground
@@ -4118,7 +4169,10 @@ func srv_admin_remove(kind:String,tid:int)->void:
 	if o==null or players[id].net_pos.distance_to(o.position)>100.0:return
 	match kind:
 		"thing":
-			if o.def.kind=="navy_build":srv_navy_remove(tid)
+			if o.def.kind=="harbor_furniture":
+				if o.type in ["bar_table","bar_poker"] and poker.seats.values().any(func(s):return s[0]==o.data.slot):return
+				_all("cl_gone",[tid,false])
+			elif o.def.kind=="navy_build":srv_navy_remove(tid)
 			elif o.def.kind=="build":_tear(tid)
 			elif o.def.kind in ["node","chest","deco"]:_all("cl_gone",[tid,false])
 			save()
@@ -4130,3 +4184,58 @@ func srv_admin_remove(kind:String,tid:int)->void:
 			slain["navy:%d"%tid]=clock
 			battle._remove_guard(tid)
 		"ship":battle._drop(tid)
+
+# --- Tavern seats and poker: authoritative RPC boundary -------------------
+func _poker_actor()->int:
+	var id:=_sender()
+	return id if is_server and stats.has(id) and stats[id].alive else 0
+
+@rpc("any_peer","call_local","reliable")
+func srv_poker_seat(table:int,seat:int=-1)->void:
+	var id:=_poker_actor()
+	if id!=0:poker.sit(id,table,seat)
+
+@rpc("any_peer","call_local","reliable")
+func srv_poker_leave()->void:
+	var id:=_poker_actor()
+	if id!=0:poker.leave(id)
+
+@rpc("any_peer","call_local","reliable")
+func srv_poker_invite(stake:int)->void:
+	var id:=_poker_actor()
+	if id!=0:poker.invite(id,stake)
+
+@rpc("any_peer","call_local","reliable")
+func srv_poker_answer(round_:int,yes:bool)->void:
+	var id:=_poker_actor()
+	if id!=0:poker.answer(id,round_,yes)
+
+@rpc("any_peer","call_local","reliable")
+func srv_poker_act(round_:int,turn_:int,action:String)->void:
+	var id:=_poker_actor()
+	if id!=0:poker.act(id,round_,turn_,action)
+
+@rpc("any_peer","call_local","reliable")
+func srv_poker_collect()->void:
+	var id:=_poker_actor()
+	if id==0 or not poker.seated(id):return
+	var s:Dictionary=stats[id]
+	if poker.hand.get("phase","")=="play":return
+	s.poker_credit=s.inv.add("gold",int(s.get("poker_credit",0)))
+	_send_inv(id)
+	save()
+	poker._publish()
+
+@rpc("authority","reliable")
+func cl_poker_seats(list:Dictionary)->void:
+	poker_seats=list
+	if players.has(me):
+		var p:Player=players[me]
+		var seat:Array=list.get(me,[])
+		p.set_tavern_seat(seat)
+	poker_changed.emit()
+
+@rpc("authority","reliable")
+func cl_poker_view(info:Dictionary)->void:
+	poker_view=info
+	poker_changed.emit()

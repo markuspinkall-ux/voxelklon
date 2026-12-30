@@ -29,6 +29,7 @@ func _ready()->void:
 	_picker("Flora & Fauna",Game.ADMIN_FLORA+Game.ADMIN_ANIMALS,
 		["Palme","Bambus","Grasbüschel","Farn","Busch","Wildgras","Papagei (Dekoration)","Krabbe","Schlange","Krokodil","Fisch","Hai","Krake"])
 	_picker("Marine",NavyOutpost.PARTS+["navy_soldier","navy_ship"],NavyOutpost.NAMES+["Marine-Soldat","Marine-Kriegsschiff"])
+	_picker("Pirates Bar",PiratesHarbor.FURNITURE,PiratesHarbor.FURNITURE_NAMES)
 	var chest:=VBoxContainer.new()
 	chest.name="Schatztruhen"
 	tabs.add_child(chest)
@@ -85,6 +86,7 @@ func _chest_text()->void:
 
 func tool_name()->String:
 	if selected in NavyOutpost.PARTS:return NavyOutpost.definition(selected).name
+	if selected in PiratesHarbor.FURNITURE:return PiratesHarbor.definition(selected).name
 	if Catalog.THINGS.has(selected):return Catalog.THINGS[selected].name
 	return {"crab":"Krabbe","snake":"Schlange","crocodile":"Krokodil","fish":"Fisch","shark":"Hai","kraken":"Krake","navy_soldier":"Marine-Soldat","navy_ship":"Marine-Kriegsschiff"}.get(selected,selected)
 

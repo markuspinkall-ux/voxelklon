@@ -64,6 +64,8 @@ var hurt := 0.0
 var hurt_dir := 0.0
 var hitmark := 0.0
 var frozen := false
+var tavern_seat:Array=[]
+var tavern_pose:=false
 var admin_flying:=false
 var admin_bird:Node3D
 func set_admin_flight(on:bool)->void:
@@ -165,6 +167,19 @@ func _show_remote(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 14))
 	if model == null:
 		return
+	if game.poker_seats.has(peer):
+		var seat:Array=game.poker_seats[peer]
+		position=game.poker.seat_at(seat[0],seat[1])
+		rotation.y=game.poker.face(seat[0],seat[1])
+		if not tavern_pose:
+			Figure.sit(model,true)
+			tavern_pose=true
+		model.position.y=-.30
+		_show_gun(false,false)
+		return
+	if tavern_pose:
+		Figure.sit(model,false)
+		tavern_pose=false
 	var v := (position - last) / maxf(dt, 0.001)
 	last = position
 	speed = lerpf(speed, minf(Vector2(v.x, v.z).length(), 9), minf(1, dt * 8))
@@ -256,6 +271,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		rotation.y -= e.relative.x * k
 		pitch = clampf(pitch - e.relative.y * k, -1.5, 1.5)
+	elif not tavern_seat.is_empty():
+		if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_E:use()
+		return
 	elif e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_WHEEL_UP: _wheel(-1)
@@ -372,7 +390,29 @@ func _flag_spot() -> void:
 	for m in ghost.find_children("*", "MeshInstance3D", true, false):   # wie später, oder rot, wenn es dort nicht geht
 		m.material_override = ghost_mat if spot.why != "" else null
 
+func set_tavern_seat(seat:Array)->void:
+	if seat==tavern_seat:return
+	tavern_seat=seat
+	if not local:return
+	set_building(false)
+	if seat.is_empty():
+		pitch=0
+		if cam:cam.position.z=0
+	else:
+		rotation.y=game.poker.face(seat[0],seat[1])
+		pitch=-.12
+		if cam:cam.position.z=0.12
+		velocity=Vector3.ZERO
+
 func use() -> void:
+	if not tavern_seat.is_empty():
+		game.srv_poker_leave.rpc_id(1)
+		return
+	if alive() and not admin_flying and not game.admin_mode and not game.aboard(peer) and not game.boat_of(peer):
+		var table:=game.poker.nearby(position)
+		if table>=0:
+			game.srv_poker_seat.rpc_id(1,table,-1)
+			return
 	if cannon_aim >= 0:
 		_end_cannon()
 		return
@@ -441,10 +481,14 @@ func _key(k: Key) -> float:
 
 func _physics_process(dt: float) -> void:
 	var boat := game.boat_of(peer)
-	shape.disabled = not alive() or boat != null or game.aboard(peer) or admin_flying
+	shape.disabled = not alive() or boat != null or game.aboard(peer) or admin_flying or game.poker_seats.has(peer)
 	if not local:
 		if not game.visual:
 			position = net_pos
+		return
+	if not tavern_seat.is_empty():
+		position=game.poker.seat_at(tavern_seat[0],tavern_seat[1])
+		velocity=Vector3.ZERO
 		return
 	var active := alive() and not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and game.ready_to_play
 	var wish := Vector3.ZERO
@@ -1272,6 +1316,11 @@ func _process(dt: float) -> void:
 		if game.visual:
 			_show_remote(dt)
 		return
+	if not tavern_seat.is_empty():
+		cam.position.y=1.22
+		cam.rotation=Vector3(pitch,0,0)
+		hand.visible=false
+		return
 	var boat := game.boat_of(peer)
 	if alive() and game.aboard(peer):   # das Schiff bewegt sich in jedem Bild
 		_stand()
@@ -1297,7 +1346,7 @@ func _process(dt: float) -> void:
 	var spy := alive() and not building and item() == "spyglass" and raise <= 0.0 \
 		and (scope_wish or (not frozen and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)))
 	scope = move_toward(scope, 1.0 if spy else 0.0, dt * 5.0)
-	hand.visible = scope < 0.6 and not admin_flying
+	hand.visible = scope < 0.6 and not admin_flying and tavern_seat.is_empty()
 	cam.fov = lerpf(Cfg.fov, 11.0, smoothstep(0.4, 1.0, scope))
 	cam.rotation = Vector3(pitch + sin(shake * 60) * shake * 0.04, 0, lerpf(cam.rotation.z, down * 1.2, minf(1, dt * 5)))
 	cam.position.y = lerpf(cam.position.y - _lift_was, EYE - down * 1.3 - (duck if game.aboard(peer) else 0.0), minf(1, dt * 6)) + lift

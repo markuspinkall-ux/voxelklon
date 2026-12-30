@@ -78,6 +78,9 @@ jobs:
       - name: Pirates Bar und dauerhafte Umbauten prüfen
         run: timeout 120 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/pirates_harbor_admin.gd
 
+      - name: Poker-Handwertung prüfen
+        run: timeout 60 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/poker_rules.gd
+
       - name: Spielablauf prüfen
         run: |
           set -o pipefail
@@ -104,6 +107,9 @@ jobs:
 
       - name: Charakter erstellen
         run: timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --bot=res://tests/charakter.gd
+
+      - name: Vier Spieler in der Pirates Bar (ein grafischer Client)
+        run: POKER_GRAPHICAL=1 xvfb-run -a -s "-screen 0 1280x720x24" sh tests/poker_net.sh
 
       - name: Zwei Spieler auf einem Server
         run: sh tests/netz.sh

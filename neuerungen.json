@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.21.0",
+    "titel": "Pirates Bar, Poker und Weltverwaltung",
+    "neu": [
+      "Neutrale Hafeninsel mit Pirates Bar, Palmen, drei Anlegestegen, Tischen und Pokertisch. Kein PvP und kein normaler Hausbau auf dieser Insel.",
+      "Texas Hold’em für zwei bis vier Spieler: E zum Hinsetzen, Einladungen und Einsatz in Gold, Check, Mitgehen, feste Erhöhung oder Aufgeben, automatischer Showdown und Rückkehr ins Spiel.",
+      "Adminmodus F2 (oder Esc), F3 Papageienflug, F4 Weltwerkzeuge, F5 platzieren, F6 entfernen, F7 drehen. Separate Marine-, Bar-, Flora/Fauna- und Schatztruhen-Werkzeuge."
+    ],
+    "verbessert": [
+      "Marinegebäude, Bar-Bauteile und Einrichtungsgruppen können Administratoren dauerhaft verändern. Normale Spieler können Marinegebäude weiter nutzen, plündern und angreifen.",
+      "Pokerkarten und Gold werden serverseitig verwaltet, offene Runden werden nach Neustart erstattet. Freie Gewinne werden bei Bedarf als abholbares Gold gutgeschrieben."
+    ],
+    "behoben": [
+      "Neutrale Zone schützt Spieler und öffentliche Bauwerke; normale Spieler können keine Adminwerkzeuge nutzen."
+    ]
+  },
+  {
     "version": "0.20.3",
     "titel": "Ausrüstung, Steuerung und Bordvorräte",
     "neu": [

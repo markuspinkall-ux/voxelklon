@@ -58,6 +58,12 @@ func setup(d: Array, visual: bool) -> void:
 	crew = d[7]
 	name = "T%d" % id
 	collision_mask = 0
+	if def.kind=="harbor_furniture":
+		collision_layer=0
+		data=d[6]
+		model=PiratesHarbor.furniture(type,visual)
+		add_child(model)
+		return
 	if def.kind=="navy_build":
 		collision_layer=0
 		data=d[6]

@@ -76,7 +76,15 @@ const WALK := """
 uniform float amount = 0.0;
 uniform float step_ = 0.0;
 uniform float stride = 1.0;
+uniform float seated = 0.0;
 vec3 walk(vec3 v) {
+	// Unrigged models have their feet at zero and look toward -Z.
+	if (seated > 0.5 && stride > 0.0 && v.y < 0.82) {
+		float drop = min(0.39, 0.82 - v.y);
+		v.y += drop;
+		v.z -= drop;
+		return v;
+	}
 	float leg = 1.0 - smoothstep(0.55, 0.95, v.y);
 	float s = sin(step_) * sign(v.x) * smoothstep(0.0, 0.08, abs(v.x));
 	float y = v.y;
@@ -177,3 +185,27 @@ static func _without(mesh: Mesh, surface: int, boxes: Array) -> ArrayMesh:
 		a[Mesh.ARRAY_INDEX] = keep
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	return out
+
+
+# The rigged characters use actual bent knees; the original unrigged meshes use
+# the same per-character vertex material as their walking animation.
+static func sit(root:Node3D,on:bool)->void:
+	var rigs:=root.find_children("*","Skeleton3D",true,false)
+	if not rigs.is_empty():
+		var skeleton:Skeleton3D=rigs[0]
+		var anim:=root.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if anim:anim.stop()
+		skeleton.reset_bone_poses()
+		if on:
+			for leg in ["Left","Right"]:
+				for part in ["UpLeg","Leg"]:
+					var bone:=skeleton.find_bone(leg+part)
+					if bone<0:continue
+					var parent:=skeleton.get_bone_parent(bone)
+					var axis:=skeleton.get_bone_global_rest(parent).basis.inverse()*Vector3.RIGHT
+					var delta:=Quaternion(axis.normalized(),deg_to_rad(83.0 if part=="UpLeg" else -83.0))
+					skeleton.set_bone_pose_rotation(bone,delta*skeleton.get_bone_pose_rotation(bone))
+	for mi in root.find_children("*","MeshInstance3D",true,false):
+		for i in mi.mesh.get_surface_count():
+			var mat:Material=mi.get_active_material(i)
+			if mat is ShaderMaterial:mat.set_shader_parameter("seated",float(on))

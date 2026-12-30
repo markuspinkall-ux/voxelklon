@@ -141,12 +141,6 @@ static func bar(t:Terrain,visual:bool)->Node3D:
 	var root:=Node3D.new()
 	root.name="PiratesBar"
 	root.position.y=3.12
-	# Strong timber eaves and the main sign.
-	_box(root,Vector3(0,4.27,7.68),Vector3(8.7,1.42,.22),_dark,visual)
-	_box(root,Vector3(0,4.98,7.84),Vector3(9.0,.12,.20),_brass,visual)
-	_box(root,Vector3(0,3.56,7.84),Vector3(9.0,.12,.20),_brass,visual)
-	_label(root,"Pirates Bar",Vector3(0,4.27,7.86),.85,visual)
-	_label(root,"NEUTRALER HAFEN",Vector3(0,3.22,7.72),.24,visual)
 	for x in [-9.7,-4.5,4.5,9.7]:
 		_box(root,Vector3(x,1.4,10.25),Vector3(.22,2.8,.22),_dark,visual,true)
 		_lantern(root,Vector3(x,2.65,7.91),visual)
@@ -155,28 +149,6 @@ static func bar(t:Terrain,visual:bool)->Node3D:
 		for x in [5.1,8.5]:
 			_box(root,Vector3(s*x,.88,10.35),Vector3(3.0,.14,.15),_dark,visual,true)
 		_asset(root,"flotsam#barrel",Vector3(s*8.6,.12,8.8),visual)
-	# Open, high-ceiling taproom with full bar counter and shelving.
-	_box(root,Vector3(0,.53,-5.45),Vector3(14.2,1.06,.86),_dark,visual,true)
-	_box(root,Vector3(0,1.10,-5.45),Vector3(14.6,.16,1.16),_wood,visual,true)
-	for x in [-5.8,-3.9,-1.95,0.0,1.95,3.9,5.8]:
-		_box(root,Vector3(x,.55,-4.44),Vector3(.62,.10,.62),_wood,visual,true)
-		_box(root,Vector3(x,.27,-4.44),Vector3(.18,.54,.18),_dark,visual)
-	for y in [1.35,2.08,2.8]:
-		_box(root,Vector3(0,y,-7.12),Vector3(13.5,.13,.62),_wood,visual)
-		for i in range(-7,8):
-			_asset(root,"rum",Vector3(i*.87,y+.12,-7.04),visual,i*.6,Vector3.ONE*.81)
-	for x in [-8.65,8.65]:
-		for z in [-5.5,-4.6]:
-			_asset(root,"flotsam#barrel",Vector3(x,.12,z),visual)
-		_asset(root,"flotsam#crate",Vector3(x,.12,-6.8),visual)
-	for p in TABLES:
-		_table(root,Vector3(p.x,.10,p.y),false,visual)
-	_table(root,Vector3(POKER.x,.10,POKER.y),true,visual)
-	_box(root,Vector3(POKER.x,3.24,POKER.y),Vector3(3.3,.8,.16),_dark,visual)
-	_label(root,"POKER",Vector3(POKER.x,3.24,POKER.y+.11),.47,visual)
-	for x in [-6.0,0.0,6.0]:
-		for z in [-3.6,3.2]:
-			_lantern(root,Vector3(x,3.7,z),visual)
 	# Beams across the room below the open roof.
 	for x in [-7.5,-2.5,2.5,7.5]:
 		_box(root,Vector3(x,5.0,0),Vector3(.26,.26,15),_dark,visual)
@@ -238,3 +210,63 @@ static func clear_path(p:Vector2)->bool:
 static func build(t:Terrain,visual:bool)->void:
 	# The shell and docks are native Things, only furniture remains in this scene.
 	bar(t,visual)
+
+# Placeable and removable furniture groups. A table includes its four chairs.
+const FURNITURE := ["bar_table","bar_poker","bar_counter","bar_stool","bar_shelf","bar_lantern","bar_sign","bar_barrel","bar_crate"]
+const FURNITURE_NAMES := ["Tisch mit 4 Stühlen","Pokertisch mit 4 Stühlen","Bartheke","Barhocker","Flaschenregal","Laterne","Pirates Bar Schild","Fass","Kiste"]
+static func definition(kind:String)->Dictionary:
+	return {"kind":"harbor_furniture","name":FURNITURE_NAMES[FURNITURE.find(kind)]}
+
+static func furniture_records(t:Terrain)->Array:
+	var center:=Vector3(t.mid.x,3.22,t.mid.y)
+	var out:=[]
+	for i in TABLES.size():
+		var p:Vector2=TABLES[i]
+		out.append(["bar_table",center+Vector3(p.x,0,p.y),0.0,{"slot":i}])
+	out.append(["bar_poker",center+Vector3(POKER.x,0,POKER.y),0.0,{"slot":4}])
+	out.append(["bar_counter",center+Vector3(0,-.10,-5.45),0.0,{}])
+	for x in [-5.8,-3.9,-1.95,0.0,1.95,3.9,5.8]:
+		out.append(["bar_stool",center+Vector3(x,-.1,-4.44),0.0,{}])
+	for y in [1.35,2.08,2.8]:
+		out.append(["bar_shelf",center+Vector3(0,y-.1,-7.12),0.0,{}])
+	for x in [-8.65,8.65]:
+		for z in [-5.5,-4.6]:
+			out.append(["bar_barrel",center+Vector3(x,.02,z),0.0,{}])
+		out.append(["bar_crate",center+Vector3(x,.02,-6.8),0.0,{}])
+	for x in [-6.0,0.0,6.0]:
+		for z in [-3.6,3.2]:
+			out.append(["bar_lantern",center+Vector3(x,3.6,z),0.0,{}])
+	out.append(["bar_sign",center+Vector3(0,4.17,7.68),0.0,{}])
+	return out
+
+static func furniture(kind:String,visual:bool)->Node3D:
+	_materials()
+	var root:=Node3D.new()
+	match kind:
+		"bar_table","bar_poker":
+			_table(root,Vector3.ZERO,kind=="bar_poker",visual)
+			if kind=="bar_poker":
+				_box(root,Vector3(0,3.14,0),Vector3(3.3,.8,.16),_dark,visual)
+				_label(root,"POKER",Vector3(0,3.14,.11),.47,visual)
+		"bar_counter":
+			_box(root,Vector3(0,.53,0),Vector3(14.2,1.06,.86),_dark,visual,true)
+			_box(root,Vector3(0,1.10,0),Vector3(14.6,.16,1.16),_wood,visual,true)
+		"bar_stool":
+			_box(root,Vector3(0,.55,0),Vector3(.62,.10,.62),_wood,visual,true)
+			_box(root,Vector3(0,.27,0),Vector3(.18,.54,.18),_dark,visual)
+		"bar_shelf":
+			_box(root,Vector3.ZERO,Vector3(13.5,.13,.62),_wood,visual,true)
+			for i in range(-7,8):_asset(root,"rum",Vector3(i*.87,.12,.08),visual,i*.6,Vector3.ONE*.81)
+		"bar_lantern":
+			_lantern(root,Vector3.ZERO,visual)
+			_solid(root,Vector3.ZERO,Vector3(.34,.48,.34))
+		"bar_sign":
+			_box(root,Vector3.ZERO,Vector3(8.7,1.42,.22),_dark,visual,true)
+			_box(root,Vector3(0,.71,.16),Vector3(9.0,.12,.20),_brass,visual)
+			_box(root,Vector3(0,-.71,.16),Vector3(9.0,.12,.20),_brass,visual)
+			_label(root,"Pirates Bar",Vector3(0,0,.18),.85,visual)
+			_label(root,"NEUTRALER HAFEN",Vector3(0,-1.05,.10),.24,visual)
+		"bar_barrel","bar_crate":
+			_asset(root,"flotsam#barrel" if kind=="bar_barrel" else "flotsam#crate",Vector3.ZERO,visual)
+			_solid(root,Vector3(0,.4,0),Vector3(.7,.8,.7))
+	return root

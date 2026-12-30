@@ -48,6 +48,7 @@ var radar: Chart
 var map: Chart
 var sail_text: Label
 var hull_bar: ProgressBar
+var poker_panel:PokerPanel
 var admin_panel:AdminPanel
 var admin_button:Button
 var admin_status:Label
@@ -134,7 +135,7 @@ class Overlay extends Control:
 			draw_arc(c, r + w / 2.0, 0, TAU, 96, Color(0.02, 0.015, 0.01, clampf((p.scope - 0.55) * 4.0, 0, 1)), w)
 			draw_arc(c, r, 0, TAU, 96, Color(0.55, 0.38, 0.16, p.scope), 5.0, true)
 			return
-		if p.alive() and not hud.bag.visible:
+		if p.alive() and not hud.bag.visible and not (hud.poker_panel and hud.poker_panel.visible):
 			if p.cannon_aim >= 0:
 				for d in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
 					draw_line(c+d*8,c+d*28,Color(0,0,0,.8),4)
@@ -229,6 +230,11 @@ func _ready() -> void:
 	_bag()
 	_menus()
 	_make_chat()
+	poker_panel=PokerPanel.new()
+	poker_panel.hud=self
+	root.add_child(poker_panel)
+	game.poker_changed.connect(_poker_changed)
+	_poker_changed()
 	game.chat_changed.connect(_refresh_chat)
 	game.message.connect(say)
 	game.got.connect(func(item, n): say("+%d %s" % [n, Catalog.ITEMS[item].name], Color(0.92, 0.88, 0.72)))
@@ -641,12 +647,14 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
+	var free := (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
 
-const HELP := """T   Weltchat öffnen (Enter sendet, Esc schließt)
+const HELP := """Pirates Bar: E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
+
+T   Weltchat öffnen (Enter sendet, Esc schließt)
 
 Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaster aus der Blaupause und segelt zu den 30 unbewohnten Inseln ringsum.
 
@@ -899,6 +907,17 @@ func _refresh_chat() -> void:
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo:
 		return
+	if poker_panel and poker_panel.visible:
+		if e.physical_keycode==KEY_ESCAPE:
+			# Avoid accidental forfeits: use the visible Aufgeben button during a hand.
+			if game.poker_view.get("phase","")!="play":game.srv_poker_leave.rpc_id(1)
+			get_viewport().set_input_as_handled()
+		return
+	if game.poker_seats.has(game.me):
+		if e.physical_keycode in [KEY_ESCAPE,KEY_E]:
+			game.srv_poker_leave.rpc_id(1)
+			get_viewport().set_input_as_handled()
+		return
 	if chat_panel and chat_panel.visible:
 		if e.physical_keycode == KEY_ESCAPE:
 			_open_chat(false)
@@ -1081,9 +1100,9 @@ func _process(_dt: float) -> void:
 	if own.get("count", 1) > 1:
 		names.push_front("„%s“" % own.name)
 	team.text = "\n".join(names)
-	goal.visible = true
+	goal.visible = not poker_panel.visible
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering
+	bar_box.visible = not steering and not poker_panel.visible
 	build_box.visible = p.building and p.alive()
 	if build_box.visible:
 		for i in build_cells.size():
@@ -1208,6 +1227,10 @@ func _balls(ship:Thing) -> int:
 	return Battle.supplies(ship,"ball")
 
 func _prompt(p: Player) -> String:
+	if not p.tavern_seat.is_empty():return "E  Aufstehen" if p.tavern_seat[0]!=4 else ""
+	if p.alive() and not p.admin_flying and not game.admin_mode and not game.aboard(p.peer) and not game.boat_of(p.peer):
+		var table:=game.poker.nearby(p.position)
+		if table>=0:return "E  Am Pokertisch Platz nehmen" if table==4 else "E  Hinsetzen"
 	var text := _hint(p)
 	if is_instance_valid(p.near):   # liegt etwas daneben, geht E dorthin
 		text = _lift(p.near) + (", " + text if text != "" and is_instance_valid(p.look) else "")
@@ -1366,3 +1389,15 @@ func _admin_toggle()->void:
 func _admin_fly()->void:
 	var p:=_me()
 	if game.admin_mode and p:game.srv_admin_fly.rpc_id(1,not p.admin_flying)
+
+
+func _poker_changed()->void:
+	if not poker_panel:return
+	if not game.poker_view.is_empty():
+		open_bag(false)
+		pause.visible=false
+		help.visible=false
+		map.visible=false
+		sheet.visible=false
+	poker_panel.update_view(game.poker_view)
+	_mouse()
