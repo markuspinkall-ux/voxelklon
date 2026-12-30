@@ -163,12 +163,15 @@ func _ready() -> void:
 	g.hurt_player(1, 500.0, Vector3.ZERO)
 	await wait(8.5)
 	check(inv().count("finger") == 1, "Nach dem Tod ist er noch da")
-	# Skelette: auf jeder unbewohnten oder Heimatinsel genau eins, nicht in bewohnten Marineposten.
+	# Skelette: auf jeder unbewohnten oder Heimatinsel genau eins, nicht in Marineposten oder der neutralen Pirates Bar.
 	var kinds := {"bones": 0, "bones_tree": 0}
 	for t in g.isles.slice(1):
 		t.generate(t.form.seed)
 		var list := Isles.stock(t)
 		var found := list.filter(func(e): return kinds.has(e[0]))
+		if t.form.has("harbor"):
+			check(found.is_empty(), "%s: friedliche Insel ohne Skelette" % t.form.name)
+			continue
 		if t.form.has("navy"):
 			check(found.is_empty() and list.filter(func(e): return e[0]=="navy_chest").size()==NavyOutpost.loot_spots(t).size(), "%s: bewohnter Marineposten mit Loot statt Skelett" % t.form.name)
 			continue
