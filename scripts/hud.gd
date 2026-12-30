@@ -61,6 +61,8 @@ var flag: FlagPanel
 var sheet: MapSheet         # Schatzkarte
 var board: Board           # Forum oder Verwaltung, solange sie offen sind
 var crew_btn: Button
+var forum_pause_btn: Button
+var staff_pause_btn: Button
 var bag: Control
 var cells := {}          # Platznummer → Slot
 var cursor: Control
@@ -742,12 +744,15 @@ func _menus() -> void:
 	crew_btn.visible = Net.online
 	v.add_child(crew_btn)
 	v.add_child(Style.button("Flagge gestalten", func(): show_flag(true)))
-	for e in [["Forum", func(): return Account.on(), func(): _open_board(ForumPanel.new())], ["Konten & Verwaltung", func(): return Account.staff() or (Net.online and game.is_admin()), func(): _open_board(StaffPanel.new())]]:
-		var b := Style.button(e[0], e[2])
-		b.visible = e[1].call()
-		pause.visibility_changed.connect(func(): b.visible = e[1].call())
-		Account.changed.connect(func(): b.visible = e[1].call())
-		v.add_child(b)
+	forum_pause_btn = Style.button("Forum", func(): _open_board(ForumPanel.new()))
+	staff_pause_btn = Style.button("Konten & Verwaltung", func(): _open_board(StaffPanel.new()))
+	v.add_child(forum_pause_btn)
+	v.add_child(staff_pause_btn)
+	# A bound method is disconnected when this HUD leaves the tree; never retain
+	# a lambda with dead buttons in the persistent Account singleton.
+	pause.visibility_changed.connect(_refresh_account_buttons)
+	Account.changed.connect(_refresh_account_buttons)
+	_refresh_account_buttons()
 	admin_button=Style.button("Adminmodus aktivieren (F2)",func():_admin_toggle();_show_pause(false))
 	admin_button.visible=false
 	v.add_child(admin_button)
@@ -873,6 +878,16 @@ func close_board() -> void:
 		board.queue_free()
 		board = null
 	_mouse()
+
+func _refresh_account_buttons() -> void:
+	if not is_inside_tree() or not is_instance_valid(forum_pause_btn) or not is_instance_valid(staff_pause_btn):
+		return
+	forum_pause_btn.visible = Account.on()
+	staff_pause_btn.visible = Account.staff() or (Net.online and is_instance_valid(game) and game.is_admin())
+
+func _exit_tree() -> void:
+	if Account.changed.is_connected(_refresh_account_buttons):
+		Account.changed.disconnect(_refresh_account_buttons)
 
 func _show_pause(v: bool) -> void:
 	if v and Account.on():Account.refresh()

@@ -99,8 +99,12 @@ func s_umzug() -> void:
 	check(g.bag.count("pistol") == 0 and g.bag.count("blueprint") == 1, "derselbe Rucksack")
 	check(g.roster.size() == 1 and g.roster[g.me].name == "Anna" and g.roster[g.me].look.model == "captain", "derselbe Charakter, nur einmal im Spiel")
 	check(Cfg.look.model == "captain" and Cfg.player_name == "Anna", "das Startmenü kennt ihn jetzt auch")
+	var hud: Hud = main.hud
+	check(Account.changed.is_connected(hud._refresh_account_buttons), "Kontenmenü erhält Rangänderungen")
 	main.leave()
 	await menu_there()
+	check(not is_instance_valid(hud) or not Account.changed.is_connected(hud._refresh_account_buttons), "Altes Kontenmenü wird vom Kontosignal getrennt")
+	Account.changed.emit()
 	var old := Account.token
 	await Account.logout()
 	check(not Account.on() and not FileAccess.file_exists(Account.PATH) and main.menu.guest_signs.visible, "abgemeldet")
