@@ -63,6 +63,9 @@ jobs:
       - name: Navy-Uniform am Originalcharakter prüfen
         run: timeout 60 godot --headless --path . tests/navy_uniform.tscn
 
+      - name: Navy-Wachen, Patrouillenschiff und Entern prüfen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/navy_gameplay.gd
+
       - name: Spielablauf prüfen
         run: |
           set -o pipefail

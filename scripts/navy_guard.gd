@@ -1,0 +1,108 @@
+class_name NavyGuard
+extends CharacterBody3D
+## Server-authoritative garrison soldier using the original captain model.
+const HEALTH := 100.0
+const NUMBER := 4
+var game: Game
+var id := 0
+var island := 0
+var slot := 0
+var hp := HEALTH
+var target := 0
+var alarm := 0.0
+var strike := 0.0
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var net_speed := 0.0
+var figure: Node3D
+var mats := []
+var stride := 0.0
+var label: Label3D
+
+static func post(hour: float, slot_: int, phase: int) -> Vector2:
+	var route := [Vector2(-9,-1),Vector2(-5,5),Vector2(5,5),Vector2(9,-1)]
+	if hour >= 22.0 or hour < 6.0:
+		return Vector2(-11,-1.0+slot_*2.0) if slot_<2 else Vector2(8.0,-2.0+(slot_-2)*3.0)
+	if hour >= 18.0:
+		return Vector2(-9.0+slot_*4.0,7.0)
+	if hour < 9.0:
+		return Vector2(-6.0+slot_*4.0,0.0)
+	return route[(slot_+phase)%route.size()]
+
+func _ready() -> void:
+	collision_layer = Catalog.L_CRAB
+	collision_mask = Catalog.SOLID
+	floor_snap_length = .4
+	var c := CollisionShape3D.new()
+	var shape_ := CapsuleShape3D.new()
+	shape_.radius = .32
+	shape_.height = 1.8
+	c.shape = shape_
+	c.position.y = .9
+	add_child(c)
+	if game.visual:
+		figure = NavyUniform.build(slot%4)
+		add_child(figure)
+		for mesh in figure.find_children("*","MeshInstance3D",true,false):
+			for i in mesh.mesh.get_surface_count():
+				var m := mesh.get_surface_override_material(i) as ShaderMaterial
+				if m:
+					mats.append(m)
+		label = Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.position.y = 2.25
+		label.font_size = 30
+		label.outline_size = 7
+		label.modulate = Color(.65,.83,1)
+		add_child(label)
+
+func sight(p: Vector3) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(position+Vector3.UP*1.35,p+Vector3.UP*1.2,Catalog.SOLID)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func think(dt: float) -> void:
+	if hp <= 0.0:
+		return
+	var t: Terrain = game.isles[island]
+	var hour := fmod(game.daytime()*24.0+6.0,24.0)
+	var q := post(hour,slot,int(game.clock/18.0))
+	var home := Vector3(t.mid.x+q.x,0,t.mid.y+q.y)
+	var want := home
+	alarm = maxf(0,alarm-dt)
+	strike = maxf(0,strike-dt)
+	var nearest := 9.0 if alarm <= 0.0 else 20.0
+	target = 0
+	for peer in game.players:
+		var p: Player = game.players[peer]
+		var d := p.net_pos.distance_to(position)
+		if game.stats[peer].alive and not game.aboard(peer) and t.from_mid(p.net_pos)<30.0 and d<nearest and sight(p.net_pos):
+			nearest = d
+			target = peer
+	if target != 0:
+		want = game.players[target].net_pos
+		alarm = 15.0
+		if nearest < 2.4 and strike <= 0.0:
+			strike = 1.7
+			game.hurt_player(target,12.0,position,"wurde von der Royal Navy besiegt")
+	var delta := Vector3(want.x-position.x,0,want.z-position.z)
+	var go := delta.normalized() * (2.65 if target != 0 else 1.35) if delta.length() > (1.7 if target != 0 else .45) else Vector3.ZERO
+	velocity.x = go.x
+	velocity.z = go.z
+	velocity.y = maxf(-12.0, velocity.y-dt*15.0) if not is_on_floor() else -.1
+	move_and_slide()
+	if go.length() > .1:
+		rotation.y = lerp_angle(rotation.y,atan2(-go.x,-go.z),minf(1,dt*7))
+	net_pos = position
+	net_yaw = rotation.y
+	net_speed = Vector2(velocity.x,velocity.z).length()
+
+func _process(dt: float) -> void:
+	if not game.is_server:
+		position = position.lerp(net_pos,minf(1,dt*10)) if position.distance_to(net_pos)<5.0 else net_pos
+		rotation.y = lerp_angle(rotation.y,net_yaw,minf(1,dt*10))
+	if figure:
+		stride += dt*net_speed*1.9
+		for m in mats:
+			m.set_shader_parameter("amount",minf(net_speed*.25,1.0))
+			m.set_shader_parameter("step_",stride)
+		label.text = "Royal Navy  %d%%" % int(hp)

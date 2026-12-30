@@ -3219,6 +3219,12 @@ func _nut(t: Thing) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func srv_stab(cid: int, sel: int) -> void:
 	var id := _acting()
+	if id != 0 and cid < 0:
+		if stats[id].hit_t <= 0.0:
+			stats[id].hit_t = .55
+			var item := _held(id,sel)
+			battle.hurt_guard(id,cid,Catalog.ITEMS[item].get("dmg",5.0) if item != "" else 5.0,4.0)
+		return
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
 	if id == 0 or c == null or stats[id].hit_t > 0.0 or players[id].net_pos.distance_to(c.position) > 6.0:
 		return
@@ -3287,6 +3293,11 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 	stats[id].shot_at = clock
 	_send_inv(id)
 	_all("cl_shot", [id, from, to])
+	if cid < 0:
+		var g: NavyGuard = battle.guards.get(cid)
+		if g and from.distance_to(players[id].net_pos)<3.0 and to.distance_to(g.position+Vector3.UP)<2.0:
+			battle.hurt_guard(id,cid,90.0,80.0)
+		return
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
 	if c and c.position.distance_to(to) < 3.0:
 		if c is Fish:

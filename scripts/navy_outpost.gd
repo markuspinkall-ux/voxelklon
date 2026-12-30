@@ -60,13 +60,3 @@ static func build(t: Terrain, visual: bool) -> void:
 	pier.position = Vector3(p.x-t.mid.x,p.y,p.z-t.mid.y)
 	village.add_child(pier)
 
-	# Native captain body with naval tailoring. These are visual garrison previews;
-	# interactive NPC behaviour will be added to the server's entity simulation.
-	if visual:
-		for i in 2:
-			var guard := NavyUniform.build(i + 1)
-			guard.name = "NavyOfficer%d" % i
-			var q := Vector2(-4.0+8.0*i, 1.0)
-			guard.position = Vector3(q.x,t.height(t.mid.x+q.x,t.mid.y+q.y),q.y)
-			guard.rotation.y = PI if i == 0 else PI*.5
-			village.add_child(guard)

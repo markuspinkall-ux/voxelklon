@@ -41,7 +41,9 @@ func _gear() -> void:
 	p._use_deck()
 	check(s.data.guns.has(2) and g.bag.count("powder") == 36 and g.bag.count("stone") == 54 and g.bag.count("flint") == 18, "Kanone gebaut, Material verbraucht")
 	p._use_deck()
+	p.attack()
 	check(b.shots.is_empty(), "Ohne Kugel kein Schuss")
+	p.use()
 	await _stand(ShipDeck.BENCH + Vector3(0, 0, 0.9))
 	check(ShipDeck.spot(p.deck) == "bench", "An der Werkbank")
 	for i in 3:
@@ -128,9 +130,17 @@ func _fight() -> void:
 	p.pitch = asin(way.y) - 0.04
 	await get_tree().process_frame
 	p._use_deck()
+	check(p.cannon_aim == 2, "Kanonenperspektive aktiviert")
+	p.cannon_yaw = -atan2(way.z,way.x)
+	p.cannon_pitch = asin(way.y)
+	p.fire_t = 0.0
+	p.attack()
 	check(g.bag.count("ball") == balls - 1 and b.shots.size() == 1, "Von Hand gefeuert")
-	p._use_deck()
+	p.fire_t = 0.0
+	p.attack()
 	check(b.shots.size() == 1, "Nachladen dauert")
+	p.use()
+	check(p.cannon_aim < 0, "Kanonenperspektive verlassen")
 	await wait(1.5)
 	check(r.sinking > 0.0, "Der Feind sinkt")
 	var loot := {}
@@ -159,6 +169,9 @@ func _fight() -> void:
 	g.stats[1].inv.take("wood", 99)
 	_give({"wood": 20})
 	var leaks: int = s.data.leaks.size()
+	var damaged_hull := Battle.hull(s)
+	check(damaged_hull < Battle.HULL, "Kanonen beschädigen den Rumpf")
+	g._sail_to(s, s.net_pos, s.net_yaw, 4.0, 0.0)
 	for i in leaks:
 		var at: Vector3 = s.data.leaks[0]
 		await _stand(Vector3(signf(at.x) * 1.6, ShipDeck.HOLD, at.z))
@@ -166,12 +179,14 @@ func _fight() -> void:
 			print("LECK nicht erreichbar ", at, " steht bei ", p.deck)
 		p._use_deck()
 	check(s.data.leaks.is_empty() and g.bag.count("wood") == 20 - leaks * Battle.PATCH, "Alle Lecks mit Holz geflickt")
+	check(Battle.hull(s) == Battle.HULL and s.net_speed > 3.0, "Rumpf während der Fahrt repariert")
 	w = s.data.water
 	await wait(5.0)
 	check(s.data.water < w, "Das Wasser läuft ab")
 	await wait(45.0)
 	check(s.data.water == 0.0 and g.ship_limit(s) == Catalog.SHIP_SPEED, "Trocken und wieder schnell")
 	# Niemand flickt: Das Schiff sinkt
+	g._halt(s)
 	var plan: bool = g.has_plan(1)
 	var d: Dictionary = s.data.duplicate(true)
 	d.merge({"leaks": [Vector3(2.7, 2, 1.7)], "water": 0.995}, true)

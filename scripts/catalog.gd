@@ -25,6 +25,7 @@ const ITEMS := {
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
 	"saber": {"name": "Säbel", "max": 1, "model": "saber", "dmg": 40.0, "hold": [Vector3(0.66, 1.18, 0.5), Vector3(-34, 62, 6), 0.8]},
+	"grapple": {"name": "Enterhaken", "max": 1, "model": "flotsam#anchor", "hold": [Vector3(.51,1.0,.4),Vector3(15,35,20),.55]},
 	"harpoon": {"name": "Harpune", "max": 1, "model": "harpoon", "hold": [Vector3(0.44, 0.95, 0.42), Vector3(3, 5, 0), 0.8]},
 	"pick": {"name": "Spitzhacke", "max": 1, "model": "pickaxe", "dmg": 14.0, "hold": [Vector3(0.5, 1.45, 0.5), Vector3(-12, 14, 10), 0.8]},
 	"shovel": {"name": "Spaten", "max": 1, "model": "shovel", "dmg": 10.0, "hold": [Vector3(0.52, 1.5, 0.5), Vector3(-18, 20, 8), 0.8]},
@@ -89,6 +90,7 @@ const RECIPES := [
 	{"out": "bucket", "need": {"ore": 5}, "at": "furnace"},
 	{"out": "clay", "n": 4, "need": {"bucket_full": 1, "earth": 4}, "back": "bucket"},
 	{"out": "saber", "need": {"ore": 6, "wood": 2, "rope": 1}, "at": "furnace"},
+	{"out": "grapple", "need": {"ore": 4, "rope": 8, "wood": 2}, "at": "furnace"},
 	{"out": "harpoon", "need": {"ore": 8, "wood": 3, "bamboo": 1, "rope": 2}, "at": "furnace"},
 	{"out": "bullet", "need": {"ore": 3}, "at": "furnace"},
 	{"out": "paper", "n": 2, "need": {"bucket_full": 1, "leaf": 4}, "back": "bucket"},
@@ -297,7 +299,7 @@ static var red_mat: StandardMaterial3D
 
 static func item_model(item: String) -> Node3D:
 	var d: Dictionary = ITEMS[item]
-	var m := MapSheet.model() if item == "map" else scene(d.model)
+	var m := MapSheet.model() if item == "map" else _grapple() if item == "grapple" else scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
 			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()
@@ -356,3 +358,39 @@ static func cost_text(cost: Dictionary, have := {}) -> String:
 	for k in cost:
 		p.append("%d/%d %s" % [have.get(k, 0), cost[k], ITEMS[k].name] if not have.is_empty() else "%d %s" % [cost[k], ITEMS[k].name])
 	return ", ".join(p)
+
+static func _grapple() -> Node3D:
+	var root := Node3D.new()
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(.23,.25,.26)
+	iron.metallic = .7
+	iron.roughness = .55
+	var rod := func(a: Vector3,b: Vector3,r: float,tip: float):
+		var node := MeshInstance3D.new()
+		var mesh := CylinderMesh.new()
+		mesh.bottom_radius = r
+		mesh.top_radius = tip
+		mesh.height = a.distance_to(b)
+		mesh.radial_segments = 8
+		node.mesh = mesh
+		node.material_override = iron
+		root.add_child(node)
+		node.position = (a+b)*.5
+		node.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
+	rod.call(Vector3(0,-.32,0),Vector3(0,.35,0),.035,.035)
+	for i in 3:
+		var angle := float(i)*TAU/3
+		var dir := Vector3(cos(angle),0,sin(angle))
+		rod.call(Vector3(0,-.27,0),dir*.22+Vector3.DOWN*.34,.045,.04)
+		rod.call(dir*.22+Vector3.DOWN*.34,dir*.31+Vector3.DOWN*.12,.04,.027)
+		rod.call(dir*.31+Vector3.DOWN*.12,dir*.26+Vector3.UP*.1,.027,.004)
+	var loop := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = .038
+	torus.outer_radius = .075
+	loop.mesh = torus
+	loop.rotation.x = PI/2
+	loop.position.y = .40
+	loop.material_override = iron
+	root.add_child(loop)
+	return root

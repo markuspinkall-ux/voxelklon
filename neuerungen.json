@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.20.0",
+    "titel": "Royal Navy",
+    "neu": [
+      "Zwei Marineinseln mit begehbaren Häusern, Aussichtstürmen, Vorratstruhen und der vorhandenen Inselvegetation.",
+      "Marinewachen mit Tagesrhythmus, Patrouillen und Nahkampf; bewaffnete Marine-Patrouillenschiffe reagieren auf Schiffe in ihrem Revier.",
+      "Enterhaken am Schmelzofen herstellen. Marine-Schiffe mit höchstens einem Drittel Rumpfstärke aus der Nähe entern; die Beute liegt im Laderaum.",
+      "Mit E eine Kanone bemannen, mit der Maus zielen, per Linksklick feuern und mit E den Platz verlassen."
+    ],
+    "verbessert": [
+      "Rumpf-Lebensbalken für Schiffe, Enterzustand bei einem Drittel: Bei null Rumpfpunkten sinken Schiffe. Während der Fahrt kann die Crew mit Holz Lecks flicken und Rumpfpunkte wiederherstellen.",
+      "Marineuniformen auf Grundlage des vorhandenen Kapitänsmodells; Stein, Holz und Dächer mit hochauflösenden Texturen."
+    ],
+    "behoben": [
+      "Salzwasser löscht keinen Durst: Das Gefäß wird ausgegossen statt getrunken."
+    ]
+  },
+  {
     "version": "0.19.0",
     "titel": "Weltchat und Spielerkonten löschen",
     "neu": [
