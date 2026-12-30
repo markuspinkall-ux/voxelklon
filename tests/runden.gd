@@ -588,11 +588,15 @@ func _voyage(here: Vector3) -> void:
 	p.set_physics_process(true)
 	check(g.isles.size() == Isles.COUNT + Isles.HOMES + Isles.NAVY + Isles.HARBOR + 1, "%d Inseln ringsum" % (g.isles.size() - 1))
 	var tight := 1e9
+	var harbor_tight := 1e9
 	for a in g.isles:
 		for b in g.isles:
 			if a != b:
-				tight = minf(tight, a.mid.distance_to(b.mid))
-	check(tight >= Isles.GAP - 1.5, "Zwischen den Inseln liegen mindestens %d m" % tight)
+				if a.form.has("harbor") or b.form.has("harbor"):
+					harbor_tight=minf(harbor_tight,a.mid.distance_to(b.mid))
+				else:tight=minf(tight,a.mid.distance_to(b.mid))
+	check(tight >= Isles.GAP - 1.5, "Zwischen den normalen Inseln liegen mindestens %d m" % tight)
+	check(harbor_tight>=Isles.HARBOR_GAP, "Zentraler neutraler Hafen: %d m Abstand, keine überlappenden Inseln" % harbor_tight)
 	var home := all(func(o): return o.def.kind in ["build", "desk", "fire"]).size()
 	put(here)
 	g.srv_use(g.ship().id, 8)

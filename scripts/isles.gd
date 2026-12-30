@@ -11,6 +11,7 @@ const DOZE := 260.0     # und so weit weg schläft sie wieder ein
 
 const HOMES := 7        # weitere Heimatinseln für Bündnisse, neben der Insel in der Mitte
 const HARBOR := 1
+const HARBOR_GAP := 310.0 # the central safe harbor occupies an intentional smaller gap
 const NAVY := 2         # neue Marineinseln, nach sämtlichen bestehenden Inseln
 const HOME_NAMES := ["Strandgut", "Treibholz", "Nordstern", "Kompassrose", "Salzkrone", "Laternenfels", "Südwind"]
 
@@ -79,16 +80,16 @@ static func plan(world: int) -> Array:
 	var harbor := Vector2.ZERO
 	var chosen := false
 	var best_clearance := -1.0
-	for radius in range(170,351,5):
+	for radius in range(170,501,5):
 		for step in 180:
 			var candidate := Vector2.from_angle(step*TAU/180.0)*float(radius)
 			var clearance := INF
 			for q in spots:
-				clearance = minf(clearance, q.distance_to(candidate))
+				clearance = minf(clearance, q.round().distance_to(candidate.round())*WIDE)
 			if clearance > best_clearance:
 				best_clearance = clearance
 				harbor = candidate
-			if clearance >= 155.0:
+			if clearance >= HARBOR_GAP:
 				harbor=candidate
 				chosen=true
 				break
