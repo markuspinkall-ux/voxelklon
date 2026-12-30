@@ -16,9 +16,9 @@ const MODELS := {
 	"captain": {"title": "Kapitän", "skin": [1], "mean": Color(0.68, 0.52, 0.44), "dark": 0.2, "stride": 0.45,
 		"head": Vector3(0.018, 1.715, -0.075), "yaw": 180.0, "width": 0.5,
 		"own": [AABB(Vector3(-1, 1.5, -1), Vector3(2, 1, 2))], "loose": 2},
-	"barbarian": {"title": "Barbar", "skin": [0], "mean": Color(0.72, 0.48, 0.34), "red": 0.22, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.5, 4.0),
+	"barbarian": {"title": "Freibeuter", "skin": [0], "mean": Color(0.72, 0.48, 0.34), "red": 0.22, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.5, 4.0),
 		"head": Vector3(0, 1.765, -0.01), "yaw": 180.0, "width": 0.5, "own": []},
-	"dwarf": {"title": "Zwerg", "skin": [0], "mean": Color(0.8, 0.53, 0.43), "pale": 0.2, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.2, 3.2),
+	"dwarf": {"title": "Bootsmann", "skin": [0], "mean": Color(0.8, 0.53, 0.43), "pale": 0.2, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.2, 3.2),
 		"head": Vector3(0, 1.46, -0.03), "yaw": 180.0, "width": 0.5, "own": []},
 }
 const HATS := {"": "Ohne Hut", "own": "Eigener Hut", "hat_tricorn": "Totenkopf-Dreispitz", "hat_captain": "Alter Dreispitz"}

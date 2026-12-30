@@ -248,6 +248,9 @@ func _unhandled_input(e: InputEvent) -> void:
 					_eat()
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var k: int = e.physical_keycode
+		if building and k == KEY_P:
+			piece = Catalog.BUILD_BAR.find("h_pier")
+			return
 		if building and k == KEY_0:   # hinter den neun Bauteilen liegt das Abreißen
 			piece = Catalog.BUILD_BAR.size()
 			return

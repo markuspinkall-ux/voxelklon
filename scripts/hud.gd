@@ -290,7 +290,10 @@ func _build_bar() -> void:
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	for t in Catalog.BUILD_BAR:
 		var s := Slot.new(68)
-		s.pic.texture = icon(t)
+		s.pic.texture = icon("h_floor" if t=="h_pier" else t)
+		if t=="h_pier":
+			s.num.text = "P · Steg"
+			s.num.add_theme_font_size_override("font_size",12)
 		h.add_child(s)
 		build_cells.append(s)
 	var tool := Slot.new(68)

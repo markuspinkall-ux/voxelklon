@@ -52,6 +52,7 @@ static func outline(t: Thing) -> PackedVector2Array:
 	if fitted(t):
 		return shape(t)
 	match t.def.slot:
+		"pier": return rect(Rect2(-1.5,-1.5,3.0,3.0))
 		"gable": return PackedVector2Array([Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(-1.5, 2.1)])
 		"wall":
 			var foot := 0.1 if t.sill else 0.0

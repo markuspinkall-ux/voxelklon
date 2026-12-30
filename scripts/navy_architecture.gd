@@ -3,7 +3,7 @@ extends RefCounted
 ## Original Caribbean naval architecture. Geometry is batched by material,
 ## collision uses simplified solids; origin is at local ground level.
 
-const KINDS := ["fort", "watchtower", "barracks", "headquarters", "warehouse", "chapel", "pier"]
+const KINDS := ["fort", "watchtower", "barracks", "headquarters", "warehouse", "chapel", "townhouse", "shop", "pier"]
 const STONE := Color("#b5a68e")
 const MORTAR := Color("#77766b")
 const TRIM := Color("#bfb3a0")
@@ -44,6 +44,10 @@ static func build(kind: String, visual := true) -> Node3D:
 		"chapel":
 			_house(root, 6.0, 4.5, 10.0, ROOF, 1, kind)
 			_bell_tower(root, Vector3(0, 4.7, -4.0))
+		"townhouse":
+			_house(root,6.0,4.2,6.0,SLATE,1,kind)
+		"shop":
+			_house(root,6.0,3.8,6.0,ROOF,1,kind)
 		"pier":
 			_pier(root)
 	_flush(root)
@@ -78,7 +82,9 @@ static func _mat(color: Color) -> StandardMaterial3D:
 	var family := _family(color)
 	if not family.is_empty() and _textured(family):
 		material.albedo_texture = _map(family, "albedo")
-		material.albedo_color = Color(.46,.59,.78) if color in [BLUE, BLUE.lightened(.10)] else Color.WHITE
+		material.albedo_color = {"stone":Color(.91,.83,.72),"roof":Color(.86,.61,.48),"slate":Color(.65,.72,.82),"wood":Color(.85,.72,.57)}[family]
+		if color in [BLUE, BLUE.lightened(.10)]:
+			material.albedo_color = Color(.46,.59,.78)
 		var normal := _map(family, "normal")
 		if normal != null:
 			material.normal_enabled = true
@@ -255,6 +261,24 @@ static func _house(root: Node3D, w: float, h: float, d: float, roof: Color, floo
 		_box(root, Vector3(w * .29, h + rise * .57, d * .26), Vector3(.65, 1.9, .7), STONE, true)
 		_box(root, Vector3(w * .29, h + rise * .57 + .97, d * .26), Vector3(.82, .18, .86), TRIM)
 
+	# Period facade details: cornice, lintel and iron lanterns; no obstruction of doors.
+	_box(root,Vector3(0,h-.32,-d*.5-.34),Vector3(w+.24,.18,.28),TRIM)
+	_box(root,Vector3(0,door_h+.52,-d*.5-.40),Vector3(door+1.05,.14,.40),WOOD)
+	for side in [-1,1]:
+		var x := float(side)*(door*.5+.52)
+		var p := Vector3(x,door_h-.25,-d*.5-.42)
+		_box(root,p,Vector3(.34,.48,.32),IRON)
+		_box(root,p+Vector3(0,0,-.17),Vector3(.24,.30,.045),GOLD)
+		_box(root,p+Vector3(0,.29,0),Vector3(.43,.11,.41),IRON)
+	if kind in ["townhouse","shop"]:
+		for side in [-1,1]:
+			var x := float(side)*(w*.5-.62)
+			_box(root,Vector3(x,h*.58,-d*.5-.3),Vector3(.20,h*.76,.13),WOOD)
+		_box(root,Vector3(0,h*.79,-d*.5-.31),Vector3(w-.75,.20,.14),WOOD)
+		if kind == "shop":
+			_box(root,Vector3(0,2.95,-d*.5-.88),Vector3(w-.35,.15,1.5),ROOF)
+			_box(root,Vector3(0,3.49,-d*.5-.45),Vector3(2.0,.62,.18),BLUE)
+			_box(root,Vector3(0,3.49,-d*.5-.56),Vector3(.63,.10,.045),GOLD)
 	# Furniture is placed against the walls, leaving an unobstructed central aisle.
 	for side in [-1,1]:
 		var x := float(side)*(w*.5-.85)
@@ -413,3 +437,44 @@ static func _pier(root: Node3D) -> void:
 		for s in [-1,1]:
 			_box(root,Vector3(float(s)*1.8,-1.05,float(i)*2.3),Vector3(.32,3.1,.32),WOOD.darkened(.15),true)
 	_crates(root,Vector3(-1.3,.43,1.5))
+
+
+static func city_wall(length: float, visual: bool, gate: bool) -> Node3D:
+	_visual = visual
+	_batches = {}
+	var root := Node3D.new()
+	root.name = "CityGate" if gate else "CurtainWall"
+	if gate:
+		var opening := 4.0
+		for s in [-1,1]:
+			_wall(root,Vector3(s*(opening+length)*.25,0,0),(length-opening)*.5,4.4,1.4)
+			_box(root,Vector3(s*2.35,2.4,0),Vector3(.7,4.8,2.1),STONE,true)
+		_box(root,Vector3(0,3.9,0),Vector3(length,1.0,1.5),TRIM,true)
+	else:
+		_wall(root,Vector3.ZERO,length,3.7,1.4)
+	var top := 4.4 if gate else 3.7
+	_box(root,Vector3(0,top,0),Vector3(length,.24,1.65),TRIM,true)
+	for j in maxi(2,floori(length/1.5)):
+		var n := maxi(2,floori(length/1.5))
+		_box(root,Vector3((j+.5)*length/n-length*.5,top+.45,0),Vector3(.78,.68,1.45),STONE,true)
+	_flush(root)
+	return root
+
+static func city_corner(visual: bool) -> Node3D:
+	_visual = visual
+	_batches = {}
+	var root := Node3D.new()
+	root.name = "WallBastion"
+	_bastion(root,Vector3.ZERO)
+	_flush(root)
+	return root
+
+static func streets(tiles: Array) -> Node3D:
+	_visual=true
+	_batches={}
+	var root:=Node3D.new()
+	root.name="CobbledStreets"
+	for p in tiles:
+		_box(root,p+Vector3.UP*.025,Vector3(1.98,.07,1.98),STONE)
+	_flush(root)
+	return root

@@ -137,6 +137,7 @@ const THINGS := {
 	"boat": {"kind": "boat", "name": "Fischerboot", "model": "boat", "col": [[Vector3(0, 0.35, 0), Vector3(1.6, 0.7, 3.9)]]},
 	"ship": {"kind": "ship", "name": "Einmaster", "model": "ship", "col": [[Vector3(0, 2.4, 0.4), Vector3(5.4, 4.4, 16.0)], [Vector3(0, 5.4, -7.2), Vector3(5.4, 3.4, 6.0)]]},
 	# Hausbau. "slot": was sich einen Platz teilt, "mid": Höhe der Mitte zum Anvisieren
+	"h_pier": {"kind":"build","slot":"pier","name":"Bootssteg","model":"house#h_floor","mid":0.0,"cost":{"wood":6},"col":[[Vector3.ZERO,Vector3(3,.2,3)]]},
 	"h_floor": {"kind": "build", "slot": "floor", "name": "Boden", "model": "house#h_floor", "mid": 0.0, "cost": {"wood": 4}, "col": [[Vector3(0, 0, 0), Vector3(3, 0.2, 3)]]},
 	"h_wall": {"kind": "build", "slot": "wall", "name": "Wand", "model": "house#h_wall", "mid": 1.3, "cost": {"wood": 4}, "col": [[Vector3(0, 1.3, 0), Vector3(3, 2.6, 0.2)]]},
 	"h_doorway": {"kind": "build", "slot": "wall", "name": "Wand mit Tür", "model": "house#h_doorway", "door": true, "mid": 1.3, "cost": {"wood": 5}, "col": [HALF[0], HALF[1], HALF[2], [Vector3(0, 1.05, 0), Vector3(1.36, 2.1, 0.12)]]},
@@ -159,7 +160,7 @@ const THINGS := {
 	"h_clay_gable": {"kind": "build", "slot": "gable", "name": "Lehmgiebel", "clay": true, "solid": 0.12, "mid": 0.7, "cost": {"clay": 3}, "hull_z": [Vector3(-1.5, 0, 0.12), Vector3(1.5, 0, 0.12), Vector3(-1.5, 2.1, 0.12)]},
 	"h_stairs": {"kind": "build", "slot": "stairs", "name": "Treppe", "model": "house#h_stairs", "mid": 1.2, "cost": {"wood": 4}, "hull": [Vector3(0.7, 0, 1.6), Vector3(0.7, 0.02, 1.5), Vector3(0.7, 2.62, -1.45), Vector3(0.7, 2.3, -1.45)]},
 }
-const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_stone_low"]
+const BUILD_BAR := ["h_floor", "h_wall", "h_doorway", "h_window", "h_roof", "h_gable", "h_stairs", "h_stone", "h_stone_low", "h_pier"]
 const STONES := ["h_stone", "h_stone_door", "h_stone_window", "h_stone_low", "h_stone_door_low", "h_stone_window_low"]   # im Baumenü eine hohe und eine halbhohe, die Wand dahinter bestimmt die Form
 const CLAYS := ["h_clay", "h_clay_door", "h_clay_window", "h_clay_cover", "h_clay_fill", "h_clay_gable"]   # nicht im Baumenü: Lehm in die Hand nehmen und die Wand anklicken
 

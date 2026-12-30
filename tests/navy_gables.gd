@@ -1,7 +1,7 @@
 extends SceneTree
 const Navy = preload("res://scripts/navy_architecture.gd")
 func _initialize():
-	for kind in ["barracks","warehouse","headquarters","chapel","watchtower"]:
+	for kind in ["barracks","warehouse","headquarters","chapel","watchtower","townhouse","shop"]:
 		var n := Navy.build(kind)
 		var count := 0
 		var textured := 0

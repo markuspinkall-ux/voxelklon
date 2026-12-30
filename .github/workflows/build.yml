@@ -66,6 +66,9 @@ jobs:
       - name: Navy-Wachen, Patrouillenschiff und Entern prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/navy_gameplay.gd
 
+      - name: Bootsstege am Ufer und Bau-RPC prüfen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bootssteg.gd
+
       - name: Spielablauf prüfen
         run: |
           set -o pipefail
