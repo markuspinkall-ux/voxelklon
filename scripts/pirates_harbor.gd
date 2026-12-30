@@ -116,7 +116,9 @@ static func _table(parent:Node3D,p:Vector3,poker:bool,visual:bool)->void:
 	_solid(parent,p+Vector3.UP*.87,Vector3(1.92 if poker else 1.65,.14,1.48))
 	for seat in SEATS:
 		var point:=p+Vector3(seat.x,0,seat.y)
-		_chair(parent,point,atan2(seat.x,seat.y),visual)
+		# The imported chair faces +Z (its backrest is on -Z).
+		# Aim the seat towards the centre and the backrest away from it.
+		_chair(parent,point,atan2(-seat.x,-seat.y),visual)
 	if poker:
 		_box(parent,p+Vector3.UP*.95,Vector3(1.80,.025,1.38),_green,visual)
 		for j in 5:

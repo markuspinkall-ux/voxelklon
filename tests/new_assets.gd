@@ -9,6 +9,24 @@ func _ready()->void:
 	g.save_path=""
 	for m in ["tavern_counter","tavern_chair","tavern_table","tavern_glasses","tavern_torch","pirate_woman","goat","komodo","doberman"]:
 		check(Catalog.has_model(m),"Modell "+m)
+	for kind in ["bar_table","bar_poker"]:
+		var table:=PiratesHarbor.furniture(kind,true)
+		add_child(table)
+		for n in PiratesHarbor.SEATS.size():
+			var chair:Node3D=table.get_child(2+n*2)
+			var outward:=chair.position.normalized()
+			var back:=Vector3.ZERO
+			var count:=0
+			for mesh_node in chair.find_children("*","MeshInstance3D",true,false):
+				var mesh_instance:MeshInstance3D=mesh_node
+				for surface in mesh_instance.mesh.get_surface_count():
+					for vertex in mesh_instance.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+						var local:=table.to_local(mesh_instance.to_global(vertex))-chair.position
+						if local.y>.8:
+							back+=local
+							count+=1
+			check(count>0 and (back/maxi(1,count)).dot(outward)>.12,"%s: Stuhl %d zeigt zum Tisch" % [kind,n+1])
+		table.queue_free()
 	var look:=Figure.clean({"model":"pirate_woman"})
 	var figure:=Figure.build(look)
 	add_child(figure)

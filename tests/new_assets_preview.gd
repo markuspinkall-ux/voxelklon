@@ -59,6 +59,13 @@ func _ready()->void:
 	main.hud.root.hide()
 	aim(center+Vector3(4.0,2.0,5.4),center+Vector3(-1,1.1,-5.7),75.0)
 	RenderingServer.render_loop_enabled=true
+	if Net.args.has("chairs"):
+		aim(center+Vector3(-3.0,2.4,6.1),center+Vector3(-6,0.64,3.8),56.0)
+		await capture("Pirates_Bar_Stuehle_Korrigiert")
+		aim(center+Vector3(2.5,2.6,.65),center+Vector3(0,.61,-2.5),61.0)
+		await capture("Pirates_Bar_Pokerstuehle_Korrigiert")
+		get_tree().quit()
+		return
 	await capture("Pirates_Bar_Ingame")
 	aim(center+Vector3(2.6,1.75,-1.7),center+Vector3(0,1.2,-5.6),69.0)
 	await capture("Pirates_Bar_Tresen_Ingame")
