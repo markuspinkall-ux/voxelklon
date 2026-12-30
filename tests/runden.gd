@@ -527,16 +527,16 @@ func _ready() -> void:
 	# 0.19 had the same world seed but no Navy islands. Old island IDs and saved ship survive.
 	var before := Isles.plan(int(old.world))
 	var first_navy := Isles.COUNT + Isles.HOMES + 1
-	for nr in old.isles.keys():
-		if nr >= first_navy:
-			old.isles.erase(nr)
+	for saved_isle_id in old.isles.keys():
+		if saved_isle_id >= first_navy:
+			old.isles.erase(saved_isle_id)
 	_store(old)
 	g._clear()
 	var ok := g._load()
 	check(ok and g.isles.size() == first_navy + Isles.NAVY and g.isles[first_navy].form.get("navy", -1) == 0 and g.isles[first_navy+1].form.get("navy", -1) == 1, "Stand aus 0.19 erhält beide Marineinseln")
 	var same := true
-	for nr in range(1, first_navy):
-		same = same and g.isles[nr].mid == before[nr-1].mid
+	for existing_isle_id in range(1, first_navy):
+		same = same and g.isles[existing_isle_id].mid == before[existing_isle_id-1].mid
 	check(same, "Bestehende Inselkoordinaten bleiben erhalten")
 	g.stats.clear()
 	g.roster.clear()
