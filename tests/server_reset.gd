@@ -12,6 +12,7 @@ func _ready()->void:
 	have({"wood":32,"gold":9,"coconut":3})
 	var s:=g._snapshot()
 	s.map.pits=PackedByteArray([1,2,3])
+	s.map.buried_found={Vector2i(1,2):true}
 	s.isles[1]={"things":[[999,"h_floor",Vector3.ZERO,0,1,0,null,1]]}
 	s.things.append([9999,"h_floor",Vector3.ZERO,0,1,0,null,1])
 	s.crews[1].posts=[9999]
@@ -19,7 +20,7 @@ func _ready()->void:
 	var before:=s.duplicate(true)
 	var d:=Game.ResetWorld.prepare(s)
 	check(s==before,"Vorbereitung verändert Ursprung nicht")
-	check(d.map.h==s.map.h and not d.map.has("pits"),"Terrainbasis bleibt, Grabungen verschwinden")
+	check(d.map.h==s.map.h and not d.map.has("pits") and not d.map.has("buried_found"),"Terrainbasis bleibt, Grabungen und verbrauchte Schatzfundstellen verschwinden")
 	check(d.isles.is_empty() and d.things.all(func(t):return t[1] not in ["ship","boat","h_floor"]),"Bauten und Spielerschiffe verschwinden auch auf entfernten Inseln")
 	check(d.things.any(func(t):return t[1]=="palm") and d.things.any(func(t):return t[1]=="spring"),"Standardressourcen wiederhergestellt")
 	check(d.clock==s.clock and d.world==s.world and d.crews[1].name==s.crews[1].name and d.poker_escrow==s.poker_escrow,"Weltzeit, Bündnis und Pokerwerte erhalten")

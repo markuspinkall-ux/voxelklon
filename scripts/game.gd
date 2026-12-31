@@ -3314,7 +3314,9 @@ func srv_dig(pos: Vector3, sel: int) -> void:
 		_tell(id, why)
 		return
 	var isle := isle_of(pos)
-	var cut := isle.pits.stab(isle, Vector2(pos.x - isle.mid.x, pos.z - isle.mid.y), rooted(pos))
+	var q := Vector2(pos.x - isle.mid.x, pos.z - isle.mid.y)
+	var before := isle.pits.at(q.x, q.y)
+	var cut := isle.pits.stab(isle, q, rooted(pos))
 	if cut.why != "":
 		_tell(id, cut.why)
 		return
@@ -3325,6 +3327,7 @@ func srv_dig(pos: Vector3, sel: int) -> void:
 	_carve(isle, cut)
 	_give(id, "earth", 1)
 	_all("cl_dug", [pos])
+	treasure.discover_buried(id, isle, pos, before)
 
 ## Mit einer Erde ein Loch wieder ein Stück zuschütten
 @rpc("any_peer", "call_local", "reliable")
@@ -3431,7 +3434,7 @@ func dig_hint(p: Vector3, item: String) -> String:
 			else:
 				text = "Erde gibt es weiter oben, wo Gras wächst"
 			if text == "":
-				text = "Links klicken: Erde stechen"
+				text = "Links klicken: Erde stechen (%.2f m tief)" % isle.pits.at(q.x, q.y)
 	_hint = [p, Time.get_ticks_msec(), text, item]
 	return text
 

@@ -8,7 +8,7 @@ extends RefCounted
 const FINE := 8                       # so viele feine Felder liegen auf einem groben
 const D := Terrain.STEP / FINE
 const WIDE := (Terrain.N - 1) * FINE  # feine Punkte je Seite
-const DEEP := 1.2
+const DEEP := 2.4
 const STEEP := 1.0
 const DRY := 0.5                      # so hoch bleibt der Grund über dem Meer
 const STAB := 0.22                    # so viel tiefer geht es mit jedem Stich

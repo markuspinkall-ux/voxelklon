@@ -7,6 +7,7 @@ static func prepare(source:Dictionary)->Dictionary:
 	var d:=source.duplicate(true)
 	var map:Dictionary=d.map
 	map.erase("pits")
+	map.erase("buried_found")
 	var home:=Terrain.new()
 	home.unpack(map)
 	var rng:=RandomNumberGenerator.new()
