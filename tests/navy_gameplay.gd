@@ -28,6 +28,14 @@ func _ready() -> void:
 	var before := guard.position
 	g.clock = 300.0
 	put(t.at(t.mid.x+40,t.mid.y))
+	check(NavyGuard.intruder(g,p,t),"Unarmed visitor on the marine island is an intruder")
+	guard.think(.01)
+	check(guard.target==1,"Guard reacts to an intruder before being attacked, outside the old 30m zone")
+	var dog := g._make_beast(60001,"doberman",p.net_pos+Vector3(0,0,2.0))
+	dog.think(.01)
+	check(dog.prey==1,"Marine guard dog still attacks land intruders")
+	g.crabs.erase(dog.id)
+	dog.queue_free()
 	await wait(4)
 	check(guard.position.distance_to(before) > .3,"Guard walks patrol")
 	var gid := guard.id
@@ -54,7 +62,23 @@ func _ready() -> void:
 	g._send_inv(1)
 	var rid := r.id
 	r.net_speed = 0.0
-	for i in 5:
+	var old_guns: Dictionary = ship.data.get("guns",{}).duplicate(true)
+	ship.data.guns={0:true}
+	b._steer(r,0.0)
+	check(r.prey==null,"Navy patrol does not attack a nearby armed ship")
+	check(not NavyGuard.intruder(g,p,t),"Crew on an anchored ship is not a land intruder")
+	b._hit(r,r.position+Vector3.UP*2.5,ship.id)
+	b._steer(r,0.0)
+	check(r.prey==ship,"Navy retaliates against only the ship that hit it")
+	var old_pos := r.net_pos
+	r.net_pos += Vector3(200,0,0)
+	b._steer(r,0.0)
+	check(r.prey==null,"Navy stops pursuing after the attacking ship escapes")
+	r.net_pos=old_pos
+	b._steer(r,0.0)
+	check(r.prey==null,"No automatic reacquisition once the navy disengages")
+	ship.data.guns=old_guns
+	for i in 4:
 		b._hit(r,r.position+Vector3.UP*2.5,ship.id)
 	check(r.hp == 4 and not r.disabled,"Five hits leave four of nine hull points")
 	b.srv_board_navy(rid,0)
