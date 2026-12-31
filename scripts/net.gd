@@ -16,6 +16,8 @@ var status_file := ""
 var forum := ""     # Server: anderes Forum als in ui/forum.txt, „aus“ für keines
 var max_players := 24  # über alle Bündnisse
 var dedicated := false
+var preview_server := false
+var preview_client := false
 var port := PORT
 var online := false
 
@@ -38,6 +40,8 @@ func _ready() -> void:
 		var p := a.trim_prefix("--").split("=", true, 1)
 		args[p[0]] = p[1] if p.size() > 1 else ""
 	dedicated = args.has("server") or OS.has_feature("dedicated_server")
+	preview_server = dedicated and args.has("preview-server")
+	preview_client = not dedicated and args.has("preview-client")
 	if args.has("config"):
 		_load_config(args["config"])
 	port = int(args.get("port", port))
@@ -108,6 +112,9 @@ func server_address() -> String:
 		return args["adresse"]
 	for l in FileAccess.get_file_as_string("res://ui/server.txt").split("\n"):
 		if l.strip_edges() != "" and not l.begins_with("#"):
+			if preview_client:
+				var target_ := parse_address(l.strip_edges())
+				return "[%s]:%d" % [target_[0], int(target_[1]) + 1] if ":" in target_[0] else "%s:%d" % [target_[0], int(target_[1]) + 1]
 			return l.strip_edges()
 	return ""
 

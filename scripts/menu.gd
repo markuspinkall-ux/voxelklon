@@ -24,6 +24,7 @@ var join_box: Control
 var guest_signs: HBoxContainer
 var member_signs: HBoxContainer   # Forum, für Moderatoren auch die Verwaltung
 var staff_sign: TextureButton
+var early_link: Button
 const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
 const PATREON_URL := "https://www.patreon.com/cw/HijackedShip/membership"
@@ -106,6 +107,12 @@ func _ready() -> void:
 	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(178, 50))
 	_popup(root)
 	var links := _pair(v)
+	early_link = _btn(v, "Patreon-Vorabzugang verwalten", func(): OS.shell_open(Account.address() + "/index.php?p=settings"))
+	if Net.preview_client:
+		_line(v, "VORABVERSION · separate Testwelt", 15, Style.GLOW)
+		var stable := str(Net.args.get("stable-exe", ""))
+		if stable != "":
+			_btn(v, "Zur stabilen Version", func(): OS.create_process(stable, []); get_tree().quit())
 	var set_box := _settings()
 	var cred := Style.label(FileAccess.get_file_as_string("res://ui/lizenzen.txt"), 13, Style.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -156,6 +163,9 @@ func _account_changed() -> void:
 	guest_signs.visible = not Account.on() and Account.address() != ""
 	member_signs.visible = Account.on()
 	staff_sign.visible = Account.staff()
+	early_link.visible = Account.on() and Account.address() != ""
+	if main.updater.state == Updater.NONE:
+		main.updater.wait = 0.0
 	if Account.on() and (enter_box.visible or join_box.visible):
 		_open(null)
 	_show_who()
@@ -397,8 +407,8 @@ func _show_update() -> void:
 	foot.text = "Version %s%s" % [Net.version, ", die neueste" if u.current else ""]
 	match u.state:
 		Updater.FOUND:
-			up_text.text = "Update %s ist da, du hast %s.%s" % [u.version, Net.version, "\n" + u.error if u.error != "" else ""]
-			up_btn.text = "Jetzt aktualisieren" if u.error == "" else "Noch einmal versuchen"
+			up_text.text = ("%s %s ist da, du hast %s.%s" % ["Vorabupdate" if u.early else "Update", u.version, Net.version, "\n" + u.error if u.error != "" else ""])
+			up_btn.text = ("Vorabversion herunterladen" if u.early else "Jetzt aktualisieren") if u.error == "" else "Noch einmal versuchen"
 		Updater.LOADING:
 			up_bar.value = u.progress()
 			up_text.text = "Update %s wird %s …" % [u.version, "geladen" if up_bar.value < 1.0 else "eingesetzt"]
@@ -482,7 +492,7 @@ func _process(_dt: float) -> void:
 	status.add_theme_color_override("font_color", c)
 	_show_update()
 	play.visible = not old and not main.updater.state in [Updater.LOADING, Updater.READY]
-	load_new.visible = old and main.updater.state == Updater.NONE
+	load_new.visible = old and not Net.preview_client and main.updater.state == Updater.NONE
 	pass_box.visible = i.get("locked", false)
 
 func _play() -> void:

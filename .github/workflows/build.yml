@@ -185,6 +185,11 @@ jobs:
       - name: Update im Spiel prüfen (Linux)
         run: timeout 300 sh tests/update.sh
 
+      - name: Vorabpakete vor öffentlichem Artifact-Zugriff schützen
+        if: vars.HS_EARLY_ACCESS == 'true'
+        env:
+          HS_EARLY_ARTIFACT_KEY: ${{ secrets.HS_EARLY_ARTIFACT_KEY }}
+        run: bash tools/early-artifact.sh encrypt build/paket
       - uses: actions/upload-artifact@v4
         with:
           name: hijacked-ship
@@ -209,9 +214,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: PHP und Datenbanktreiber installieren
-        run: sudo apt-get update -q && sudo apt-get install -yq php-cli php-mysql php-mbstring
+        run: sudo apt-get update -q && sudo apt-get install -yq php-cli php-mysql php-mbstring php-curl
       - name: PHP-Dateien prüfen
         run: find forum -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Patreon-Berechtigungen prüfen
+        run: php tests/patreon_early.php
       - name: Kontolöschung mit echten Fremdschlüsseln prüfen
         env:
           HS_TEST_DB: hijacked_test
@@ -230,6 +237,12 @@ jobs:
         with:
           name: hijacked-ship
           path: paket
+      - name: Geschützte Testpakete entschlüsseln
+        if: vars.HS_EARLY_ACCESS == 'true'
+        shell: bash
+        env:
+          HS_EARLY_ARTIFACT_KEY: ${{ secrets.HS_EARLY_ARTIFACT_KEY }}
+        run: bash tools/early-artifact.sh decrypt paket
       - name: Eintrag im Startmenü prüfen (Windows)
         shell: powershell
         run: ./tests/startmenu.ps1
@@ -242,6 +255,7 @@ jobs:
     needs: [bauen, windows, konto_datenbank]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
     permissions:
       contents: write
     steps:
@@ -250,10 +264,15 @@ jobs:
         with:
           name: hijacked-ship
           path: paket
-      - name: Release anlegen
+      - name: Geschützte Release-Pakete entschlüsseln
+        if: vars.HS_EARLY_ACCESS == 'true'
+        env:
+          HS_EARLY_ARTIFACT_KEY: ${{ secrets.HS_EARLY_ARTIFACT_KEY }}
+        run: bash tools/early-artifact.sh decrypt paket
+      - name: Release anlegen und automatisch freigeben
         env:
           GH_TOKEN: ${{ github.token }}
+          HS_EARLY_ACCESS: ${{ vars.HS_EARLY_ACCESS }}
         run: |
           v="v$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
-          if gh release view "$v" >/dev/null 2>&1; then echo "$v gibt es schon."; exit 0; fi
-          gh release create "$v" paket/* --target "$GITHUB_SHA" --title "Hijacked Ship $v" --notes "Windows: hijacked-ship-windows.zip entpacken und HijackedShip.exe starten. Linux: hijacked-ship-linux.tar.gz entpacken und HijackedShip.x86_64 starten. Beim ersten Start trägt sich das Spiel ins Startmenü ein. destroy-all-linux.tar.gz ist nur für den Spielserver, er holt sich diese Version selbst. hijacked-ship-forum.tar.gz ist das Forum, eingerichtet wird es mit server_forum.py."
+          bash tools/release-early.sh "$v" paket

@@ -29,7 +29,7 @@ function page_api(): void
         'ausloggen' => 'api_logout', 'ticket' => 'api_ticket', 'pruefen' => 'api_check',
         'foren' => 'api_forums', 'themen' => 'api_threads', 'thema' => 'api_posts', 'bild' => 'api_image', 'schreiben' => 'api_new_thread', 'antworten' => 'api_reply',
         'stand' => 'api_state', 'loeschen' => 'api_delete', 'mitglieder' => 'api_members', 'rang' => 'api_rank', 'sperren' => 'api_ban', 'entsperren' => 'api_unban',
-        'protokoll' => 'api_log', 'konten' => 'api_accounts', 'konto_loeschen' => 'api_account_delete'];
+        'protokoll' => 'api_log', 'konten' => 'api_accounts', 'konto_loeschen' => 'api_account_delete', 'vorab_release' => 'api_early_release'];
     $handler = $actions[(string)($_GET['do'] ?? '')] ?? null;
     if ($handler === null) {
         api_fail('unbekannt', 'Diese Funktion gibt es nicht.', 404);
@@ -170,7 +170,7 @@ function api_logout_everywhere(int $userId): void
 
 function api_info(array $in): never
 {
-    api_ok(['api_version' => 2, 'funktionen' => ['konto_loeschen'], 'registrierung' => setting('allow_registration') === '1', 'min' => (int)setting('username_min', '3'), 'max' => (int)setting('username_max', '24')]);
+    api_ok(['api_version' => 2, 'funktionen' => ['konto_loeschen', 'vorab_release'], 'registrierung' => setting('allow_registration') === '1', 'min' => (int)setting('username_min', '3'), 'max' => (int)setting('username_max', '24')]);
 }
 
 function api_register(array $in): never
@@ -259,6 +259,9 @@ function api_check(array $in): never
         api_fail('ticket', 'Diese Anmeldung ist abgelaufen. Bitte versuche es noch einmal.', 401);
     }
     api_allowed($u);
+    if (!empty($in['preview']) && (!function_exists('early_allowed') || !early_allowed($u))) {
+        api_fail('vorab', 'Dieser Testserver ist nur für Administratoren und aktive Patreon-Mitglieder.', 403);
+    }
     q('UPDATE users SET last_active_at = NOW() WHERE id = ?', [$u['id']]);
-    api_ok(['konto' => api_account($u)]);
+    api_ok(['konto' => api_account($u), 'preview_allowed' => !empty($in['preview'])]);
 }

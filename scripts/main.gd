@@ -34,11 +34,12 @@ func _ready() -> void:
 	if Net.args.has("update-jetzt"):
 		updater.run_now()
 		return
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and not Net.preview_client:
 		Startmenu.update()
 	if Net.args.has("name"):
 		Cfg.player_name = Net.args["name"]
-	adopt()
+	if not Net.preview_client:
+		adopt()
 	_to_menu("")
 	if Net.args.has("solo"):
 		play_solo()
@@ -58,8 +59,8 @@ func _process(_dt: float) -> void:
 
 func play_solo(fresh := false) -> void:
 	Net.solo()
-	if fresh and FileAccess.file_exists("user://insel_allein.dat"):   # der alte Stand wird nie gelöscht
-		DirAccess.rename_absolute("user://insel_allein.dat", "user://insel_allein_%s.dat" % Time.get_datetime_string_from_system().replace(":", "-"))
+	if fresh and FileAccess.file_exists(Game.solo_save_path()):   # der alte Stand wird nie gelöscht
+		DirAccess.rename_absolute(Game.solo_save_path(), Game.solo_save_path().trim_suffix(".dat") + "_%s.dat" % Time.get_datetime_string_from_system().replace(":", "-"))
 	_begin()
 
 ## Bis 0.5.0 konnte man selbst hosten. Wer nur so gespielt hat, spielt seine Welt allein weiter, die alte Datei bleibt liegen.

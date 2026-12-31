@@ -11,7 +11,7 @@ static func windows() -> bool:
 ## Nur das fertige Spiel, und nicht aus einem Zwischenordner (Windows startet Programme aus einer ZIP dort).
 static func possible() -> bool:
 	var exe := OS.get_executable_path().to_lower()
-	return OS.has_feature("template") and OS.get_name() in ["Linux", "Windows"] \
+	return not Net.preview_client and OS.has_feature("template") and OS.get_name() in ["Linux", "Windows"] \
 		and not exe.begins_with("/tmp/") and not "/temp/" in exe.replace("\\", "/")
 
 static func file() -> String:

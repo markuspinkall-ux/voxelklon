@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.22.0",
+    "titel": "Patreon-Vorabzugang",
+    "neu": [
+      "Optionale Patreon-Kontoverknüpfung für bezahlte Mitglieder und Administratoren.",
+      "Geschützter Vorabdownload und eigener Testserver; nach zwei Stunden automatische öffentliche Freigabe. Aktivierung nach Einrichtung durch den Serverbetreiber."
+    ],
+    "verbessert": [
+      "Der öffentliche Spielstand und die Installation bleiben vom Testbetrieb getrennt."
+    ]
+  },
+  {
     "version": "0.21.9",
     "titel": "Tief graben und verborgene Schätze entdecken",
     "neu": [
