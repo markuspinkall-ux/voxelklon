@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.21.7",
+    "titel": "Kompaktes Pausenmenü und Weltchat",
+    "neu": [],
+    "verbessert": [
+      "ESC-Menü mit Einstellungen und Spielfunktionen nebeneinander; auch bei kleinerem Fenster scrollbar."
+    ],
+    "behoben": [
+      "Admin-, Steuerungs- und Hauptmenü-Schaltflächen werden nicht mehr abgeschnitten.",
+      "Weltchat-Hinweis kollidiert weder mit Lebens-, Hunger- und Durstanzeige noch mit der Luftanzeige."
+    ]
+  },
+  {
     "version": "0.21.6",
     "titel": "Neue Pirates Bar, Tiere und Piratin",
     "neu": [
