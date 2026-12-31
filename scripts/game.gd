@@ -582,8 +582,9 @@ func _prowl(isle: Terrain) -> void:
 	if isle.form.has("navy"):
 		n.doberman=2 if clock-slain.get("dog:%d"%nr,-1e9)>Catalog.DAY else 0
 	else:
-		n.goat=1 if posmod(hash([world,nr,"goat"]),100)<35 and clock-slain.get("goat:%d"%nr,-1e9)>Catalog.DAY else 0
-		n.komodo=1 if posmod(hash([world,nr,"komodo"]),100)<25 and clock-slain.get("komodo:%d"%nr,-1e9)>Catalog.DAY else 0
+		for kind in ["goat", "komodo"]:
+			if clock - slain.get("%s:%d" % [kind, nr], -1e9) > Catalog.DAY:
+				n[kind] = Beast.island_population(world, nr, kind)
 	if Catalog.has_model("crocodile") and has_croc(nr) and floorf(slain.get(nr, -1e9) / Catalog.DAY) < floorf(clock / Catalog.DAY):
 		n.crocodile = 1
 	for c in crabs.values():
@@ -3662,11 +3663,19 @@ func srv_box(nr: int, op: String, i: int) -> void:
 func srv_box_down(pos: Vector3, yaw: float, sel: int) -> void:
 	var id := _acting()
 	var s := ship_of(id) if id != 0 else null
-	if s == null or not pos.is_finite() or not is_finite(yaw) or not Crate.container(_held(id,sel)) or players[id].deck.distance_to(pos) > 3.0 or players[id].deck.y > 3.0:
+	if s == null or not pos.is_finite() or not is_finite(yaw):
 		return
-	pos.y = ShipDeck.HOLD
-	yaw = snappedf(yaw, PI / 2)
 	var type:=_held(id,sel)
+	var deck: Vector3 = players[id].deck
+	if not Crate.can_place_on_deck(type,deck) or deck.distance_to(pos)>3.0:
+		return
+	if Crate.cabin(deck):
+		var socket:=Crate.cabin_spot(pos)
+		if pos.distance_to(socket)>.15 or deck.distance_to(socket)>3.0:return
+		pos=socket
+	else:
+		pos.y = ShipDeck.HOLD
+	yaw = snappedf(yaw, PI / 2)
 	var why := Crate.room(s, pos, yaw,type)
 	if why != "":
 		_tell(id, why)
@@ -4178,7 +4187,9 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 		return "Im neutralen Hafen darf nicht gebaut werden."
 	if things.has(parent) and foreign(things[parent], crew) and not can_edit_harbor(actor):
 		return "Das gehört „%s“." % crews[things[parent].crew].name
-	if isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5):
+	# Palisaden dürfen den Vorplatz einschließen. Ihre eigene Bodenprüfung
+	# verlangt weiterhin festen, trockenen Boden an der Oberfläche.
+	if type not in Palisade.TYPES and (isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5)):
 		return "Der Eingang zum Stollen muss frei bleiben."
 	if type == "ship":
 		if not has_plan(crew):

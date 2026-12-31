@@ -17,6 +17,14 @@ const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "goat":0.0, "komodo":2
 const PAUSE := {"snake": 2.4, "crocodile": 2.2, "goat":2.0, "komodo":2.5, "doberman":2.0}
 const LEASH := {"snake": 16.0, "crocodile": 34.0, "goat":22.0, "komodo":25.0, "doberman":24.0}
 
+## Feste, weltspezifische Populationen auf normalen Inseln, auch nach einem Neustart.
+static func island_population(world: int, nr: int, kind: String) -> int:
+	var chance := 75 if kind == "goat" else 60
+	var maximum := 3 if kind == "goat" else 2
+	if posmod(hash([world, nr, kind]), 100) >= chance:
+		return 0
+	return 1 + posmod(hash([world, nr, kind, "group"]), maximum)
+
 var kind := "snake"
 var home := Vector3.ZERO
 var prey := 0          # wen es gerade jagt

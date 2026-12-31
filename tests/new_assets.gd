@@ -35,6 +35,7 @@ func _ready()->void:
 	Figure.move(figure,look,2.0)
 	Figure.move(figure,look,0.0)
 	figure.queue_free()
+	_natural_animals()
 	var pos:=g.terrain.coast_at(0.0,-12.0)
 	var goat:=g._make_beast(60001,"goat",pos)
 	var lizard:=g._make_beast(60002,"komodo",pos+Vector3(2,0,0))
@@ -46,3 +47,29 @@ func _ready()->void:
 	check(not g.crabs.values().any(func(c):return c is Beast and c.kind=="doberman" and not c.isle.form.has("navy")),"Wachhunde nicht auf normalen Inseln")
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(fails,1))
+
+
+func _natural_animals() -> void:
+	var counts := {"goat":0, "komodo":0}
+	var groups := {"goat":0, "komodo":0}
+	for seed_ in 100:
+		for nr in 30:
+			for kind in counts:
+				var count := Beast.island_population(seed_,nr,kind)
+				if count>0:counts[kind]+=1
+				if count>1:groups[kind]+=1
+	check(counts.goat>=2100 and counts.goat<=2400 and groups.goat>0, "Ziegen auf etwa 75 Prozent der Inseln, auch in Gruppen")
+	check(counts.komodo>=1650 and counts.komodo<=1950 and groups.komodo>0, "Komodowarane auf etwa 60 Prozent der Inseln, auch zu zweit")
+	var old_world := g.world
+	for seed_ in 100:
+		if Beast.island_population(seed_,0,"goat")==3 and Beast.island_population(seed_,0,"komodo")==2:
+			g.world=seed_
+			break
+	for b in g.crabs.values():
+		if b is Beast and b.kind in counts:
+			g.crabs.erase(b.id)
+			b.queue_free()
+	g._prowl(g.terrain)
+	check(g.crabs.values().filter(func(b):return b is Beast and b.kind=="goat" and b.isle==g.terrain).size()==3,"Drei wilde Ziegen werden auf bestehender Insel erzeugt")
+	check(g.crabs.values().filter(func(b):return b is Beast and b.kind=="komodo" and b.isle==g.terrain).size()==2,"Zwei wilde Warane werden auf bestehender Insel erzeugt")
+	g.world=old_world

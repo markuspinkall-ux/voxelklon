@@ -69,5 +69,29 @@ func _ready() -> void:
 		g.srv_box(-nr,"out",0)
 		g.srv_box_up(nr,false,0)
 		check(s.data.boxes.is_empty() and inv().count("brine_barrel")==1,"Leeres Fass wieder einpackbar")
+	_cabin(s)
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(1,fails))
+
+
+func _cabin(s: Thing) -> void:
+	have({"brine_barrel":3})
+	for q in Crate.CABIN_BRINE:
+		inv().add("coconut",4)
+		p.deck=Vector3(q.x*.45,q.y,q.z)
+		check(Crate.can_place_on_deck(Crate.BRINE,p.deck),"Salzlakefass in der Kapitänskajüte baubar")
+		g.srv_box_down(q,0,hold("brine_barrel"))
+		var boxes:Array=s.data.get("boxes",[])
+		var entry:=boxes.filter(func(b):return b[1]==q)
+		check(entry.size()==1,"Fass am eigenen Kajütenstellplatz")
+		if entry.is_empty():continue
+		var nr:int=entry[0][0]
+		check(Crate.facing(s,p.deck,(q-p.deck).normalized())==nr,"Fass vom Gang sichtbar und benutzbar")
+		g.srv_box(-nr,"in",hold("coconut"))
+		var k:=Crate.find(s,nr)
+		check(s.data.boxes[k][3].size()==20 and s.data.boxes[k][3][0]==["coconut",4],"Kajütenfass: 20 Lebensmittelfächer")
+		g.srv_box_down(q,0,hold("brine_barrel"))
+		check(s.data.boxes.filter(func(b):return b[1]==q).size()==1,"Doppelt belegter Stellplatz abgelehnt")
+	check(s.data.boxes.size()==2 and inv().count("brine_barrel")==1,"Genau zwei zusätzliche Fässer in der Kajüte")
+	p.deck=Vector3(0,6.6,-5.55)
+	check(not Crate.can_place_on_deck(Crate.BRINE,p.deck) and Crate.facing(s,p.deck,Vector3.LEFT)==0,"Oberdeck hat keinen Zugriff auf die Kajütenfässer")
