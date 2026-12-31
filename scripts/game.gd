@@ -769,7 +769,7 @@ func _snapshot() -> Dictionary:
 			far[nr].things.append(d)
 		else:
 			list.append(d)
-	return {"format": SAVE_FORMAT, "wallet_version": 1, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()}
+	return {"format": SAVE_FORMAT, "wallet_version": 2, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()}
 
 func save() -> void:
 	if save_path == "" or terrain == null or resetting_world:
@@ -826,7 +826,7 @@ func _load() -> bool:
 	var d := saved(save_path)
 	if d.is_empty():
 		return false
-	if not d.has("wallet_version"):
+	if int(d.get("wallet_version",0)) < 2:
 		var backup := save_path + ".vor-goldkonto"
 		if not FileAccess.file_exists(backup):
 			var err := DirAccess.copy_absolute(save_path, backup)
@@ -3084,10 +3084,58 @@ func cl_inv(list: Array, has_shot: bool, wallet: int) -> void:
 	loaded = has_shot
 	inv_changed.emit()
 
+## Funds found in the world belong to the entire current crew. Poker winnings,
+## bar purchases and saved personal balances never go through this path.
+func _share_gold(crew: int, n: int, finder := 0) -> void:
+	if not is_server or n <= 0:
+		return
+	var members := _members(crew) if crew > 0 else {}
+	if members.is_empty() and stats.has(finder):
+		members[stats[finder].pid] = true
+	if members.is_empty():
+		push_warning("Goldfund ohne Bündnis: %d" % n)
+		return
+	var ids := members.keys()
+	ids.sort()
+	var base := n / ids.size()
+	var remainder := n % ids.size()
+	var cursor := int(crews.get(crew, {}).get("gold_remainder", 0)) % ids.size()
+	var live := {}
+	for id in stats:
+		live[stats[id].pid] = id
+	for i in ids.size():
+		var pid = ids[i]
+		var share := base + int(posmod(i - cursor, ids.size()) < remainder)
+		if share <= 0:
+			continue
+		if live.has(pid):
+			var id: int = live[pid]
+			stats[id].inv.add("gold", share)
+			stats[id].gold += share
+			_send_inv(id)
+			_one(id, "cl_got", ["gold", share])
+		elif known.has(pid):
+			known[pid].wallet = int(known[pid].get("wallet", 0)) + share
+			known[pid].gold = int(known[pid].get("gold", 0)) + share
+	if crews.has(crew):
+		crews[crew].gold_remainder = (cursor + remainder) % ids.size()
+	if ids.size() > 1:
+		_say_crew(crew, "%d Gold auf %d Bündnismitglieder verteilt." % [n, ids.size()], Color(1,.85,.45))
+
+## Legacy or orphaned coin stacks are rewards, never carried in the hand.
+func _take_found_gold(id: int, slots: Array, op: String, i: int) -> bool:
+	if op not in ["swap", "out"] or i < 0 or i >= slots.size() or slots[i] == null or slots[i][0] != "gold":
+		return false
+	var n := int(slots[i][1])
+	slots[i] = null
+	_share_gold(stats[id].crew, n, id)
+	return true
+
 func _give(id: int, item: String, n: int) -> void:
-	var over: int = stats[id].inv.add(item, n)
 	if item == "gold":
-		stats[id].gold += n
+		_share_gold(stats[id].crew, n, id)
+		return
+	var over: int = stats[id].inv.add(item, n)
 	if over > 0:
 		_drop(id, item, over)
 		_tell(id, "Dein Rucksack ist voll.")
@@ -3503,7 +3551,10 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 		if t.type == "crate" and rng.randf() < Catalog.RUM_CHANCE:
 			found.append(["rum", 1])
 		_all("cl_gone", [t.id, true])
-		_spill(found, t.position)
+		for e in found:
+			if e[0] == "gold":
+				_give(id, "gold", int(e[1]))
+		_spill(found.filter(func(e): return e[0] != "gold"), t.position)
 		_tell(id, "Darin war: %s." % ", ".join(found.map(func(e): return "%d %s" % [e[1], Catalog.ITEMS[e[0]].name])), Color(1, 0.85, 0.45))
 		return
 	var back := {}
@@ -3588,7 +3639,7 @@ func srv_box(nr: int, op: String, i: int) -> void:
 		if not Crate.accepts(t.type,mine_):
 			_tell(id,"Lebensmittel gehören ins Salzlakefass." if Crate.food(mine_) else "Ins Salzlakefass passen nur Lebensmittel.")
 			return
-		if Crate.move(inv, slots, op, i,t.type):
+		if _take_found_gold(id, slots, op, i) or Crate.move(inv, slots, op, i,t.type):
 			_set_data(nr, slots)
 			_send_inv(id)
 		return
@@ -3602,7 +3653,7 @@ func srv_box(nr: int, op: String, i: int) -> void:
 	if not Crate.accepts(type,mine_):
 		_tell(id,"Lebensmittel gehören ins Salzlakefass." if Crate.food(mine_) else "Ins Salzlakefass passen nur Lebensmittel.")
 		return
-	if Crate.move(inv, boxes[k][3], op, i,type):
+	if _take_found_gold(id, boxes[k][3], op, i) or Crate.move(inv, boxes[k][3], op, i,type):
 		battle._change(s, {"boxes": boxes})
 		_send_inv(id)
 
@@ -3667,6 +3718,10 @@ func srv_box_up(nr: int, smash: bool, sel: int) -> void:
 	for i in boxes[k][3].size():
 		var e = boxes[k][3][i]
 		if e != null:
+			if e[0] == "gold":
+				_share_gold(stats[id].crew, int(e[1]), id)
+				boxes[k][3][i] = null
+				continue
 			var rest: int = stats[id].inv.add(e[0],e[1])
 			if Crate.food(e[0]):
 				for j in boxes.size():
@@ -3968,8 +4023,11 @@ func srv_use(tid: int, sel: int) -> void:
 				if not obstruction.is_empty() and obstruction.collider!=t:return
 				if t.data.get("opened",false):return
 				var contents:Dictionary=t.data.get("contents",{}).duplicate()
+				var gold_reward:=int(t.data.get("gold_reward",0))+int(contents.get("gold",0))
+				contents.erase("gold")
 				_set_data(tid,{"opened":true,"contents":{}})
 				for k in contents:_give(id,k,int(contents[k]))
+				if gold_reward>0:_give(id,"gold",gold_reward)
 				_tell(id,"Schatztruhe geplündert.")
 				return
 			if t.type == "navy_chest":
@@ -4480,7 +4538,9 @@ func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->
 			for k in contents:
 				if not k is String or not Catalog.ITEMS.has(k) or not (contents[k] is int) or contents[k]<1 or contents[k]>999:return
 				clean[k]=contents[k]
-			data={"opened":false,"contents":clean}
+			var reward:=int(clean.get("gold",0))
+			clean.erase("gold")
+			data={"opened":false,"contents":clean,"gold_reward":reward}
 		_spawn(kind,p,yaw,0,1.0 if kind.begins_with("admin_") else float(Catalog.thing(kind).get("hp",1)),data,0)
 		save()
 		return

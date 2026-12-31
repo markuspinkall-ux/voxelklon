@@ -316,7 +316,7 @@ func _reward(by: int) -> void:
 	game.zones.won(zone.nr)
 	if s == null:
 		return
-	game._say_crew(s.crew, "Der %s ist besiegt! Was er verschlungen hat, liegt in eurer Vorratskiste." % zone.foe, Color(1, 0.9, 0.5))
+	game._say_crew(s.crew, "Der %s ist besiegt! Gold wird an euer Bündnis verteilt, die übrige Beute liegt in eurer Vorratskiste." % zone.foe, Color(1, 0.9, 0.5))
 	game.battle.stow(s, LOOT)
 	for o in s.data.aboard:
 		game._one(o, "cl_sound", ["win", game.players[o].net_pos])

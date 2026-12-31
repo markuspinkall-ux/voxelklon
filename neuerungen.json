@@ -3,7 +3,7 @@
     "version": "0.21.7",
     "titel": "Persönliches Goldkonto und kompaktes Pausenmenü",
     "neu": [
-      "Persönliches Goldkonto über der Schnellleiste. Münzen belegen keine Inventarplätze; Bar und Poker nutzen das Konto.",
+      "Persönliches Goldkonto über der Schnellleiste. Alle Goldfunde werden sofort gleichmäßig auf die Bündnismitglieder verteilt, auch offline. Münzen belegen keine Lager- oder Inventarplätze; Bar und Poker nutzen das persönliche Konto.",
       "Vorhandene Münzen in Inventaren und eigenen Lagertruhen werden beim Laden einmalig umgebucht; geteiltes Gold wird unter den Bündnismitgliedern aufgeteilt."
     ],
     "verbessert": [

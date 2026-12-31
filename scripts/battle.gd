@@ -290,7 +290,7 @@ func srv_store(op: String, i: int) -> void:
 	if op in ["swap","in"] and Crate.food(inv.item_at(Inv.HAND if op=="swap" else i)):
 		game._tell(who[0],"Lebensmittel gehören ins Salzlakefass.")
 		return
-	if not Crate.move(inv, store, op, i):
+	if not game._take_found_gold(who[0], store, op, i) and not Crate.move(inv, store, op, i):
 		return
 	_change(who[1], {"store": store})
 	game._send_inv(who[0])
@@ -736,15 +736,18 @@ func _sink(r: Raider, by: int) -> void:
 	cl_sunk(r.id)
 	var s: Thing = game.things.get(by)
 	if s and r.navy < 0:
-		game._say_crew(s.crew, "Das Piratenschiff sinkt! Seine Ladung liegt in eurer Vorratskiste.", Color(1, 0.9, 0.5))
+		game._say_crew(s.crew, "Das Piratenschiff sinkt! Gold wird verteilt, die übrige Ladung liegt in eurer Vorratskiste.", Color(1, 0.9, 0.5))
 		stow(s, [["gold", 20, 45], ["powder", 4, 8], ["wood", 8, 14], ["ball", 3, 6]])
 
-## Beute in die Vorratskiste: [Gegenstand, mindestens, höchstens]
+## Gold aufs Bündniskonto, übrige Beute in die Vorratskiste: [Gegenstand, mindestens, höchstens]
 func stow(s: Thing, loot: Array) -> void:
 	var store: Array = s.data.get("store", []).duplicate(true)
 	store.resize(STORE)
 	for l in loot:
 		var n := game.rng.randi_range(l[1], l[2])
+		if l[0] == "gold":
+			game._share_gold(s.crew, n)
+			continue
 		for k in STORE:
 			if n > 0 and (store[k] == null or store[k][0] == l[0]):
 				var have: int = 0 if store[k] == null else store[k][1]

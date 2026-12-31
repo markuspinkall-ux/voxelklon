@@ -92,13 +92,22 @@ func _gear() -> void:
 	g._set_data(s.id, d)
 
 func _fight() -> void:
-	# aufs offene Meer
-	var a := Vector2(s.position.x, s.position.z).angle()
-	for r in range(100, 900, 10):
-		var q := Vector3(cos(a) * r, Catalog.SHIP_Y, sin(a) * r)
-		if b.open_sea(q) and b.open_sea(q + Vector3(100, 0, 0)) and b.open_sea(q - Vector3(100, 0, 0)):   # auch dort, wo der Feind liegen wird
-			g.cl_halt(s.id, q, 0.0)
-			break
+	# Find open sea for the ship AND the attacker's actual forward spawn arc.
+	# Nearby islands previously made the single radial search flaky.
+	var sea := Vector3.ZERO
+	for ring in range(150, int(Isles.EDGE)-230, 50):
+		for step in 36:
+			var a := float(step)*TAU/36.0
+			var q := Vector3(cos(a)*ring,Catalog.SHIP_Y,sin(a)*ring)
+			if not b.open_sea(q) or not b.open_sea(q+Vector3(100,0,0)) or not b.open_sea(q-Vector3(100,0,0)):
+				continue
+			if b.open_sea(q+Vector3(0,0,180)) and b.open_sea(q+Vector3(90,0,160)) and b.open_sea(q+Vector3(-90,0,160)):
+				sea=q
+				break
+		if sea!=Vector3.ZERO:break
+	check(sea!=Vector3.ZERO,"Freier Testbereich für Piratenschiff gefunden")
+	if sea==Vector3.ZERO:return
+	g.cl_halt(s.id,sea,0.0)
 	await wait(0.3)
 	b.calm = 1e9
 	await _stand(ShipDeck.HELM)
@@ -110,6 +119,7 @@ func _fight() -> void:
 	check(b._balls(1,s)==before and b.shots.is_empty(),"Ohne Gegner keine Breitseite und kein Munitionsverbrauch")
 	var r := b.attack(s)
 	check(r != null, "Ein Feind greift an")
+	if r == null:return
 	# Der Feind liegt querab, die Breitseite muss ihn treffen
 	for side in [1.0, -1.0]:
 		for dist in [30.0, 60.0, 90.0]:
@@ -153,6 +163,7 @@ func _fight() -> void:
 	p.cannon_yaw = -atan2(way.z,way.x)
 	p.cannon_pitch = asin(way.y)
 	p.fire_t = 0.0
+	var gold_before: int = g.stats[1].inv.gold
 	p.attack()
 	check(Battle.supplies(s,"ball") == balls - 1 and b.shots.size() == 1, "Von Hand gefeuert")
 	p.fire_t = 0.0
@@ -166,7 +177,7 @@ func _fight() -> void:
 	for e in s.data.store:
 		if e != null:
 			loot[e[0]] = loot.get(e[0], 0) + e[1]
-	check(loot.get("gold", 0) >= 20 and loot.get("powder", 0) >= 4, "Beute in der Kiste: %s" % loot)
+	check(g.stats[1].inv.gold - gold_before >= 20 and not loot.has("gold") and loot.get("powder", 0) >= 4, "Beute in der Kiste: %s" % loot)
 	await wait(15.0)
 	check(b.raiders.is_empty(), "Das Wrack ist weg")
 	# Ein neuer Feind schiesst zurück

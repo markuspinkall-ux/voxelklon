@@ -18,7 +18,8 @@ func _ready() -> void:
 	assert(d.things[0][6]==[null,["wood",8]] and d.things[1][6].store==[null])
 	assert(d.things[1][6].boxes[0][3]==[null,["stone",3]])
 	assert(d.isles[7].things[0][6]==[null])
-	assert(d.things[2][6]==[["gold",7]] and d.things[3][6].contents.gold==20)
+	assert(d.things[2][6]==[null] and d.things[3][6].gold_reward==20 and not d.things[3][6].contents.has("gold"))
+	assert(d.things[-1][1]=="p_gold" and d.things[-1][4]==7)
 	var once := d.duplicate(true)
 	Wallet.migrate(d)
 	assert(d==once)
@@ -45,5 +46,19 @@ func _ready() -> void:
 		await get_tree().process_frame
 	assert(main.hud.gold_display.text=="Gold: 17")
 	assert(main.hud.gold_display.get_global_rect().end.y<main.hud.bar_box.get_global_rect().position.y)
-	print("Goldkonto-Migration: OK")
+	var crew: int = g.stats[1].crew
+	var pid: String = g.stats[1].pid
+	g.known["offline-mate"] = {"crew":crew,"wallet":10,"gold":0}
+	g._give(1,"gold",5)
+	assert(g.stats[1].inv.gold + int(g.known["offline-mate"].wallet)==32)
+	assert(g.stats[1].inv.gold in [19,20] and int(g.known["offline-mate"].wallet) in [12,13])
+	g._give(1,"gold",5)
+	assert(g.stats[1].inv.gold==22 and g.known["offline-mate"].wallet==15)
+	assert(g.bag.gold==22)
+	# Remaining odd coins alternate so repeated tiny finds are fair.
+	g._give(1,"gold",1)
+	g._give(1,"gold",1)
+	assert(g.stats[1].inv.gold==23 and g.known["offline-mate"].wallet==16)
+	g.known.erase("offline-mate")
+	print("Goldkonto-Migration und Bündnisverteilung: OK")
 	get_tree().quit()

@@ -83,7 +83,7 @@ func _ready() -> void:
 			g.stats[1].hit_t = 0.0
 			g.srv_stab(defender.id,0)
 			check(captured.data.get("boarding_hp",1.0)==0.0 and not b.guards.has(defender.id),"Second saber hit secures the ship")
-	check(captured != null and captured.data.get("store",[]).any(func(e): return e != null and e[0] == "gold"),"Cargo in captured hold")
+	check(captured != null and g.stats[1].inv.gold >= 35 and not captured.data.get("store",[]).any(func(e): return e != null and e[0] == "gold"),"Cargo in captured hold")
 	b.srv_board_navy(rid,0)
 	check(g.ship_of(1)==captured,"No duplicate capture")
 	if captured:
