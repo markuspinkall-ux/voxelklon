@@ -132,6 +132,45 @@ func dig(id: int, pos: Vector3) -> bool:
 	game.save()
 	return true
 
+# --- Zufällig auffindbare, kartenlose Schätze -------------------------------------
+# Ein Fundfeld ist durch Welt und Insel festgelegt. Kein neuer Wurf beim Zuschütten,
+# Ausloggen oder Neustart; bereits ausgegrabene Felder bleiben im Inselspielstand.
+const BURIED_CELL := 6.0
+const BURIED_ODDS := 12
+
+func buried_cell(t: Terrain, pos: Vector3) -> Vector2i:
+	return Vector2i((Vector2(pos.x - t.mid.x, pos.z - t.mid.y) / BURIED_CELL).floor())
+
+func buried_depth(t: Terrain, cell: Vector2i) -> float:
+	var h := hash("%d|%d|%d|%d|Piratenschatz" % [game.world, game.isles.find(t), cell.x, cell.y])
+	if posmod(h, BURIED_ODDS) != 0:
+		return 0.0
+	return 1.7 + float(posmod(h / BURIED_ODDS, 6)) * 0.1
+
+# Nur nach einem erfolgreichen normalen Spatenstich aufgerufen (Server).
+func discover_buried(id: int, t: Terrain, pos: Vector3, before: float) -> bool:
+	if t.form.has("navy") or t.form.has("harbor") or game.neutral_at(pos) or game.navy_at(pos):
+		return false
+	var cell := buried_cell(t, pos)
+	if t.buried_found.has(cell):
+		return false
+	var target := buried_depth(t, cell)
+	var q := Vector2(pos.x - t.mid.x, pos.z - t.mid.y)
+	var depth := t.pits.at(q.x, q.y)
+	if target <= 0.0 or depth < target or depth <= before + 0.001:
+		return false
+	# Rund um die Truhe muss ausreichend Erde abgetragen sein, nicht nur ein schmaler Rand.
+	for offset in [Vector2(0.35, 0), Vector2(-0.35, 0), Vector2(0, 0.35), Vector2(0, -0.35)]:
+		if t.pits.at(q.x + offset.x, q.y + offset.y) < target - 0.5:
+			return false
+	t.buried_found[cell] = true
+	var at := t.at(pos.x, pos.z)
+	game._spawn("treasure", at, game.players[id].net_yaw)
+	game._all("cl_sound", ["stage", at])
+	game._tell(id, "Dein Spaten stößt auf Holz – eine vergrabene Schatztruhe! Drücke E zum Öffnen.", Color(1, 0.85, 0.45))
+	game.save()
+	return true
+
 # --- Anzeige ------------------------------------------------------------------------
 
 ## Liegt die Truhe hier unter dem Spaten?

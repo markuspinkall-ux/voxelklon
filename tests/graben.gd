@@ -34,11 +34,11 @@ func gap_around(c: Vector3, r: float, n: int) -> float:
 			worst = maxf(worst, off)
 	return worst
 
-func meadow(gap: float, steep := 0.0) -> Vector3:
+func meadow(gap: float, steep := 0.0, min_height := 2.1, buried := false) -> Vector3:
 	for i in 20000:
 		var q := t.mid + Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 58.0
 		var at := t.at(q.x, q.y)
-		if at.y > 2.1 and depth(at) == 0.0 and t.slope(at.x, at.z, 1.0) >= steep and not t.at_mouth(q.x, q.y, 4.0) and Mine.gap(t.in_mine_at(q.x, q.y).x, t.in_mine_at(q.x, q.y).y) > 5.0 \
+		if at.y > min_height and (g.treasure.buried_depth(t, g.treasure.buried_cell(t, at)) > 0.0) == buried and depth(at) == 0.0 and t.slope(at.x, at.z, 1.0) >= steep and not t.at_mouth(q.x, q.y, 4.0) and Mine.gap(t.in_mine_at(q.x, q.y).x, t.in_mine_at(q.x, q.y).y) > 5.0 \
 				and g.things.values().all(func(o): return o.type == "tuft" or Vector2(o.position.x - at.x, o.position.z - at.z).length() > gap):
 			return at
 	return Vector3.INF
@@ -62,17 +62,36 @@ func _ready() -> void:
 	var plain: Array = t.heights.duplicate()
 	check(not t.pack().has("pits"), "Ohne Löcher steht im Spielstand nichts Neues")
 	# Ein Stich
-	var a := meadow(3.5)
+	var a := meadow(5.5, 0.0, Pits.DEEP + Pits.DRY + 0.4)
 	check(dig(a) and absf(depth(a) - 0.22) < 0.02 and g.height(a.x, a.z) < a.y - 0.19, "Ein Stich, %.2f m tief" % depth(a))
 	check(depth(a + Vector3(0.8, 0, 0)) == 0.0, "Daneben bleibt der Boden, wie er war")
 	var n := 1
 	while dig(a) and n < 30:
 		n += 1
-	check(n >= 5 and n <= 8 and absf(depth(a) - Pits.DEEP) < 0.02, "Nach %d Stichen ist es %.2f m tief, dann ist Schluss" % [n, depth(a)])
+	check(n >= 10 and n <= 14 and absf(depth(a) - Pits.DEEP) < 0.02, "Nach %d Stichen ist es %.2f m tief, dann ist Schluss" % [n, depth(a)])
 	check(dig(a + Vector3(1.0, 0, 0)), "Daneben geht es weiter")
 	await wait(0.1)
 	check(gap_around(a, 4.0, 1500) < 0.02, "Der Boden zum Draufstehen passt zum Loch, Abweichung %.3f m" % gap_around(a, 4.0, 1500))
 	check(gap_around(Vector3(t.mid.x, 0, t.mid.y), 95.0, 4000) < 0.03, "Und auf der ganzen Insel")
+	# Zufallsfund ohne Karte: dieselbe Stelle bleibt nach dem Zuschütten verbraucht.
+	var buried := meadow(5.5, 0.0, Pits.DEEP + Pits.DRY + 0.4, true)
+	var cell := g.treasure.buried_cell(t, buried)
+	var original_chests := all(func(o): return o.type == "treasure").size()
+	for i in 14:
+		if t.buried_found.has(cell):
+			break
+		dig(buried)
+	await wait(0.1)
+	var chests := all(func(o): return o.type == "treasure" and Vector2(o.position.x - buried.x, o.position.z - buried.z).length() < 0.2)
+	check(t.buried_found.has(cell) and chests.size() == 1 and depth(buried) >= 1.7 and depth(buried) <= Pits.DEEP, "Ohne Karte tief gegraben: genau eine Schatztruhe entdeckt")
+	if not chests.is_empty():
+		var wallet := inv().gold
+		put(g.at(buried.x, buried.z) + Vector3.UP * 0.1)
+		g.srv_use(chests[0].id, hold("shovel"))
+		check(inv().gold > wallet, "Truhe geöffnet: Gold direkt gutgeschrieben")
+		g._all("cl_gone", [chests[0].id, false])
+		check(not g.treasure.discover_buried(1, t, buried, 0.0) and all(func(o): return o.type == "treasure").size() == original_chests, "Kein zweiter Fund am selben Ort")
+	check(t.pack().get("buried_found", {}).has(cell), "Fundstelle im Inselspielstand vermerkt")
 	# Was herumliegt, liegt danach im Loch, Gras geht mit weg
 	var b := meadow(4.0)
 	g._spawn("p_stone", b + Vector3(0.1, 0, 0), 0.0)
@@ -221,11 +240,13 @@ func _ready() -> void:
 	check(g._load(), "Laden")
 	print("      Laden dauert %d ms" % (Time.get_ticks_msec() - s0))
 	t = g.terrain
+	check(t.buried_found.has(cell), "Fundstelle auch nach dem Laden verbraucht")
 	check(spots.all(func(q): return absf(g.height(q.x, q.z) - q.y) < 0.001), "Nach dem Laden sind alle Löcher wieder da")
 	await wait(0.2)
 	check(gap_around(Vector3(t.mid.x, 0, t.mid.y), 70.0, 3000) < 0.03, "Und man steht darin richtig")
 	# Alter Spielstand ohne Löcher
 	d.map.erase("pits")
+	d.map.erase("buried_found")
 	_store(d)
 	g._clear()
 	check(g._load() and g.terrain.pits.is_empty() and g.terrain.heights == t.heights, "Ein Spielstand ohne Löcher lädt wie bisher")

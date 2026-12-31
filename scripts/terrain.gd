@@ -34,6 +34,7 @@ var soil: MeshInstance3D
 var parts := []           # [Netz, Dreiecke] aus dem Hintergrund
 var decorated := false
 var pits := Pits.new()    # was Spieler gegraben haben
+var buried_found := {}    # bereits ausgegrabene Zufallsschätze, je 6-m-Feld
 var late := []            # Client: Stiche, die ankamen, während die Insel noch entstand
 var corners := PackedInt32Array()   # Ecken der groben Dreiecke, um ein zugeschüttetes Feld zurückzuholen
 var skin := []            # das ganze Netz, daraus nimmt Pits Farben und Schattierung
@@ -135,6 +136,8 @@ func pack() -> Dictionary:
 	var out := {"h": b, "look": look, "mine": mine, "navy_revision":navy_revision,"navy_edit_revision":navy_edit_revision,"harbor_revision":harbor_revision}
 	if not pits.is_empty():
 		out.pits = pits.pack()
+	if not buried_found.is_empty():
+		out.buried_found = buried_found.duplicate()
 	return out
 
 func unpack(d: Dictionary) -> void:
@@ -147,6 +150,7 @@ func unpack(d: Dictionary) -> void:
 	harbor_revision = d.get("harbor_revision",0)
 	mine = d.get("mine", {})
 	pits.unpack(d.get("pits", PackedByteArray()))
+	buried_found = d.get("buried_found", {}).duplicate()
 	late.clear()
 
 # --- Stollen ------------------------------------------------------------------------

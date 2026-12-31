@@ -248,8 +248,8 @@ static func build(t:Terrain,visual:bool)->void:
 	bar(t,visual)
 
 # Placeable and removable furniture groups. A table includes its four chairs.
-const FURNITURE := ["bar_table","bar_poker","bar_counter","bar_stool","bar_shelf","bar_lantern","bar_sign","bar_barrel","bar_crate","bar_wall_torch"]
-const FURNITURE_NAMES := ["Tisch mit 4 Stühlen","Pokertisch mit 4 Stühlen","Bartheke","Barhocker","Flaschenregal","Laterne","Pirates Bar Schild","Fass","Kiste","Wandfackel"]
+const FURNITURE := ["bar_table","bar_poker","bar_counter","bar_stool","bar_shelf","bar_lantern","bar_sign","bar_barrel","bar_crate","bar_wall_torch","bar_side_table","bar_chandelier","bar_carpet","bar_cue"]
+const FURNITURE_NAMES := ["Tisch mit 4 Stühlen","Pokertisch mit 4 Stühlen","Bartheke","Barhocker","Flaschenregal","Laterne","Pirates Bar Schild","Fass","Kiste","Wandfackel","Beistelltisch","Kronleuchter","Teppich","Billardqueue"]
 static func definition(kind:String)->Dictionary:
 	return {"kind":"harbor_furniture","name":FURNITURE_NAMES[FURNITURE.find(kind)]}
 
@@ -283,6 +283,17 @@ static func torch_records(t:Terrain)->Array:
 		out.append(["bar_wall_torch",center+Vector3(x,1.8,-7.3),0.0,{}])
 	return out
 
+# Furnishings on their own persistent records, so existing admin renovations stay intact.
+static func decor_records(t:Terrain)->Array:
+	var center:=Vector3(t.mid.x,3.22,t.mid.y)
+	var out:=[]
+	for side in [-1,1]:
+		out.append(["bar_side_table",center+Vector3(side*9.65,0,4.9),-side*PI/2,{}])
+		out.append(["bar_chandelier",center+Vector3(side*2.5,4.8,0),0.0,{}])
+	out.append(["bar_carpet",center+Vector3(0,.025,3.8),0.0,{}])
+	out.append(["bar_cue",center+Vector3(10.30,1.05,6.6),0.0,{}])
+	return out
+
 static func furniture(kind:String,visual:bool)->Node3D:
 	_materials()
 	var root:=Node3D.new()
@@ -304,6 +315,22 @@ static func furniture(kind:String,visual:bool)->Node3D:
 			_chair(root,Vector3.ZERO,0,visual)
 		"bar_wall_torch":
 			_wall_torch(root,visual)
+		"bar_side_table":
+			_asset(root,"tavern_side_table",Vector3.ZERO,visual)
+			_solid(root,Vector3(0,.525,0),Vector3(.71,1.05,.53))
+		"bar_chandelier":
+			_asset(root,"tavern_chandelier",Vector3.ZERO,visual)
+			if visual:
+				var light:=OmniLight3D.new()
+				light.position.y=-1.05
+				light.light_color=Color("#ffc27a")
+				light.light_energy=1.6
+				light.omni_range=7.0
+				root.add_child(light)
+		"bar_carpet":
+			_asset(root,"tavern_carpet",Vector3.ZERO,visual)
+		"bar_cue":
+			_asset(root,"tavern_cue",Vector3.ZERO,visual)
 		"bar_shelf":
 			_box(root,Vector3.ZERO,Vector3(13.5,.13,.62),_wood,visual,true)
 			for i in range(-7,8):

@@ -16,8 +16,10 @@ func _ready()->void:
 	for i in 1800:
 		if t.state==Terrain.AWAKE and g.waiting.is_empty():break
 		await get_tree().physics_frame
-	assert(t.state==Terrain.AWAKE and t.harbor_revision==3)
+	assert(t.state==Terrain.AWAKE and t.harbor_revision==4)
 	var list:=g.things.values().filter(func(o):return g.neutral_at(o.position))
+	for kind in ["bar_side_table","bar_chandelier","bar_carpet","bar_cue"]:
+		assert(list.filter(func(o):return o.type==kind).size()==(2 if kind in ["bar_side_table","bar_chandelier"] else 1),"Decor seeded once: "+kind)
 	var palms:=list.filter(func(o):return o.type=="palm")
 	var docks:=list.filter(func(o):return o.type=="h_pier")
 	var floors:=list.filter(func(o):return o.type=="h_floor")
@@ -85,9 +87,9 @@ func _ready()->void:
 	for i in 1800:
 		if t.state==Terrain.AWAKE and g.waiting.is_empty():break
 		await get_tree().physics_frame
-	assert(t.harbor_revision==3 and not g.things.has(id),"Removal persists across sleeping")
+	assert(t.harbor_revision==4 and not g.things.has(id),"Removal persists across sleeping")
 	assert(g._belongings(t).size()==count,"No duplicate native parts after reload")
-	assert(t.pack().harbor_revision==3)
+	assert(t.pack().harbor_revision==4)
 	assert(g.bar_tables[0].id==rebuilt and is_equal_approx(g.bar_tables[0].rotation.y,PI/2),"Furniture survives streaming")
 	print("Pirates Harbor: ",palms.size()," palms, 36 piers, admin ACL, rebuild and reload OK")
 	get_tree().quit()

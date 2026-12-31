@@ -252,11 +252,11 @@ func _swim(s: Shoal, dt: float) -> void:
 			var l := d.length()
 			if l < reach[i]:
 				var off := Vector3(d.x, 0, d.y) / maxf(l, 0.05)
-				var into := push.dot(off)
+				var into := (cruise + push).dot(off)
 				if into < 0.0:   # der Schwarm wartet hinter dem Schwimmer: außen herum statt an ihm vorbei
 					var side := Vector3(-off.z, 0, off.x)
 					push += -off * into + side * (-into if push.dot(side) >= 0.0 else into)
-				push += off * (reach[i] - l) * 5.0
+				push += off * (reach[i] - l) * 7.5
 		if ground > Terrain.WATER - MIN_DEEP:
 			push += _outward(p) * 1.5
 		elif ground < Terrain.WATER - MAX_DEEP:   # am Rand des Schwarms abgetrieben: zurück Richtung Ufer

@@ -26,6 +26,7 @@ var member_signs: HBoxContainer   # Forum, für Moderatoren auch die Verwaltung
 var staff_sign: TextureButton
 const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
+const PATREON_URL := "https://www.patreon.com/cw/HijackedShip/membership"
 
 func _ready() -> void:
 	root = Control.new()
@@ -51,12 +52,13 @@ func _ready() -> void:
 	logo.offset_bottom = -8
 	root.add_child(logo)
 	var sc := ScrollContainer.new()
+	sc.name = "TitleOptions"
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	sc.offset_left = 36
 	sc.offset_right = SIDE
 	sc.offset_top = 16
-	sc.offset_bottom = -12
+	sc.offset_bottom = -66
 	root.add_child(sc)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -115,6 +117,21 @@ func _ready() -> void:
 		pop_box.add_child(e[1])
 		_sign(e[2], e[0], func(): _open(null if e[1].visible else e[1]), Vector2(178, 50))
 	foot = _line(v, "", 13, Style.MUTED)
+	# Feste Schaltfläche unter dem scrollbaren Menü, auch ohne Konto sichtbar.
+	var support := Style.button("Auf Patreon unterstützen", Callable())
+	support.name = "PatreonSupport"
+	support.tooltip_text = "Unterstütze die Entwicklung von Hijacked Ship mit einer Patreon-Mitgliedschaft. Öffnet die Seite im Browser."
+	support.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	support.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	support.offset_left = 36
+	support.offset_right = SIDE
+	support.offset_top = -56
+	support.offset_bottom = -12
+	support.pressed.connect(func():
+		if OS.shell_open(PATREON_URL) != OK:
+			DisplayServer.clipboard_set(PATREON_URL)
+			support.text = "Patreon-Link kopiert")
+	root.add_child(support)
 	_account_changed()
 	Account.changed.connect(_account_changed)
 	Net.no_account.connect(_ask_account)
