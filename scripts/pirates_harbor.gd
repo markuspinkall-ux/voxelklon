@@ -60,6 +60,18 @@ static func _asset(parent:Node3D,id:String,p:Vector3,visual:bool,yaw:float=0.0,s
 	part.position=p
 	part.rotation.y=yaw
 	part.scale=scale_
+	if id=="tavern_glasses":
+		var glass:=StandardMaterial3D.new()
+		glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		glass.albedo_color=Color(.72,.86,.88,.29)
+		glass.roughness=.08
+		for m in part.find_children("*","MeshInstance3D",true,false):m.material_override=glass
+	if id=="tavern_torch":
+		var iron:=StandardMaterial3D.new()
+		iron.albedo_color=Color("#554030")
+		iron.metallic=.63
+		iron.roughness=.62
+		for m in part.find_children("*","MeshInstance3D",true,false):m.material_override=iron
 	parent.add_child(part)
 
 static func _piece(parent:Node3D,type:String,p:Vector3,visual:bool,yaw:float=0.0,scale_:Vector3=Vector3.ONE)->void:
@@ -96,26 +108,17 @@ static func _lantern(parent:Node3D,p:Vector3,visual:bool)->void:
 	parent.add_child(lamp)
 
 static func _chair(parent:Node3D,p:Vector3,yaw:float,visual:bool)->void:
-	_box(parent,p+Vector3.UP*.48,Vector3(.58,.12,.58),_wood,visual,true,yaw)
-	for x in [-.23,.23]:
-		for z in [-.23,.23]:
-			var q:=Vector3(x,.23,z).rotated(Vector3.UP,yaw)
-			_box(parent,p+q,Vector3(.10,.48,.1),_dark,visual)
-	for x in [-.23,.23]:
-		_box(parent,p+Vector3(x,.8,.24).rotated(Vector3.UP,yaw),Vector3(.10,.72,.10),_dark,visual)
-	_box(parent,p+Vector3(0,.98,.24).rotated(Vector3.UP,yaw),Vector3(.54,.18,.1),_wood,visual)
+	_asset(parent,"tavern_chair",p,visual,yaw)
+	_solid(parent,p+Vector3.UP*.43,Vector3(.50,.12,.58),yaw)
 
 static func _table(parent:Node3D,p:Vector3,poker:bool,visual:bool)->void:
-	var span:=Vector3(2.0,.13,1.58) if poker else Vector3(1.65,.13,1.65)
-	_box(parent,p+Vector3.UP*.87,span,_wood,visual,true)
-	for x in [-.60,.60]:
-		for z in [-.49,.49]:
-			_box(parent,p+Vector3(x,.43,z),Vector3(.16,.84,.16),_dark,visual)
-	for s in SEATS:
-		var point:=p+Vector3(s.x,0,s.y)
-		# The backrest faces away from the table.
-		var yaw:=atan2(s.x,s.y)
-		_chair(parent,point,yaw,visual)
+	_asset(parent,"tavern_table",p,visual,PI/2,Vector3(1.38,1.0,1.09 if poker else .93))
+	_solid(parent,p+Vector3.UP*.87,Vector3(1.92 if poker else 1.65,.14,1.48))
+	for seat in SEATS:
+		var point:=p+Vector3(seat.x,0,seat.y)
+		# The imported chair faces +Z (its backrest is on -Z).
+		# Aim the seat towards the centre and the backrest away from it.
+		_chair(parent,point,atan2(-seat.x,-seat.y),visual)
 	if poker:
 		_box(parent,p+Vector3.UP*.95,Vector3(1.80,.025,1.38),_green,visual)
 		for j in 5:
@@ -124,8 +127,45 @@ static func _table(parent:Node3D,p:Vector3,poker:bool,visual:bool)->void:
 		for k in 4:
 			_box(parent,p+Vector3(-.72+k*.13,.99,.43),Vector3(.1,.06,.10),_brass,visual)
 	else:
-		_asset(parent,"tavern_beer",p+Vector3(-.3,.96,.15),visual,0)
-		_asset(parent,"tavern_wine",p+Vector3(.31,.96,-.12),visual,1.2)
+		_asset(parent,"tavern_glasses",p+Vector3(-.21,.95,.1),visual)
+		_asset(parent,"tavern_wine",p+Vector3(.41,.95,-.2),visual,1.2)
+
+static var floor_material:StandardMaterial3D
+static func floor_surface(parent:Node3D)->void:
+	if floor_material==null:
+		floor_material=StandardMaterial3D.new()
+		floor_material.albedo_texture=load("res://textures/tavern_floor.webp")
+		floor_material.roughness=.88
+	var m:=MeshInstance3D.new()
+	var plane:=PlaneMesh.new()
+	plane.size=Vector2(3.0,3.0)
+	plane.material=floor_material
+	m.mesh=plane
+	m.position.y=.109
+	parent.add_child(m)
+
+static func _wall_torch(parent:Node3D,visual:bool)->void:
+	if not visual:return
+	_asset(parent,"tavern_torch",Vector3.ZERO,true)
+	var flame:=MeshInstance3D.new()
+	var mesh:=SphereMesh.new()
+	mesh.radius=.058
+	mesh.height=.22
+	var m:=StandardMaterial3D.new()
+	m.albedo_color=Color("#ffb63c")
+	m.emission_enabled=true
+	m.emission=Color("#ff6b0d")
+	m.emission_energy_multiplier=1.8
+	mesh.material=m
+	flame.mesh=mesh
+	flame.position=Vector3(0,.68,.09)
+	parent.add_child(flame)
+	var l:=OmniLight3D.new()
+	l.position=flame.position
+	l.light_color=Color("#ffb45c")
+	l.light_energy=2.2
+	l.omni_range=7.8
+	parent.add_child(l)
 
 static func seat_local(table:int,seat:int)->Vector3:
 	var t:Vector2=POKER if table==4 else TABLES[table]
@@ -208,8 +248,8 @@ static func build(t:Terrain,visual:bool)->void:
 	bar(t,visual)
 
 # Placeable and removable furniture groups. A table includes its four chairs.
-const FURNITURE := ["bar_table","bar_poker","bar_counter","bar_stool","bar_shelf","bar_lantern","bar_sign","bar_barrel","bar_crate"]
-const FURNITURE_NAMES := ["Tisch mit 4 Stühlen","Pokertisch mit 4 Stühlen","Bartheke","Barhocker","Flaschenregal","Laterne","Pirates Bar Schild","Fass","Kiste"]
+const FURNITURE := ["bar_table","bar_poker","bar_counter","bar_stool","bar_shelf","bar_lantern","bar_sign","bar_barrel","bar_crate","bar_wall_torch"]
+const FURNITURE_NAMES := ["Tisch mit 4 Stühlen","Pokertisch mit 4 Stühlen","Bartheke","Barhocker","Flaschenregal","Laterne","Pirates Bar Schild","Fass","Kiste","Wandfackel"]
 static func definition(kind:String)->Dictionary:
 	return {"kind":"harbor_furniture","name":FURNITURE_NAMES[FURNITURE.find(kind)]}
 
@@ -221,8 +261,6 @@ static func furniture_records(t:Terrain)->Array:
 		out.append(["bar_table",center+Vector3(p.x,0,p.y),0.0,{"slot":i}])
 	out.append(["bar_poker",center+Vector3(POKER.x,0,POKER.y),0.0,{"slot":4}])
 	out.append(["bar_counter",center+Vector3(0,-.10,-5.45),0.0,{}])
-	for x in [-5.8,-3.9,-1.95,0.0,1.95,3.9,5.8]:
-		out.append(["bar_stool",center+Vector3(x,-.1,-4.44),0.0,{}])
 	for y in [1.35,2.08,2.8]:
 		out.append(["bar_shelf",center+Vector3(0,y-.1,-7.12),0.0,{}])
 	for x in [-8.65,8.65]:
@@ -235,6 +273,16 @@ static func furniture_records(t:Terrain)->Array:
 	out.append(["bar_sign",center+Vector3(0,4.17,7.68),0.0,{}])
 	return out
 
+static func torch_records(t:Terrain)->Array:
+	var center:=Vector3(t.mid.x,3.22,t.mid.y)
+	var out:=[]
+	for side in [-1,1]:
+		for z in [-6.0,-1.5,3.0,6.0]:
+			out.append(["bar_wall_torch",center+Vector3(side*10.25,1.8,z),-side*PI/2,{}])
+	for x in [-7.5,7.5]:
+		out.append(["bar_wall_torch",center+Vector3(x,1.8,-7.3),0.0,{}])
+	return out
+
 static func furniture(kind:String,visual:bool)->Node3D:
 	_materials()
 	var root:=Node3D.new()
@@ -245,17 +293,17 @@ static func furniture(kind:String,visual:bool)->Node3D:
 				_box(root,Vector3(0,3.14,0),Vector3(3.3,.8,.16),_dark,visual)
 				_label(root,"POKER",Vector3(0,3.14,.11),.47,visual)
 		"bar_counter":
-			_box(root,Vector3(0,.53,0),Vector3(14.2,1.06,.86),_dark,visual,true)
-			_box(root,Vector3(0,1.10,0),Vector3(14.6,.16,1.16),_wood,visual,true)
-			_asset(root,"tavern_keeper",Vector3(0,.1,-1.02),visual)
-			for x in [-5.8,5.8]:
-				_lantern(root,Vector3(x,1.42,0),visual)
+			# The supplied bar includes built-in stools and a canopy. Three modules fill the former counter.
+			for x in [-4.7,0.0,4.7]:
+				_asset(root,"tavern_counter",Vector3(x,0,0),visual,-PI/2,Vector3.ONE*2.0)
+			_solid(root,Vector3(0,.51,0),Vector3(14.1,1.02,.88))
+			_asset(root,"tavern_keeper",Vector3(0,.1,-1.20),visual)
 			for x in [-1.4,1.4]:
-				_asset(root,"tavern_beer",Vector3(x,1.18,.03),visual)
-				_asset(root,"tavern_wine",Vector3(x+.35,1.18,-.15),visual,1.1)
+				_asset(root,"tavern_glasses",Vector3(x,1.07,.03),visual)
 		"bar_stool":
-			_box(root,Vector3(0,.55,0),Vector3(.62,.10,.62),_wood,visual,true)
-			_box(root,Vector3(0,.27,0),Vector3(.18,.54,.18),_dark,visual)
+			_chair(root,Vector3.ZERO,0,visual)
+		"bar_wall_torch":
+			_wall_torch(root,visual)
 		"bar_shelf":
 			_box(root,Vector3.ZERO,Vector3(13.5,.13,.62),_wood,visual,true)
 			for i in range(-7,8):

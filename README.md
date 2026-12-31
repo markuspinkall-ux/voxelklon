@@ -204,3 +204,6 @@ Zum Ausprobieren stellt `-- --solo --schiff` einen fertigen Einmaster an den Str
 
 Modelle liegen in `models/`. Fremde Modelle bereitet `tools/prepare_models.mjs` auf, eigene erzeugt `tools/make_models.gd`,
 die Symbole zeichnet `tools/make_icons.gd`. Urheber und Lizenzen: [ui/lizenzen.txt](ui/lizenzen.txt).
+
+### Neue Bar- und Tiermodelle im Editor
+Vor dem ersten Godot-Import nach einem Git-Checkout einmal `python3 tools/unpack_new_assets.py` ausführen. Die vom Projekt bereitgestellten 3D-Modelle und die Bodentextur werden aus dem geprüften Archiv rekonstruiert. Die automatischen Builds tun dies selbst.

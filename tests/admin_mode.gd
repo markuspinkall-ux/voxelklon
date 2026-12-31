@@ -32,7 +32,7 @@ func _ready()->void:
 	for i in 1800:
 		if t.state==Terrain.AWAKE and g.waiting.is_empty():break
 		await get_tree().physics_frame
-	assert(t.harbor_revision==2 and t.state==Terrain.AWAKE)
+	assert(t.harbor_revision==3 and t.state==Terrain.AWAKE)
 	var midway:=Vector3(t.mid.x,10,t.mid.y+13)
 	p.position=midway
 	p.net_pos=midway

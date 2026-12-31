@@ -305,6 +305,7 @@ func _visual(fit: PackedVector2Array) -> void:
 		if game:
 			model.quaternion = Quaternion(Vector3.UP, (_slope() * Basis(Vector3.UP, rotation.y)).normalized())
 	elif type == "h_floor":
+		if game and game.neutral_at(position):PiratesHarbor.floor_surface(model)
 		if game and fit.is_empty() and position.y - game.height(position.x, position.z) < 2.2:
 			model.add_child(Catalog.scene("house#h_stilts"))
 	elif def.kind == "fire":

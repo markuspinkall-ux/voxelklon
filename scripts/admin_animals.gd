@@ -3,6 +3,9 @@ extends RefCounted
 ## Existing fauna assets, with server-owned forms and movement profiles.
 # name, habitat, nominal length, attack damage, reach, speed
 const FORMS := {
+	"goat":["Ziege","land",1.33,8.0,1.8,4.0],
+	"komodo":["Komodowaran","land",2.74,21.0,2.4,3.8],
+	"doberman":["Dobermann","land",1.1,16.0,1.6,4.5],
 	"parrot":["Papagei","bird",.65,8.0,2.0,2.5],
 	"crab":["Krabbe","amphibious",.65,10.0,2.0,3.2],
 	"snake":["Schlange","land",1.6,22.0,2.3,4.0],

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.21.6",
+    "titel": "Neue Pirates Bar, Tiere und Piratin",
+    "neu": [
+      "Neue Bar-Möbel, Glaswaren, Wandfackeln und Holzfußboden aus echten 3D-Assets.",
+      "Anne Blackwood als erster weiblicher Spielercharakter.",
+      "Seltene Ziegen und Komodowarane mit Ziegenfleisch und Leder; Dobermänner bewachen Marineinseln."
+    ],
+    "verbessert": [
+      "Modelle und Texturen für den MMO-Einsatz optimiert."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.21.5",
     "titel": "Kreativ-Inventar und Holzpalisaden",
     "neu": [

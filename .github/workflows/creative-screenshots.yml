@@ -23,7 +23,9 @@ jobs:
           unzip -q "Godot_v${v}_linux.x86_64.zip"
           sudo install -m755 "Godot_v${v}_linux.x86_64" /usr/local/bin/godot
       - name: Texturen holen
-        run: python3 tools/fetch_navy_textures.py
+        run: |
+          python3 tools/fetch_navy_textures.py
+          python3 tools/unpack_new_assets.py
       - name: Projekt importieren
         run: godot --headless --path . --import
       - name: Echte Menüs aufnehmen

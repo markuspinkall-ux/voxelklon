@@ -20,6 +20,7 @@ const MODELS := {
 		"head": Vector3(0, 1.765, -0.01), "yaw": 180.0, "width": 0.5, "own": []},
 	"dwarf": {"title": "Bootsmann", "skin": [0], "mean": Color(0.8, 0.53, 0.43), "pale": 0.2, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.2, 3.2),
 		"head": Vector3(0, 1.46, -0.03), "yaw": 180.0, "width": 0.5, "own": []},
+	"pirate_woman": {"title":"Anne Blackwood","skin":[],"mean":Color.WHITE,"stride":0.0,"pace":Vector2(1.5,4.0),"head":Vector3(0,1.55,0),"yaw":180.0,"width":.43,"own":[]},
 }
 const HATS := {"": "Ohne Hut", "own": "Eigener Hut", "hat_tricorn": "Totenkopf-Dreispitz", "hat_captain": "Alter Dreispitz"}
 const TONES := [Color(0, 0, 0, 0), Color("e9c3a6"), Color("dbab85"), Color("c98f63"), Color("a86e45"), Color("7c4a2c"), Color("55311e"), Color("38211a")]
@@ -110,10 +111,11 @@ static func _material(code: String, set_: Dictionary) -> ShaderMaterial:
 static func clean(look: Dictionary, skin := 0) -> Dictionary:
 	var model = look.get("model")
 	if not (model is String and MODELS.has(model)):
-		model = MODELS.keys()[posmod(skin, 2)]
+		model = ["pirate","captain"][posmod(skin,2)]
 	var hat = look.get("hat")
 	if not (hat is String and HATS.has(hat)) or (hat == "own" and MODELS[model].own.is_empty()):
 		hat = "" if MODELS[model].own.is_empty() else "own"
+	if model=="pirate_woman":hat=""
 	var tone = look.get("tone")
 	var vest = look.get("vest")
 	return {"model": model, "hat": hat,
@@ -123,6 +125,9 @@ static func clean(look: Dictionary, skin := 0) -> Dictionary:
 static func build(look: Dictionary) -> Node3D:
 	var d: Dictionary = MODELS[look.model]
 	var root := Catalog.scene(look.model)
+	if look.model=="pirate_woman":
+		move(root,look,0.0)
+		return root
 	var hat: String = look.get("hat", "own")
 	var mi: MeshInstance3D = root.find_children("*", "MeshInstance3D", true, false)[0]
 	var cut: Array = [] if hat == "own" else d.own
@@ -161,6 +166,30 @@ static func build(look: Dictionary) -> Node3D:
 static func move(root: Node3D, look: Dictionary, speed: float) -> void:
 	var a: AnimationPlayer = root.find_child("AnimationPlayer", true, false)
 	if a == null:
+		return
+	if look.model=="pirate_woman":
+		if speed<.25:
+			if a.current_animation!="idle" or not a.is_playing():
+				a.get_animation("idle").loop_mode=Animation.LOOP_LINEAR
+				a.play("idle",.2)
+			a.speed_scale=1.0
+		else:
+			if a.is_playing():
+				a.seek(0.0,true)
+				a.pause()
+			var rigs:=root.find_children("*","Skeleton3D",true,false)
+			if not rigs.is_empty():
+				var skeleton:Skeleton3D=rigs[0]
+				var phase:=float(Time.get_ticks_msec())*.006*clampf(speed/2.0,.6,1.6)
+				for side in ["Left","Right"]:
+					var swing:=sin(phase+(PI if side=="Right" else 0.0))
+					for part in ["UpLeg","Leg"]:
+						var b:=skeleton.find_bone(side+part)
+						if b<0:continue
+						var parent:=skeleton.get_bone_parent(b)
+						var axis:=skeleton.get_bone_global_rest(parent).basis.inverse()*Vector3.RIGHT
+						var delta:=Quaternion(axis.normalized(),swing*.42 if part=="UpLeg" else maxf(0.0,-swing)*.55)
+						skeleton.set_bone_pose_rotation(b,delta*skeleton.get_bone_rest(b).basis.get_rotation_quaternion())
 		return
 	var pace: Vector2 = MODELS[look.model].pace
 	var clip := "idle" if speed < 0.25 else ("walk" if speed < pace.x * 1.6 else "run")

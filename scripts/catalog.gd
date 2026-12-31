@@ -42,6 +42,9 @@ const ITEMS := {
 	"fish_cooked": {"name": "Gebratener Fisch", "max": 16, "model": "fish", "tint": Color(0.75, 0.5, 0.3), "food": [40.0, 20.0]},
 	"tuna_raw": {"name": "Roher Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "cooks": "tuna_cooked"},
 	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
+	"goat_raw":{"name":"Rohes Ziegenfleisch","max":16,"model":"steak","cooks":"goat_cooked"},
+	"goat_cooked":{"name":"Gebratenes Ziegenfleisch","max":16,"model":"steak_cooked","food":[48.0,8.0]},
+	"leather":{"name":"Leder","max":32,"model":"leather"},
 	"shark_raw": {"name": "Rohes Haifischsteak", "max": 8, "model": "steak", "cooks": "shark_cooked", "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
 	"shark_cooked": {"name": "Gebratenes Haifischsteak", "max": 8, "model": "steak_cooked", "food": [40.0, 40.0], "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
 	"mussel_raw": {"name": "Rohe Muscheln", "max": 32, "model": "mussel", "cooks": "mussel_cooked"},
@@ -242,7 +245,7 @@ static func thing(type: String) -> Dictionary:
 	return THINGS[type]
 
 ## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
-const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)], "kraken": [0.36, PI]}
+const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)], "kraken": [0.36, PI], "komodo":[1.0,0.0,Vector3(0,-.11,0)]}
 
 static func has_model(model: String) -> bool:
 	return ResourceLoader.exists("res://models/%s.glb" % model.split("#")[0])
@@ -314,7 +317,7 @@ static var red_mat: StandardMaterial3D
 
 static func item_model(item: String) -> Node3D:
 	var d: Dictionary = ITEMS[item]
-	var m := MapSheet.model() if item == "map" else Crate.brine_model() if item=="brine_barrel" else scene(d.model)
+	var m := MapSheet.model() if item == "map" else Crate.brine_model() if item=="brine_barrel" else _leather() if item=="leather" else scene(d.model)
 	if d.has("red"):
 		if red_mat == null:
 			red_mat = m.find_children("*", "MeshInstance3D", true, false)[0].mesh.surface_get_material(0).duplicate()
@@ -408,4 +411,29 @@ static func _grapple() -> Node3D:
 	loop.position.y = .40
 	loop.material_override = iron
 	root.add_child(loop)
+	return root
+
+static func _leather()->Node3D:
+	var root:=Node3D.new()
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=Color("#835333")
+	mat.roughness=.95
+	var mesh:=MeshInstance3D.new()
+	var b:=BoxMesh.new()
+	b.size=Vector3(.32,.08,.23)
+	b.material=mat
+	mesh.mesh=b
+	mesh.rotation.z=.12
+	root.add_child(mesh)
+	for z in [-.11,.11]:
+		var roll:=MeshInstance3D.new()
+		var cylinder:=CylinderMesh.new()
+		cylinder.top_radius=.055
+		cylinder.bottom_radius=.055
+		cylinder.height=.32
+		cylinder.material=mat
+		roll.mesh=cylinder
+		roll.rotation.z=PI/2
+		roll.position=Vector3(0,.03,z)
+		root.add_child(roll)
 	return root

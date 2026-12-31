@@ -318,6 +318,17 @@ func _awake(nr: int) -> void:
 			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
 			next_id+=1
 		t.harbor_revision=2
+	if t.form.has("harbor") and t.harbor_revision<3:
+		# Remove only the original row of duplicated stools; user-placed furniture remains.
+		var old_stools:=[-5.8,-3.9,-1.95,0.0,1.95,3.9,5.8]
+		list=list.filter(func(e):
+			if e[1]!="bar_stool":return true
+			var q:Vector3=e[2]-Vector3(t.mid.x,3.12,t.mid.y)
+			return absf(q.z+4.44)>.05 or old_stools.all(func(x):return absf(q.x-x)>.05))
+		for e in PiratesHarbor.torch_records(t):
+			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
+			next_id+=1
+		t.harbor_revision=3
 	t.known = true
 	t.found = []
 	t.stored = []
@@ -566,8 +577,13 @@ func has_croc(nr: int) -> bool:
 func _prowl(isle: Terrain) -> void:
 	if isle.form.has("harbor"):
 		return
-	var n := {"snake": Beast.SNAKES, "crocodile": 0}
+	var n := {"snake": Beast.SNAKES, "crocodile": 0, "goat":0, "komodo":0, "doberman":0}
 	var nr := isles.find(isle)
+	if isle.form.has("navy"):
+		n.doberman=2 if clock-slain.get("dog:%d"%nr,-1e9)>Catalog.DAY else 0
+	else:
+		n.goat=1 if posmod(hash([world,nr,"goat"]),100)<35 and clock-slain.get("goat:%d"%nr,-1e9)>Catalog.DAY else 0
+		n.komodo=1 if posmod(hash([world,nr,"komodo"]),100)<25 and clock-slain.get("komodo:%d"%nr,-1e9)>Catalog.DAY else 0
 	if Catalog.has_model("crocodile") and has_croc(nr) and floorf(slain.get(nr, -1e9) / Catalog.DAY) < floorf(clock / Catalog.DAY):
 		n.crocodile = 1
 	for c in crabs.values():
@@ -577,6 +593,11 @@ func _prowl(isle: Terrain) -> void:
 		for i in n[k]:
 			for tries in 60:
 				var p := isle.coast_at(rng.randf() * TAU, -rng.randf_range(2.0, 7.0) if k == "crocodile" else -rng.randf_range(9.0, 34.0))
+				if k=="doberman":
+					var angle:=rng.randf()*TAU
+					var radius:=rng.randf_range(20.0,29.0)
+					p=isle.at(isle.mid.x+cos(angle)*radius,isle.mid.y+sin(angle)*radius)
+					if NavyOutpost.occupied(isle,Vector2(p.x,p.z)-isle.mid,1.0):continue
 				var room := 26.0 if k == "crocodile" and tries < 40 else 14.0
 				if p.y > 0.2 and not housed(p, 3.0) and p.distance_to(landing) > room and crews.values().all(func(c): return p.distance_to(c.camp) > room) \
 						and players.values().all(func(q): return q.net_pos.distance_to(p) > 16.0):
@@ -629,11 +650,11 @@ func housed(p: Vector3, more := 0.0) -> bool:
 
 func warn_beast(id: int, b: Beast) -> void:
 	_all("cl_sound", ["hiss" if b.kind == "snake" else "growl", b.position])
-	_tell(id, "Eine Schlange! Halt Abstand." if b.kind == "snake" else "Ein Krokodil greift an! Lauf ins Haus oder wehr dich.", Color(1, 0.45, 0.35))
+	_tell(id, "%s greift an! Halt Abstand." % Beast.NAME[b.kind], Color(1, 0.45, 0.35))
 
 func beast_bites(b: Beast, p: Player) -> void:
 	_all("cl_bite", [b.id])
-	hurt_player(p.peer, Beast.DAMAGE[b.kind], b.position, "wurde von einer Schlange gebissen" if b.kind == "snake" else "wurde von einem Krokodil gefressen")
+	hurt_player(p.peer, Beast.DAMAGE[b.kind], b.position, "wurde von %s angegriffen" % Beast.NAME[b.kind])
 
 @rpc("authority", "reliable")
 func cl_bite(cid: int) -> void:
@@ -3005,7 +3026,7 @@ func tavern_near(pos:Vector3)->bool:
 	for counter in bar_counters.values():
 		if not is_instance_valid(counter):continue
 		var q:Vector3=counter.to_local(pos)
-		if absf(q.x)<2.25 and q.z>.44 and q.z<1.50 and absf(q.y)<1.25:return true
+		if absf(q.x)<2.25 and q.z>.44 and q.z<2.05 and absf(q.y)<1.25:return true
 	return false
 
 @rpc("any_peer","call_local","reliable")
@@ -3724,6 +3745,14 @@ func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
 	if c.hp <= 0.0 and c is Beast:
 		if c.kind == "crocodile":
 			slain[isles.find(c.isle)] = clock
+		elif c.kind in ["goat","komodo","doberman"]:
+			var key:String="dog" if c.kind=="doberman" else c.kind
+			slain["%s:%d"%[key,isles.find(c.isle)]]=clock
+			var loot:String="goat_raw" if c.kind=="goat" else ("leather" if c.kind=="komodo" else "")
+			if loot!="":
+				for i in (3 if c.kind=="goat" else 2):
+					_spawn("p_"+loot,c.position+Vector3((i-1)*.35,.04,0),c.rotation.y)
+
 	elif c.hp <= 0.0:
 		_spawn("p_crab_raw", c.position, c.rotation.y)
 
@@ -4343,7 +4372,7 @@ func srv_navy_remove(tid:int)->void:
 
 # Admin catalog actions; the server decides every target and quantity.
 const ADMIN_FLORA := ["palm","bamboo","tuft","admin_fern","admin_bush","admin_grass","admin_parrot","pile","ore_pile","powder","spring"]
-const ADMIN_ANIMALS := ["crab","snake","crocodile","fish","tuna","shark","kraken"]
+const ADMIN_ANIMALS := ["crab","snake","crocodile","fish","tuna","shark","kraken","goat","komodo","doberman"]
 @rpc("any_peer","call_local","reliable")
 func srv_admin_build(type:String,pos:Vector3,yaw:float,parent:int,gap:=Vector3.INF)->void:
 	var id:=_acting()
@@ -4439,6 +4468,7 @@ func srv_admin_spawn(kind:String,at_:Vector3,yaw:float,contents:Dictionary={})->
 		return
 	if neutral_at(p):return # preserve the peaceful bar
 	if kind in ADMIN_ANIMALS:
+		if kind=="doberman" and not t.form.has("navy"):return
 		if crabs.size()+fishes.size()>400:return
 		var cid:=next_crab
 		next_crab=next_crab%60000+1
