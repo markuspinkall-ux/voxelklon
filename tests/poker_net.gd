@@ -60,7 +60,7 @@ func server_test()->void:
 	for pid in g.known:
 		if not g.stats.values().any(func(s):return s.pid==pid):
 			var old:Dictionary=g.known[pid]
-			total+=Inv.new(old.slots,true).count("gold")+int(old.get("poker_credit",0))
+			total+=int(old.get("wallet",0))+Inv.new(old.slots,true).count("gold")+int(old.get("poker_credit",0))
 	check(total==120,"all Gold conserved after payout: "+str(total))
 	check(g.poker.result.pot==35,"four antes and legal raise/calls, folded player's stake remains")
 	check(await until(func():return g.poker.seats.is_empty(),15),"all seats released after hand")

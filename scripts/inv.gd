@@ -19,13 +19,14 @@ static func selectable(i: int) -> bool:
 	return (i >= 0 and i < BAR) or gear_slot(i)
 
 static func accepts(i: int,item: String) -> bool:
-	return not gear_slot(i) or item in (WEAPONS if i<EQUIP+2 else TOOLS)
+	return item != "gold" and (not gear_slot(i) or item in (WEAPONS if i<EQUIP+2 else TOOLS))
 
 static func carried_slots() -> Array:
 	return range(PACK)+range(EQUIP,SIZE)
 const VESSELS := ["bucket", "pitcher"]
 
 var spill := []   # passte nirgends mehr hin, das Spiel legt es auf den Boden
+var gold: int = 0  # persönliches Münzkonto, niemals ein Inventarplatz
 var slots := []   # leer: null, sonst [Gegenstand, Anzahl]
 
 func _init(from := [], equipment := false) -> void:
@@ -33,7 +34,9 @@ func _init(from := [], equipment := false) -> void:
 	for i in from.size():
 		var s = from[i]
 		if s is Array and s.size() == 2 and Catalog.ITEMS.has(s[0]) and int(s[1]) > 0:
-			if i < PACK or (equipment and gear_slot(i) and accepts(i,s[0]) and int(s[1])==1):
+			if s[0] == "gold":
+				gold += int(s[1])
+			elif i < PACK or (equipment and gear_slot(i) and accepts(i,s[0]) and int(s[1])==1):
 				slots[i] = [s[0], int(s[1])]
 			else:   # hing am Mauszeiger oder lag bis 0.2.3 im Handwerksfeld
 				_stow(s[0], int(s[1]))
@@ -43,6 +46,9 @@ static func limit(item: String) -> int:
 
 ## Legt ab und gibt zurück, was nicht mehr passt.
 func add(item: String, n: int) -> int:
+	if item == "gold":
+		gold += maxi(n, 0)
+		return 0
 	for fresh in [false, true]:
 		for i in PACK:
 			if n <= 0:
@@ -59,6 +65,8 @@ func add(item: String, n: int) -> int:
 	return n
 
 func count(item: String) -> int:
+	if item == "gold":
+		return gold
 	var n := 0
 	for i in carried_slots():
 		if slots[i] != null and slots[i][0] == item:
@@ -80,6 +88,9 @@ func has_all(cost: Dictionary) -> bool:
 	return true
 
 func take(item: String, n: int) -> void:
+	if item == "gold":
+		gold = maxi(0, gold - maxi(n, 0))
+		return
 	for i in range(PACK - 1, -1, -1)+range(SIZE-1,EQUIP-1,-1):
 		if n <= 0:
 			return
@@ -160,6 +171,7 @@ func craft(i: int, all := false) -> int:
 	var made := 0
 	while has_all(r.need):
 		var before := slots.duplicate(true)
+		var gold_before := gold
 		for k in r.need:
 			var n: int = r.need[k]
 			if k == "bucket_full":
@@ -169,6 +181,7 @@ func craft(i: int, all := false) -> int:
 			take(k, n)
 		if add(r.out, r.get("n", 1)) > 0 or (r.has("back") and add(r.back, 1) > 0):   # kein Platz
 			slots = before
+			gold = gold_before
 			break
 		made += r.get("n", 1)
 		if not all:

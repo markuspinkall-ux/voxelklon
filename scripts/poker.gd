@@ -96,16 +96,12 @@ func _table_ids()->Array:
 	ids.sort_custom(func(a,b):return seats[a][1]<seats[b][1])
 	return ids
 func _balance(id:int)->int:
-	return game.stats[id].inv.count("gold")+int(game.stats[id].get("poker_credit",0))
+	return game.stats[id].inv.gold
 func _take(id:int,n:int)->void:
-	var s:Dictionary=game.stats[id]
-	var credit:=mini(n,s.get("poker_credit",0))
-	s.poker_credit=int(s.get("poker_credit",0))-credit
-	s.inv.take("gold",n-credit)
+	game.stats[id].inv.take("gold",n)
 	game._send_inv(id)
 func _pay(id:int,n:int)->void:
-	var s:Dictionary=game.stats[id]
-	s.poker_credit=int(s.get("poker_credit",0))+s.inv.add("gold",n)
+	game.stats[id].inv.add("gold",n)
 	game._send_inv(id)
 func escrow()->Dictionary:
 	var out:={}

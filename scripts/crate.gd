@@ -21,7 +21,7 @@ static func food(item:String)->bool:
 	return not d.has("drunk") and (d.has("cooks") or (d.has("food") and d.food[0]>0))
 
 static func accepts(t:String,item:String)->bool:
-	return item=="" or (food(item) if t==BRINE else not food(item))
+	return item=="" or (item!="gold" and (food(item) if t==BRINE else not food(item)))
 
 const ABOARD := 8                              # so viele passen höchstens unter Deck
 const SIZE := Vector3(1.0, 0.52, 0.55)
@@ -34,6 +34,11 @@ static func move(inv: Inv, store: Array, op: String, i: int, type := "box") -> b
 		var item := inv.item_at(Inv.HAND if op=="swap" else i)
 		if not accepts(type,item):
 			return false
+	# Gold aus Beutefächern (auch eroberte Schiffe) direkt aufs Konto buchen.
+	if op in ["swap", "out"] and i >= 0 and i < store.size() and store[i] != null and store[i][0] == "gold":
+		inv.add("gold", int(store[i][1]))
+		store[i] = null
+		return true
 	match op:
 		"swap":
 			if i < 0 or i >= store.size():
@@ -65,6 +70,8 @@ static func move(inv: Inv, store: Array, op: String, i: int, type := "box") -> b
 
 ## Legt etwas in die Kiste und gibt zurück, was nicht mehr passt
 static func put(store: Array, item: String, n: int) -> int:
+	if item == "gold":
+		return n
 	for fresh in [false, true]:
 		for k in store.size():
 			if n > 0 and ((fresh and store[k] == null) or (not fresh and store[k] != null and store[k][0] == item)):

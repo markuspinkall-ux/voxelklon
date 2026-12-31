@@ -79,6 +79,7 @@ var equipment_stage: SubViewportContainer
 var equipment_mode := false
 var equipment_names: Array[Label] = []
 var active_gear: Label
+var gold_display: Label
 var equipment_look := {}
 var press_slot := -1
 var press_at := 0
@@ -325,6 +326,11 @@ func _hotbar() -> void:
 	active_gear.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	active_gear.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	root.add_child(active_gear)
+	gold_display = _text(16, Style.GLOW, Control.PRESET_CENTER_BOTTOM, Vector2(0, -110))
+	gold_display.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	gold_display.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	gold_display.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gold_display.text = "Gold: 0"
 
 func _build_bar() -> void:
 	build_box = PanelContainer.new()
@@ -1222,7 +1228,7 @@ func _process(_dt: float) -> void:
 	over.queue_redraw()
 	if p == null or game.terrain == null:
 		top.text = "Verbinde mit dem Server …"
-		for c in [prompt, goal, bar_box, build_box, ship_box, radar, map, sail_text, hull_bar]:
+		for c in [prompt, goal, bar_box, gold_display, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
 	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
@@ -1285,6 +1291,8 @@ func _process(_dt: float) -> void:
 	goal.visible = not poker_panel.visible
 	goal.text = "Nächstes Ziel: " + next_goal()
 	bar_box.visible = not steering and not poker_panel.visible and not game.admin_mode
+	gold_display.visible = bar_box.visible and not p.building and not bag.visible
+	gold_display.text = "Gold: %d" % game.bag.gold
 	build_box.visible = p.building and p.alive() and not game.admin_mode
 	if build_box.visible:
 		for i in build_cells.size():

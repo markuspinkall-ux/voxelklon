@@ -1,8 +1,11 @@
 [
   {
     "version": "0.21.7",
-    "titel": "Kompaktes Pausenmenü und Weltchat",
-    "neu": [],
+    "titel": "Persönliches Goldkonto und kompaktes Pausenmenü",
+    "neu": [
+      "Persönliches Goldkonto über der Schnellleiste. Münzen belegen keine Inventarplätze; Bar und Poker nutzen das Konto.",
+      "Vorhandene Münzen in Inventaren und eigenen Lagertruhen werden beim Laden einmalig umgebucht; geteiltes Gold wird unter den Bündnismitgliedern aufgeteilt."
+    ],
     "verbessert": [
       "ESC-Menü mit Einstellungen und Spielfunktionen nebeneinander; auch bei kleinerem Fenster scrollbar."
     ],

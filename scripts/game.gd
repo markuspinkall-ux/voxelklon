@@ -749,7 +749,7 @@ func _remember(id: int) -> void:
 		var island:=isle_of(remembered)
 		remembered=Vector3(remembered.x,island.height(remembered.x,remembered.z)+.3,remembered.z) if island.state==Terrain.AWAKE and island.height(remembered.x,remembered.z)>0.0 else spawn_point(id)
 	known[s.pid] = {"slots": s.inv.slots.duplicate(true), "equipment":true, "hp": s.hp if s.alive else 60.0, "hunger": s.hunger, "thirst": s.thirst,
-		"loaded": s.loaded, "gold": s.gold, "poker_credit":s.get("poker_credit",0), "crew": s.crew, "bed": s.bed, "pos": remembered, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
+		"loaded": s.loaded, "gold": s.gold, "wallet": s.inv.gold, "crew": s.crew, "bed": s.bed, "pos": remembered, "skin": roster[id].skin, "look": roster[id].look, "name": roster[id].name, "aboard": ship_of(id).id if aboard(id) else 0}
 
 const ResetWorld = preload("res://scripts/world_reset.gd")
 var resetting_world:=false
@@ -769,7 +769,7 @@ func _snapshot() -> Dictionary:
 			far[nr].things.append(d)
 		else:
 			list.append(d)
-	return {"format": SAVE_FORMAT, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()}
+	return {"format": SAVE_FORMAT, "wallet_version": 1, "map": terrain.pack(), "things": list, "world": world, "isles": far, "crews": crews, "next_crew": next_crew, "regrow": regrow, "clock": clock, "known": known, "claimed": claimed, "camp": landing, "tidy": true, "wide": true, "ore": true, "kegs": true, "slain": slain, "zones": zones.again, "poker_escrow": poker.escrow()}
 
 func save() -> void:
 	if save_path == "" or terrain == null or resetting_world:
@@ -826,6 +826,14 @@ func _load() -> bool:
 	var d := saved(save_path)
 	if d.is_empty():
 		return false
+	if not d.has("wallet_version"):
+		var backup := save_path + ".vor-goldkonto"
+		if not FileAccess.file_exists(backup):
+			var err := DirAccess.copy_absolute(save_path, backup)
+			if err != OK:
+				push_warning("Goldkonto: Sicherung konnte nicht erstellt werden: %s" % error_string(err))
+		preload("res://scripts/gold_wallet.gd").migrate(d)
+		print("Goldkonto: vorhandene Münzen umgebucht.")
 	for list in [d.things] + d.get("isles", {}).values().map(func(e): return e.things):
 		for o in list:
 			next_id = maxi(next_id, o[0] + 1)
@@ -892,7 +900,7 @@ func _load() -> bool:
 	known = d.known
 	# A restart cancels unfinished hands and returns committed coins, including offline players.
 	for pid in d.get("poker_escrow",{}):
-		if known.has(pid):known[pid].poker_credit=int(known[pid].get("poker_credit",0))+int(d.poker_escrow[pid])
+		if known.has(pid):known[pid].wallet=int(known[pid].get("wallet",0))+int(d.poker_escrow[pid])
 	claimed = d.get("claimed", {})
 	if Net.dedicated and not d.has("claimed"):   # letzter Stand aus der Zeit vor den Konten
 		DirAccess.copy_absolute(save_path, save_path + ".vor-konten")
@@ -1570,7 +1578,8 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	var old: Dictionary = known.get(pid, {})
 	var s := _kit()
 	if not old.is_empty():
-		s.merge({"inv": Inv.new(old.slots,old.get("equipment",false)), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.gold, "poker_credit":old.get("poker_credit",0), "bed": old.get("bed", 0)}, true)
+		s.merge({"inv": Inv.new(old.slots,old.get("equipment",false)), "hp": old.hp, "hunger": old.hunger, "thirst": old.thirst, "loaded": old.loaded, "gold": old.get("gold",0), "bed": old.get("bed", 0)}, true)
+		s.inv.gold += int(old.get("wallet", 0)) + int(old.get("poker_credit", 0))
 	if crew == 0:
 		crew = old.crew if crews.has(old.get("crew", 0)) else crews.keys()[0]
 	s.merge({"pid": pid, "alive": true, "respawn": 0.0, "hit_t": 0.0})
@@ -3041,11 +3050,13 @@ func srv_tavern_buy(item:String)->void:
 		return
 	var next:=Inv.new()
 	next.slots=s.inv.slots.duplicate(true)
+	next.gold=s.inv.gold
 	next.take("gold",price)
 	if next.add(item,1)!=0:
 		_tell(id,"Dein Rucksack ist voll.")
 		return
 	s.inv.slots=next.slots
+	s.inv.gold=next.gold
 	_send_inv(id)
 	_one(id,"cl_got",[item,1])
 	_tell(id,"Martha: Zum Wohl!")
@@ -3064,11 +3075,12 @@ func _send_inv(id: int) -> void:
 	for e in s.inv.spill:
 		_drop(id, e[0], e[1])
 	s.inv.spill.clear()
-	_one(id, "cl_inv", [s.inv.slots.duplicate(true), s.loaded])
+	_one(id, "cl_inv", [s.inv.slots.duplicate(true), s.loaded, s.inv.gold])
 
 @rpc("authority", "reliable")
-func cl_inv(list: Array, has_shot: bool) -> void:
+func cl_inv(list: Array, has_shot: bool, wallet: int) -> void:
 	bag.slots = list
+	bag.gold = wallet
 	loaded = has_shot
 	inv_changed.emit()
 
@@ -3132,6 +3144,9 @@ func _stow(id: int, item: String, n: int) -> int:
 	return rest
 
 func _drop(id: int, item: String, n: int) -> void:
+	if item == "gold":
+		stats[id].inv.add("gold", n)
+		return
 	if aboard(id):
 		n = _stow(id, item, n)
 		if n == 0:
@@ -3558,6 +3573,9 @@ func srv_box(nr: int, op: String, i: int) -> void:
 		return
 	var inv: Inv = stats[id].inv
 	var mine_: String = inv.item_at(Inv.HAND if op == "swap" else i) if op in ["swap", "in"] else ""
+	if mine_ == "gold":
+		_tell(id,"Gold bleibt in deinem persönlichen Goldkonto.")
+		return
 	if mine_ != "" and Inv.stuck(mine_):
 		_tell(id, "%s wirst du nicht mehr los." % Catalog.ITEMS[mine_].name)
 		return
@@ -4564,7 +4582,8 @@ func srv_poker_collect()->void:
 	if id==0 or not poker.seated(id):return
 	var s:Dictionary=stats[id]
 	if poker.hand.get("phase","")=="play":return
-	s.poker_credit=s.inv.add("gold",int(s.get("poker_credit",0)))
+	s.inv.add("gold",int(s.get("poker_credit",0)))
+	s.erase("poker_credit")
 	_send_inv(id)
 	save()
 	poker._publish()
