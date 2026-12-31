@@ -5,6 +5,8 @@ extends "res://tests/runden.gd"
 var t: Terrain
 
 func dig(at: Vector3, tool := "shovel") -> bool:
+	if not at.is_finite():
+		return false
 	g.stats[1].hit_t = 0.0
 	var before := inv().count("earth")
 	put(g.at(at.x, at.z) + Vector3(0.3, 0.1, 0.3))
@@ -43,6 +45,40 @@ func meadow(gap: float, steep := 0.0, min_height := 2.1, buried := false) -> Vec
 			return at
 	return Vector3.INF
 
+## Find a real, reachable buried field without relying on random stock gaps.
+## The dry-run cut does not change the terrain; the actual discovery below must
+## still use ordinary server-authoritative shovel strikes.
+func treasure_meadow() -> Vector3:
+	var side := int(Terrain.HALF / g.treasure.BURIED_CELL)
+	for cz in range(-side, side):
+		for cx in range(-side, side):
+			var cell := Vector2i(cx, cz)
+			var target := g.treasure.buried_depth(t, cell)
+			if target <= 0.0 or t.buried_found.has(cell):
+				continue
+			for iz in range(1, 12):
+				for ix in range(1, 12):
+					var q := Vector2(cell) * g.treasure.BURIED_CELL + Vector2(ix, iz) * 0.5
+					var at := t.at(t.mid.x + q.x, t.mid.y + q.y)
+					if at.y < target + Pits.DRY + 0.25 or depth(at) > 0.0 or g.no_dirt(at) != "":
+						continue
+					if g.neutral_at(at) or g.navy_at(at):
+						continue
+					var keep := g.rooted(at)
+					if keep.any(func(k): return Pits.gap(k, q) < target + 0.15):
+						continue
+					var cut := t.pits.stab(t, q, keep, Pits.CORE, Pits.DEEP)
+					if cut.why != "":
+						continue
+					var trial := Pits.new()
+					trial.put(cut.x, cut.z, cut.w, cut.depths)
+					if trial.at(q.x, q.y) < target + 0.05:
+						continue
+					if [Vector2(0.35, 0), Vector2(-0.35, 0), Vector2(0, 0.35), Vector2(0, -0.35)].any(func(o): return trial.at(q.x + o.x, q.y + o.y) < target - 0.5):
+						continue
+					return at
+	return Vector3.INF
+
 func _ready() -> void:
 	seed(3)
 	var main := get_node("/root/Main")
@@ -74,7 +110,11 @@ func _ready() -> void:
 	check(gap_around(a, 4.0, 1500) < 0.02, "Der Boden zum Draufstehen passt zum Loch, Abweichung %.3f m" % gap_around(a, 4.0, 1500))
 	check(gap_around(Vector3(t.mid.x, 0, t.mid.y), 95.0, 4000) < 0.03, "Und auf der ganzen Insel")
 	# Zufallsfund ohne Karte: dieselbe Stelle bleibt nach dem Zuschütten verbraucht.
-	var buried := meadow(5.5, 0.0, Pits.DEEP + Pits.DRY + 0.4, true)
+	var buried := treasure_meadow()
+	check(buried.is_finite(), "Erreichbares Schatzfeld gefunden")
+	if not buried.is_finite():
+		get_tree().quit(1)
+		return
 	var cell := g.treasure.buried_cell(t, buried)
 	var original_chests := all(func(o): return o.type == "treasure").size()
 	for i in 14:
