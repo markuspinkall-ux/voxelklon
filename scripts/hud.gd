@@ -56,6 +56,7 @@ var reset_button:Button
 var reset_dialog:ConfirmationDialog
 var admin_status:Label
 var pause: PanelContainer
+var pause_columns: BoxContainer
 var help: PanelContainer
 var crews: CrewPanel
 var flag: FlagPanel
@@ -273,10 +274,18 @@ func _values() -> void:
 	var v := VBoxContainer.new()
 	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	v.offset_left = 22
-	v.offset_top = -140
+	v.offset_top = -166
+	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	v.alignment = BoxContainer.ALIGNMENT_END
 	v.offset_bottom = -18
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Der Hinweis teilt sich das Layout mit den Balken, auch wenn Luft erscheint.
+	chat_hint = Style.label("[T] Weltchat", 15, Style.INK)
+	chat_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	chat_hint.add_theme_constant_override("outline_size", 5)
+	chat_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_hint.visible = Net.online
+	v.add_child(chat_hint)
 	for e in [["hp", "Leben", Color(0.8, 0.22, 0.18)], ["hunger", "Hunger", Color(0.85, 0.55, 0.2)], ["thirst", "Durst", Color(0.25, 0.6, 0.85)], ["air", "Luft", Color(0.8, 0.95, 1.0)]]:
 		var row := HBoxContainer.new()
 		var l := Style.label(e[1], 15)
@@ -739,12 +748,38 @@ func _menus() -> void:
 	pause.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	pause.grow_vertical = Control.GROW_DIRECTION_BOTH
 	pause.visible = false
+	# Eine flache, zweispaltige Pause mit Scroll-Reserve für kleine Fenster.
+	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
+	pause.add_child(scroll)
+	var layout := VBoxContainer.new()
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.add_theme_constant_override("separation", 10)
+	scroll.add_child(layout)
+	var header := HBoxContainer.new()
+	var title := Style.label("Pause", 24, Style.GLOW)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var resume := Style.button("Weiter", func(): _show_pause(false), true)
+	resume.custom_minimum_size.x = 170
+	header.add_child(resume)
+	layout.add_child(header)
+	pause_columns = BoxContainer.new()
+	var columns := pause_columns
+	columns.add_theme_constant_override("separation", 20)
+	layout.add_child(columns)
+	var settings := VBoxContainer.new()
+	settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings.add_theme_constant_override("separation", 8)
+	settings.add_child(Style.label("Einstellungen", 18, Style.GLOW))
+	settings.add_child(Style.settings())
+	columns.add_child(settings)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	v.custom_minimum_size.x = 340
-	v.add_child(Style.label("Pause", 26, Style.GLOW))
-	v.add_child(Style.button("Weiter", func(): _show_pause(false), true))
-	v.add_child(Style.settings())
+	v.add_theme_constant_override("separation", 5)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.custom_minimum_size.x = 270
+	columns.add_child(v)
+	v.add_child(Style.label("Spiel", 18, Style.GLOW))
 	crew_btn = Style.button("Bündnis", func(): show_crews(true))
 	crew_btn.visible = Net.online
 	v.add_child(crew_btn)
@@ -802,8 +837,17 @@ Zum Bestätigen SERVER RESET eingeben."
 		offer.call()
 		say("Update %s ist da. Mit Esc kannst du es laden." % main.updater.version, Style.GLOW))
 	v.add_child(Style.button("Zum Hauptmenü", func(): main.leave()))
-	pause.add_child(v)
 	root.add_child(pause)
+	for child in v.get_children():
+		if child is Button:
+			child.custom_minimum_size.y = 34
+			for style_name in ["normal", "hover", "pressed", "disabled"]:
+				var compact := child.get_theme_stylebox(style_name).duplicate() as StyleBox
+				compact.content_margin_top = 5
+				compact.content_margin_bottom = 5
+				child.add_theme_stylebox_override(style_name, compact)
+	root.resized.connect(_fit_pause)
+	_fit_pause()
 	map = Chart.new()
 	map.game = game
 	map.whole = true
@@ -894,6 +938,14 @@ func _exit_tree() -> void:
 	if Account.changed.is_connected(_refresh_account_buttons):
 		Account.changed.disconnect(_refresh_account_buttons)
 
+func _fit_pause() -> void:
+	var extent := Vector2(minf(760, maxf(1, root.size.x - 48)), minf(480, maxf(1, root.size.y - 48)))
+	pause_columns.vertical = extent.x < 720
+	pause.offset_left = -extent.x / 2
+	pause.offset_right = extent.x / 2
+	pause.offset_top = -extent.y / 2
+	pause.offset_bottom = extent.y / 2
+
 func _show_pause(v: bool) -> void:
 	if v and Account.on():Account.refresh()
 	pause.visible = v
@@ -902,20 +954,13 @@ func _show_pause(v: bool) -> void:
 # --- Chat -----------------------------------------------------------------------
 
 func _make_chat() -> void:
-	chat_hint = Style.label("[T] Weltchat", 15, Style.MUTED)
-	chat_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_hint.offset_left = 22
-	chat_hint.offset_top = -34
-	chat_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chat_hint.visible = Net.online
-	root.add_child(chat_hint)
 	chat_panel = PanelContainer.new()
 	chat_panel.name = "Weltchat"
 	chat_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	chat_panel.offset_left = 22
 	chat_panel.offset_right = 470
-	chat_panel.offset_top = -410
-	chat_panel.offset_bottom = -130
+	chat_panel.offset_top = -452
+	chat_panel.offset_bottom = -172
 	chat_panel.add_theme_stylebox_override("panel", Style.box(Color(0.055, 0.085, 0.10, 0.94), 8, 12))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
