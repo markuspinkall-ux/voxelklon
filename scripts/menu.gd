@@ -26,7 +26,7 @@ var member_signs: HBoxContainer   # Forum, für Moderatoren auch die Verwaltung
 var staff_sign: TextureButton
 const SIDE := 400
 const DOWNLOAD := "https://github.com/markuspinkall-ux/voxelklon/releases/tag/v"
-const PATREON_URL := "https://patreon.com/HijackedShip?utm_medium=unknown&utm_source=join_link&utm_campaign=creatorshare_creator&utm_content=copyLink"
+const PATREON_URL := "https://www.patreon.com/cw/HijackedShip/membership"
 
 func _ready() -> void:
 	root = Control.new()

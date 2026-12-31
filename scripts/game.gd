@@ -329,6 +329,12 @@ func _awake(nr: int) -> void:
 			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
 			next_id+=1
 		t.harbor_revision=3
+	if t.form.has("harbor") and t.harbor_revision<4:
+		for e in PiratesHarbor.decor_records(t):
+			if list.any(func(o):return o[1]==e[0] and o[2].distance_to(e[1])<.7):continue
+			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
+			next_id+=1
+		t.harbor_revision=4
 	t.known = true
 	t.found = []
 	t.stored = []

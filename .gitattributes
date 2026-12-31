@@ -3,3 +3,5 @@
 *.jpg binary
 *.ogg binary
 *.enc binary
+
+assets/bar_decor_v1/part-* binary

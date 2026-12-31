@@ -13,4 +13,15 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if not target.exists() or target.read_bytes() != contents:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(contents)
+parts = sorted((root / "assets/bar_decor_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "e7b6a353cea401261bd2e4e60d15b9f56e33921a31bc1a11585a403f21b8c622", "Bar decor archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert sorted(archive.namelist()) == sorted(['models/tavern_side_table.glb', 'models/tavern_chandelier.glb', 'models/tavern_carpet.glb', 'models/tavern_cue.glb'])
+    for name in archive.namelist():
+        target = root / name
+        contents = archive.read(name)
+        if not target.exists() or target.read_bytes() != contents:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents)
 print("New assets restored.")

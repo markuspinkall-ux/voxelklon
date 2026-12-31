@@ -39,7 +39,7 @@ func _ready() -> void:
 	check(support != null and support.is_visible_in_tree() and support.text == "Auf Patreon unterstützen" and support.pressed.get_connections().size() == 1, "Patreon-Button im Titelmenü, auch ohne Konto")
 	if support and options:
 		check(menu.root.get_global_rect().encloses(support.get_global_rect()) and not options.get_global_rect().intersects(support.get_global_rect()), "Patreon bleibt sichtbar, ohne die Menüeinträge zu überlappen")
-	check(Menu.PATREON_URL == "https://patreon.com/HijackedShip?utm_medium=unknown&utm_source=join_link&utm_campaign=creatorshare_creator&utm_content=copyLink", "Patreon-Zieladresse entspricht dem Mitgliedschaftslink")
+	check(Menu.PATREON_URL == "https://www.patreon.com/cw/HijackedShip/membership", "Patreon-Zieladresse entspricht dem Mitgliedschaftslink")
 	await click(find(menu, "charakter"))
 	var p: CharPanel = menu.get_children().filter(func(c): return c is CharPanel)[0]
 	check(not menu.root.visible and p.size == menu.root.size, "Schild „Charakter“ öffnet die Seite in voller Größe")
@@ -117,3 +117,4 @@ func _preview_models(p: CharPanel) -> void:
 		check(large!=null and large.is_playing(),"Große Ansicht animiert: "+model)
 	p.choose("model",original.model)
 	p.choose("hat",original.hat)
+	await frames(3)
