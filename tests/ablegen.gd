@@ -61,6 +61,13 @@ func _take(at: Vector3) -> void:
 func _all_items(where: String, spot: Vector3) -> void:
 	var bad := []
 	for item in Catalog.ITEMS:
+		if item == "gold":
+			have({"gold": 3})
+			var had_gold := all(func(o): return o.type == "p_gold").map(func(o): return o.id)
+			g.srv_inv("drop", 0)
+			g.srv_inv("dropall", 0)
+			check(inv().gold == 3 and not inv().owns("gold") and all(func(o): return o.type == "p_gold").map(func(o): return o.id) == had_gold, "%s: Gold bleibt auf dem Münzkonto" % where)
+			continue
 		if Inv.stuck(item):
 			continue
 		for k in 3:
@@ -163,7 +170,9 @@ func _kegs() -> void:
 		await get_tree().physics_frame
 		await get_tree().physics_frame
 		var loot := all(func(o): return o.def.kind == "pickup" and o.position.distance_to(spot) < 2.5)
-		check(n == Game.TOUGH.barrel and loot.size() in [2, 3, 4], "%s nach %d Schlägen offen, darin %s" % [kind, n, loot.map(func(o): return "%d %s" % [int(o.hp), o.def.name])])
+		var direct_gold := inv().gold
+		var finds := loot.size() + int(direct_gold > 0)
+		check(n == Game.TOUGH.barrel and finds in [2, 3, 4] and not loot.any(func(o): return o.type == "p_gold"), "%s nach %d Schlägen offen, darin %s und %d Gold direkt aufs Konto" % [kind, n, loot.map(func(o): return "%d %s" % [int(o.hp), o.def.name]), direct_gold])
 		var ids := loot.map(func(o): return o.id)
 		for tries in 8:   # liegen zwei Sachen dicht beieinander, kommt erst die vordere
 			var rest := ids.filter(func(i): return g.things.has(i))
@@ -172,4 +181,4 @@ func _kegs() -> void:
 			p.cam.global_position = p.position + Vector3.UP * Player.EYE
 			_take(g.things[rest[0]].position + Vector3.UP * 0.1)
 			await get_tree().physics_frame
-		check(ids.all(func(i): return not g.things.has(i)), "und alles aufgehoben")
+		check(ids.all(func(i): return not g.things.has(i)) and inv().gold == direct_gold, "und alles aufgehoben, Gold bleibt auf dem Konto")
