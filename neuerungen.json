@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.8",
+    "titel": "Lebendige Charakterauswahl und Marine-Verhalten",
+    "neu": [],
+    "verbessert": [
+      "Alle fünf Charaktere haben eine animierte 3D-Vorschau mit ihrem eigenen Modell, auch in den Auswahlkacheln.",
+      "Die vier männlichen Charaktere heißen Elias Reed, Edward Crowe, Silas Hawke und Tobias Flint. Eigene Spielernamen und Spielstände bleiben unverändert.",
+      "Royal-Navy-Schiffe bleiben friedlich, bis sie beschossen werden. Die Marineinseln bleiben feindliches Gebiet mit Soldaten und Wachhunden."
+    ],
+    "behoben": []
+  },
+  {
     "version": "0.21.7",
     "titel": "Persönliches Goldkonto und kompaktes Pausenmenü",
     "neu": [

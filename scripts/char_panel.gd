@@ -103,6 +103,10 @@ func choose(key: String, value) -> void:
 	doll = Figure.build(look)
 	doll.rotation_degrees.y = angle
 	old.get_parent().add_child(doll)
+	Figure.preview_idle(doll,look)
+	big.set_meta("figure",doll)
+	big.set_meta("model",look.model)
+	old.get_parent().remove_child(old)
 	old.queue_free()
 	_fill()
 
@@ -153,7 +157,7 @@ func _tiles(title: String, key: String, values: Array, names: Array) -> void:
 		b.add_child(v)
 		var d := look.duplicate()
 		d[key] = values[i]
-		v.add_child(stage(Figure.clean(d), Vector2(98,90) if key=="model" else Vector2(120,90), true))
+		v.add_child(stage(Figure.clean(d), Vector2(98,90) if key=="model" else Vector2(120,90), true, key=="model"))
 		var l := Style.label(names[i], 12, Style.GLOW if on else Style.INK)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)
@@ -169,8 +173,8 @@ func _close() -> void:
 	queue_free()
 
 ## Eine Figur vor durchsichtigem Hintergrund: ganz auf einem Holzpodest oder nur der Kopf (face).
-## Kopfbilder werden nur einmal gezeichnet.
-static func stage(look_: Dictionary, size_: Vector2, face := false) -> SubViewportContainer:
+## Hut- und Profilbilder werden einmal gezeichnet; Modellauswahl-Kacheln sind animiert.
+static func stage(look_: Dictionary, size_: Vector2, face := false, animate_face := false) -> SubViewportContainer:
 	var box := SubViewportContainer.new()
 	box.stretch = true
 	box.custom_minimum_size = size_
@@ -195,11 +199,14 @@ static func stage(look_: Dictionary, size_: Vector2, face := false) -> SubViewpo
 	f.rotation_degrees.y = 180.0
 	view.add_child(f)
 	box.set_meta("figure", f)
+	box.set_meta("model", look_.model)
+	if not face or animate_face:
+		Figure.preview_idle(f, look_)
 	var cam := Camera3D.new()
 	view.add_child(cam)
 	if face:
 		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if animate_face else SubViewport.UPDATE_ONCE
 		cam.fov = 20
 		var head: Vector3 = f.basis * Figure.MODELS[look_.model].head
 		cam.look_at_from_position(head + Vector3(-0.35, 0.0, 1.7), head - Vector3(0, 0.02, 0))

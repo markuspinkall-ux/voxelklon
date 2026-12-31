@@ -110,7 +110,7 @@ func hurt(dmg: float, by: Vector3) -> void:
 			prey = p.peer
 
 func _huntable(p: Player) -> bool:
-	return game.stats.has(p.peer) and game.stats[p.peer].alive and not game.aboard(p.peer) and not game.boat_of(p.peer) and not game.housed(p.net_pos) and not game.neutral_at(p.net_pos) and (kind!="doberman" or game.navy_at(p.net_pos))
+	return game.stats.has(p.peer) and game.stats[p.peer].alive and not game.aboard(p.peer) and not game.boat_of(p.peer) and not game.housed(p.net_pos) and not game.neutral_at(p.net_pos) and (kind!="doberman" or (isle.form.has("navy") and NavyGuard.intruder(game,p,isle)))
 
 func think(dt: float) -> void:
 	angry -= dt

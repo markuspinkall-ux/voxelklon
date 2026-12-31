@@ -435,6 +435,12 @@ func _hit(s: Node3D, p: Vector3, by: int) -> void:
 			cl_struck.rpc_id(r, p)
 	cl_struck(p)
 	if s is Raider:
+		# Marine is neutral at sea until a player ship actually hits it.
+		# Never nominate a passing or closer vessel as a replacement target.
+		if s.navy >= 0 and by > 0 and game.ships.has(by):
+			var attacker: Thing = game.ships[by]
+			if not attacker.data.has("sinking") and not game.neutral_at(attacker.net_pos):
+				s.prey = attacker
 		s.hp -= 1
 		if s.disabled:
 			s.net_speed = 0.0
@@ -679,13 +685,11 @@ func _steer(r: Raider, dt: float) -> void:
 		r.net_speed = 0.0
 		return
 	if r.navy >= 0:
-		var nearest := 125.0
-		r.prey = null
-		for s in game.ships.values():
-			var d: float = s.net_pos.distance_to(r.net_pos)
-			if not s.data.get("aboard",[]).is_empty() and not s.data.get("guns",{}).is_empty() and d < nearest and s.data.get("water",0.0)<1.0:
-				nearest = d
-				r.prey = s
+		# Retaliate only against the actual attacking ship. Disengage if it
+		# escapes, sinks, is abandoned or enters the neutral harbour.
+		if is_instance_valid(r.prey) and (r.prey.data.get("aboard",[]).is_empty() or r.prey.data.has("sinking") or r.prey.data.get("water",0.0)>=1.0 or r.prey.net_pos.distance_to(r.net_pos)>180.0 or game.neutral_at(r.prey.net_pos) or game.neutral_at(r.net_pos)):
+			r.prey = null
+			r.side = 0.0
 		if not is_instance_valid(r.prey):
 			_navy_sail(r,dt)
 			return

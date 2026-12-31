@@ -12,6 +12,10 @@ func frames(n: int) -> void:
 		await get_tree().process_frame
 
 func click(c: Control) -> void:
+	if DisplayServer.get_name()=="headless":
+		(c as BaseButton).pressed.emit()
+		await frames(3)
+		return
 	var at: Vector2 = get_window().get_screen_transform() * c.get_global_rect().get_center()
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
@@ -33,6 +37,7 @@ func _ready() -> void:
 	await click(find(menu, "charakter"))
 	var p: CharPanel = menu.get_children().filter(func(c): return c is CharPanel)[0]
 	check(not menu.root.visible and p.size == menu.root.size, "Schild „Charakter“ öffnet die Seite in voller Größe")
+	await _preview_models(p)
 	await click(find(p, "model_captain"))
 	check(p.look.model == "captain" and p.look.hat == "own" and find(p, "vest_1") == null, "Kapitän hat seinen eigenen Hut und keine Weste")
 	for m in ["barbarian", "dwarf"]:
@@ -55,7 +60,7 @@ func _ready() -> void:
 	check(f.get_value("s", "look") == want and f.get_value("s", "player_name") == "Rote Anna", "steht nach einem Neustart noch da")
 	if Net.args.has("out"):
 		get_viewport().get_texture().get_image().save_png(Net.args["out"].replace(".png", "_menue.png"))
-	check(Figure.clean({}, 0) == {"model": "pirate", "hat": "own", "tone": 0, "vest": 0} and Figure.clean({}, 1) == {"model": "captain", "hat": "own", "tone": 0, "vest": 0}, "alte Spielstände bekommen Seebär oder Kapitän")
+	check(Figure.clean({}, 0) == {"model": "pirate", "hat": "own", "tone": 0, "vest": 0} and Figure.clean({}, 1) == {"model": "captain", "hat": "own", "tone": 0, "vest": 0}, "alte Spielstände behalten ihre originalen Figuren")
 	check(Figure.clean({"model": "../x", "hat": 7, "tone": 99, "vest": "a"}) == {"model": "pirate", "hat": "own", "tone": Figure.TONES.size() - 1, "vest": 0}, "Unsinn aus dem Netz wird ersetzt")
 	for m in Figure.MODELS:
 		for h in Figure.HATS:
@@ -79,3 +84,30 @@ func _ready() -> void:
 	Cfg.save()
 	print("ERGEBNIS: %d Fehler" % fails)
 	get_tree().quit(mini(fails, 1))
+
+
+func _preview_models(p: CharPanel) -> void:
+	var original := p.look.duplicate()
+	var names := ["Elias Reed","Edward Crowe","Silas Hawke","Tobias Flint","Anne Blackwood"]
+	var i := 0
+	for model in Figure.MODELS:
+		var tile := find(p,"model_"+model)
+		var stage_: SubViewportContainer = tile.find_children("*","SubViewportContainer",true,false)[0]
+		var figure: Node3D = stage_.get_meta("figure")
+		var anim := figure.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if not anim:anim=figure.find_child("PreviewIdle",true,false) as AnimationPlayer
+		check(stage_.get_meta("model")==model and figure.scene_file_path.ends_with("/"+model+".glb"), "Kachel zeigt eigenes Modell: "+model)
+		check(Figure.MODELS[model].title==names[i], "Piratenname: "+names[i])
+		i+=1
+		check(stage_.get_child(0).render_target_update_mode in [SubViewport.UPDATE_WHEN_VISIBLE,SubViewport.UPDATE_ALWAYS,SubViewport.UPDATE_WHEN_PARENT_VISIBLE] and anim!=null and anim.is_playing(), "Animierte Kachel: "+model)
+		if anim:
+			var before := anim.current_animation_position
+			await frames(6)
+			check(not is_equal_approx(before,anim.current_animation_position),"Idle schreitet voran: "+model)
+		await click(tile)
+		check(p.look.model==model and p.big.get_meta("model")==model and p.doll.scene_file_path.ends_with("/"+model+".glb"),"Große Ansicht zeigt "+model)
+		var large := p.doll.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if not large:large=p.doll.find_child("PreviewIdle",true,false) as AnimationPlayer
+		check(large!=null and large.is_playing(),"Große Ansicht animiert: "+model)
+	p.choose("model",original.model)
+	p.choose("hat",original.hat)
