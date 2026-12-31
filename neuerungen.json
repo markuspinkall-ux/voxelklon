@@ -1,5 +1,34 @@
 [
   {
+    "version": "0.21.8",
+    "titel": "Lebendige Charakterauswahl und Marine-Verhalten",
+    "neu": [],
+    "verbessert": [
+      "Alle fünf Charaktere haben eine animierte 3D-Vorschau mit ihrem eigenen Modell, auch in den Auswahlkacheln.",
+      "Die vier männlichen Charaktere heißen Elias Reed, Edward Crowe, Silas Hawke und Tobias Flint. Eigene Spielernamen und Spielstände bleiben unverändert.",
+      "Royal-Navy-Schiffe bleiben friedlich, bis sie beschossen werden. Die Marineinseln bleiben feindliches Gebiet mit Soldaten und Wachhunden."
+    ],
+    "behoben": []
+  },
+  {
+    "version": "0.21.7",
+    "titel": "Persönliches Goldkonto und kompaktes Pausenmenü",
+    "neu": [
+      "Persönliches Goldkonto über der Schnellleiste. Alle Goldfunde werden sofort gleichmäßig auf die Bündnismitglieder verteilt, auch offline. Münzen belegen keine Lager- oder Inventarplätze; Bar und Poker nutzen das persönliche Konto.",
+      "Vorhandene Münzen in Inventaren und eigenen Lagertruhen werden beim Laden einmalig umgebucht; geteiltes Gold wird unter den Bündnismitgliedern aufgeteilt.",
+      "Zwei zusätzliche Salzlakefässer in der Kapitänskajüte mit je 20 Lebensmittelfächern."
+    ],
+    "verbessert": [
+      "ESC-Menü mit Einstellungen und Spielfunktionen nebeneinander; auch bei kleinerem Fenster scrollbar.",
+      "Ziegen kommen auf 75 % der normalen Inseln in Gruppen von 1–3 Tieren vor, Komodowarane auf 60 % mit 1–2 Tieren."
+    ],
+    "behoben": [
+      "Admin-, Steuerungs- und Hauptmenü-Schaltflächen werden nicht mehr abgeschnitten.",
+      "Weltchat-Hinweis kollidiert weder mit Lebens-, Hunger- und Durstanzeige noch mit der Luftanzeige.",
+      "Holzpalisaden und Tore können auch im Vorplatzbereich eines Stollens geschlossen gebaut werden."
+    ]
+  },
+  {
     "version": "0.21.6",
     "titel": "Neue Pirates Bar, Tiere und Piratin",
     "neu": [

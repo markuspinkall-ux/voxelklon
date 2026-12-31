@@ -4,6 +4,7 @@ extends "res://tests/runden.gd"
 
 func have(d: Dictionary) -> void:
 	inv().slots.fill(null)
+	inv().gold = 0 # Testfixture: auch das persönliche Konto zurücksetzen
 	for k in d:
 		inv().add(k, d[k])
 

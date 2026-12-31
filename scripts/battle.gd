@@ -290,7 +290,7 @@ func srv_store(op: String, i: int) -> void:
 	if op in ["swap","in"] and Crate.food(inv.item_at(Inv.HAND if op=="swap" else i)):
 		game._tell(who[0],"Lebensmittel gehören ins Salzlakefass.")
 		return
-	if not Crate.move(inv, store, op, i):
+	if not game._take_found_gold(who[0], store, op, i) and not Crate.move(inv, store, op, i):
 		return
 	_change(who[1], {"store": store})
 	game._send_inv(who[0])
@@ -435,6 +435,12 @@ func _hit(s: Node3D, p: Vector3, by: int) -> void:
 			cl_struck.rpc_id(r, p)
 	cl_struck(p)
 	if s is Raider:
+		# Marine is neutral at sea until a player ship actually hits it.
+		# Never nominate a passing or closer vessel as a replacement target.
+		if s.navy >= 0 and by > 0 and game.ships.has(by):
+			var attacker: Thing = game.ships[by]
+			if not attacker.data.has("sinking") and not game.neutral_at(attacker.net_pos):
+				s.prey = attacker
 		s.hp -= 1
 		if s.disabled:
 			s.net_speed = 0.0
@@ -679,13 +685,11 @@ func _steer(r: Raider, dt: float) -> void:
 		r.net_speed = 0.0
 		return
 	if r.navy >= 0:
-		var nearest := 125.0
-		r.prey = null
-		for s in game.ships.values():
-			var d: float = s.net_pos.distance_to(r.net_pos)
-			if not s.data.get("aboard",[]).is_empty() and not s.data.get("guns",{}).is_empty() and d < nearest and s.data.get("water",0.0)<1.0:
-				nearest = d
-				r.prey = s
+		# Retaliate only against the actual attacking ship. Disengage if it
+		# escapes, sinks, is abandoned or enters the neutral harbour.
+		if is_instance_valid(r.prey) and (r.prey.data.get("aboard",[]).is_empty() or r.prey.data.has("sinking") or r.prey.data.get("water",0.0)>=1.0 or r.prey.net_pos.distance_to(r.net_pos)>180.0 or game.neutral_at(r.prey.net_pos) or game.neutral_at(r.net_pos)):
+			r.prey = null
+			r.side = 0.0
 		if not is_instance_valid(r.prey):
 			_navy_sail(r,dt)
 			return
@@ -736,15 +740,18 @@ func _sink(r: Raider, by: int) -> void:
 	cl_sunk(r.id)
 	var s: Thing = game.things.get(by)
 	if s and r.navy < 0:
-		game._say_crew(s.crew, "Das Piratenschiff sinkt! Seine Ladung liegt in eurer Vorratskiste.", Color(1, 0.9, 0.5))
+		game._say_crew(s.crew, "Das Piratenschiff sinkt! Gold wird verteilt, die übrige Ladung liegt in eurer Vorratskiste.", Color(1, 0.9, 0.5))
 		stow(s, [["gold", 20, 45], ["powder", 4, 8], ["wood", 8, 14], ["ball", 3, 6]])
 
-## Beute in die Vorratskiste: [Gegenstand, mindestens, höchstens]
+## Gold aufs Bündniskonto, übrige Beute in die Vorratskiste: [Gegenstand, mindestens, höchstens]
 func stow(s: Thing, loot: Array) -> void:
 	var store: Array = s.data.get("store", []).duplicate(true)
 	store.resize(STORE)
 	for l in loot:
 		var n := game.rng.randi_range(l[1], l[2])
+		if l[0] == "gold":
+			game._share_gold(s.crew, n)
+			continue
 		for k in STORE:
 			if n > 0 and (store[k] == null or store[k][0] == l[0]):
 				var have: int = 0 if store[k] == null else store[k][1]

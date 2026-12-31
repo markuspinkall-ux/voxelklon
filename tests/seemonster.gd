@@ -159,6 +159,7 @@ func _fight() -> void:
 	check(k().mode in [Giant.RISE, Giant.FIGHT], "Danach kommt er wieder")
 
 func _win() -> void:
+	var gold_before: int = g.stats[1].inv.gold
 	k().hp = 1
 	if k().mode != Giant.FIGHT:
 		await wait(Giant.UP)
@@ -168,7 +169,7 @@ func _win() -> void:
 	for e in s.data.store:
 		if e != null:
 			loot[e[0]] = loot.get(e[0], 0) + e[1]
-	check(loot.get("gold", 0) >= 80 and loot.get("ink", 0) >= 3, "Beute in der Kiste: %s" % loot)
+	check(g.stats[1].inv.gold - gold_before >= 80 and not loot.has("gold") and loot.get("ink", 0) >= 3, "Beute in der Kiste: %s" % loot)
 	await wait(Giant.DEATH + 1.0)
 	check(zs.beasts.is_empty() and zs.state[0].crew == s.crew, "Er ist versunken, bis zur Abfahrt gehört die Zone dem Sieger")
 	g.cl_halt(s.id, at(28.0), PI / 2)

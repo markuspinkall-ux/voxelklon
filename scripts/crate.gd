@@ -21,11 +21,26 @@ static func food(item:String)->bool:
 	return not d.has("drunk") and (d.has("cooks") or (d.has("food") and d.food[0]>0))
 
 static func accepts(t:String,item:String)->bool:
-	return item=="" or (food(item) if t==BRINE else not food(item))
+	return item=="" or (item!="gold" and (food(item) if t==BRINE else not food(item)))
 
 const ABOARD := 8                              # so viele passen höchstens unter Deck
 const SIZE := Vector3(1.0, 0.52, 0.55)
 const REACH := 1.7
+# Zwei Stellplätze neben dem Gang, vor Bett und Kartentisch der Kapitänskoje.
+const CABIN_BRINE := [Vector3(-2.0,4.35,-5.55), Vector3(2.0,4.35,-5.55)]
+
+static func cabin(deck: Vector3) -> bool:
+	if deck.z > -4.25 or deck.z < -9.45 or absf(deck.x)>2.85:
+		return false
+	var floor_y := lerpf(3.99,5.08,clampf((-deck.z-4.1)/5.8,0.0,1.0))
+	return absf(deck.y-floor_y)<.6
+
+static func cabin_spot(want: Vector3) -> Vector3:
+	return CABIN_BRINE[0] if want.distance_squared_to(CABIN_BRINE[0]) < want.distance_squared_to(CABIN_BRINE[1]) else CABIN_BRINE[1]
+
+static func can_place_on_deck(item: String, deck: Vector3) -> bool:
+	return container(item) and (deck.y < 3.0 or (item==BRINE and cabin(deck)))
+
 
 ## Verschiebt etwas zwischen Rucksack und Kiste. "swap" tauscht mit dem Mauszeiger, "out" holt einen Stapel
 ## in den Rucksack, "in" legt einen hinein. Liefert false, wenn sich nichts ändert.
@@ -34,6 +49,11 @@ static func move(inv: Inv, store: Array, op: String, i: int, type := "box") -> b
 		var item := inv.item_at(Inv.HAND if op=="swap" else i)
 		if not accepts(type,item):
 			return false
+	# Gold aus Beutefächern (auch eroberte Schiffe) direkt aufs Konto buchen.
+	if op in ["swap", "out"] and i >= 0 and i < store.size() and store[i] != null and store[i][0] == "gold":
+		inv.add("gold", int(store[i][1]))
+		store[i] = null
+		return true
 	match op:
 		"swap":
 			if i < 0 or i >= store.size():
@@ -65,6 +85,8 @@ static func move(inv: Inv, store: Array, op: String, i: int, type := "box") -> b
 
 ## Legt etwas in die Kiste und gibt zurück, was nicht mehr passt
 static func put(store: Array, item: String, n: int) -> int:
+	if item == "gold":
+		return n
 	for fresh in [false, true]:
 		for k in store.size():
 			if n > 0 and ((fresh and store[k] == null) or (not fresh and store[k] != null and store[k][0] == item)):
@@ -87,11 +109,13 @@ static func find(ship: Thing, nr: int) -> int:
 
 ## Die Kiste unter Deck, vor der man steht und auf die man schaut, sonst 0. way: Blickrichtung im Schiff
 static func facing(ship: Thing, deck: Vector3, way: Vector3) -> int:
-	if deck.y > 3.0:
+	if deck.y > 3.0 and not cabin(deck):
 		return 0
 	var best := 0
 	var most := 0.72
 	for b in ship.data.get("boxes", []):
+		if (b[1].y>3.0)!=cabin(deck) or absf(b[1].y-deck.y)>1.2:
+			continue
 		var d := Vector2(b[1].x - deck.x, b[1].z - deck.z)
 		if d.length() > REACH:
 			continue
@@ -103,7 +127,14 @@ static func facing(ship: Thing, deck: Vector3, way: Vector3) -> int:
 
 ## Warum die Kiste hier nicht stehen kann, sonst "". at: Ort im Schiff
 static func room(ship: Thing, at: Vector3, yaw: float, type := "box") -> String:
-	if ship.data.get("boxes", []).size() >= ABOARD:
+	var boxes: Array = ship.data.get("boxes", [])
+	if at.y > 3.0:
+		if type!=BRINE or at.distance_to(cabin_spot(at))>.05:
+			return "In der Kapitänskajüte gibt es zwei Stellplätze für Salzlakefässer."
+		if boxes.any(func(b):return b[1].distance_to(at)<.9):
+			return "Hier steht schon ein Salzlakefass."
+		return ""
+	if boxes.filter(func(b):return b[1].y<3.0).size() >= ABOARD:
 		return "Unter Deck ist kein Platz für noch eine Kiste."
 	var half := box(yaw,type) / 2.0
 	var a := Rect2(at.x - half.x, at.z - half.z, half.x * 2.0, half.z * 2.0)
@@ -115,7 +146,8 @@ static func room(ship: Thing, at: Vector3, yaw: float, type := "box") -> String:
 	var solid := [Rect2(-0.75, h.position.y - 0.1, 1.5, h.size.y + 1.0), Rect2(-0.4, -1.35, 0.8, 0.8), _spot(ShipDeck.STORE, 0.6, 0.55), _spot(ShipDeck.BENCH, 0.8, 0.55)]
 	for g in ShipDeck.GUNS:
 		solid.append(_spot(g, 1.0, 0.5))
-	for b in ship.data.get("boxes", []):
+	for b in boxes:
+		if b[1].y>3.0:continue
 		var s := box(b[2],kind(b)) / 2.0
 		solid.append(_spot(b[1], s.x, s.z))
 	return "Hier steht schon etwas." if solid.any(func(r): return r.intersects(a)) else ""

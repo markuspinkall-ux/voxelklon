@@ -104,7 +104,6 @@ func update_view(info:Dictionary)->void:
 		stake.value_changed.connect(func(v):last_stake=int(v))
 		controls.add_child(stake)
 		_btn("Einladen",func():g.srv_poker_invite.rpc_id(1,int(stake.value)),true).disabled=info.players.size()<2
-		_btn("Gold abholen",func():g.srv_poker_collect.rpc_id(1))
 	elif phase=="invite":
 		status.text="Einladung: %d Gold pro Spieler · Dein Gold: %d"%[info.stake,info.balance]
 		var accepted:bool=me in info.yes

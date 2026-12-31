@@ -51,10 +51,10 @@ func _land() -> void:
 	g.srv_place("box", site, 0.0, 0, hold("box"))
 	check(only("box").size() == 1 and inv().count("box") == 0, "Sie steht")
 	var box: Thing = only("box")[0]
-	have({"stone": 40, "gold": 7, "finger": 1})
+	have({"stone": 40, "rope": 7, "finger": 1})
 	for i in 3:
 		g.srv_box(box.id, "in", i)
-	check(inv().count("stone") == 0 and inv().count("gold") == 0 and inv().count("finger") == 1 and box.data[0] == ["stone", 40] and box.data[1] == ["gold", 7], "Stein und Gold liegen darin, Arnis Wurstfinger nicht")
+	check(inv().count("stone") == 0 and inv().count("rope") == 0 and inv().count("finger") == 1 and box.data[0] == ["stone", 40] and box.data[1] == ["rope", 7], "Stein und Seil liegen darin, Arnis Wurstfinger nicht")
 	g.srv_box(box.id, "out", 0)
 	check(inv().count("stone") == 40 and box.data[0] == null, "Stein wieder herausgeholt")
 	g.srv_box(box.id, "out", 77)
@@ -64,13 +64,13 @@ func _land() -> void:
 	check(g.things.has(box.id), "Eine volle Kiste lässt sich nicht einpacken")
 	put(site + Vector3(0, 0.2, 12.0))
 	g.srv_box(box.id, "out", 1)
-	check(inv().count("gold") == 0, "Von weitem kommt man nicht heran")
+	check(inv().count("rope") == 0, "Von weitem kommt man nicht heran")
 	put(site + Vector3(0, 0.2, 1.8))
 	have({"pick": 1})
 	var n := smash(box.id, "pick")
-	var gold := all(func(t): return t.type == "p_gold" and t.position.distance_to(site) < 2.0)
-	check(n == Game.TOUGH.box and gold.size() == 1 and gold[0].hp == 7.0 and inv().count("wood") == 7 and inv().count("ore") == 1, "Nach %d Schlägen kaputt, der Inhalt liegt am Boden, die Hälfte des Materials bleibt" % n)
-	g.srv_use(gold[0].id, 0)
+	var rope := all(func(t): return t.type == "p_rope" and t.position.distance_to(site) < 2.0)
+	check(n == Game.TOUGH.box and rope.size() == 1 and rope[0].hp == 7.0 and inv().count("wood") == 7 and inv().count("ore") == 1, "Nach %d Schlägen kaputt, der Inhalt liegt am Boden, die Hälfte des Materials bleibt" % n)
+	g.srv_use(rope[0].id, 0)
 
 func _break() -> void:
 	have({"wood": 40, "pick": 1, "stone": 20})

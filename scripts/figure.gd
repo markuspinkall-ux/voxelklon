@@ -9,16 +9,16 @@ class_name Figure
 ## pace: nur bei Figuren mit Skelett, Tempo in m/s, zu dem walk und run gehören. Ihre Beine bewegt kein Shader, stride ist 0.
 ## dark: ab welcher Helligkeit eine Farbe als Haut zählt. stride: Schrittweite, kleiner unter langen Mänteln.
 const MODELS := {
-	"pirate": {"title": "Seebär", "skin": [1], "mean": Color(0.88, 0.56, 0.41),
+	"pirate": {"title": "Elias Reed", "skin": [1], "mean": Color(0.88, 0.56, 0.41),
 		"head": Vector3(0.06, 1.512, 0.092), "yaw": 160.0, "width": 0.46, "tilt": 9.0,
 		"own": [AABB(Vector3(-0.13, 1.485, -0.01), Vector3(0.36, 0.21, 0.26)), AABB(Vector3(-0.031, 1.465, 0.005), Vector3(0.17, 0.1, 0.15))], "loose": 0,
 		"torso": Vector2(0.86, 1.33), "mid": Vector2(0.02, 0.05), "half": 0.33, "front": 170.0},
-	"captain": {"title": "Kapitän", "skin": [1], "mean": Color(0.68, 0.52, 0.44), "dark": 0.2, "stride": 0.45,
+	"captain": {"title": "Edward Crowe", "skin": [1], "mean": Color(0.68, 0.52, 0.44), "dark": 0.2, "stride": 0.45,
 		"head": Vector3(0.018, 1.715, -0.075), "yaw": 180.0, "width": 0.5,
 		"own": [AABB(Vector3(-1, 1.5, -1), Vector3(2, 1, 2))], "loose": 2},
-	"barbarian": {"title": "Freibeuter", "skin": [0], "mean": Color(0.72, 0.48, 0.34), "red": 0.22, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.5, 4.0),
+	"barbarian": {"title": "Silas Hawke", "skin": [0], "mean": Color(0.72, 0.48, 0.34), "red": 0.22, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.5, 4.0),
 		"head": Vector3(0, 1.765, -0.01), "yaw": 180.0, "width": 0.5, "own": []},
-	"dwarf": {"title": "Bootsmann", "skin": [0], "mean": Color(0.8, 0.53, 0.43), "pale": 0.2, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.2, 3.2),
+	"dwarf": {"title": "Tobias Flint", "skin": [0], "mean": Color(0.8, 0.53, 0.43), "pale": 0.2, "dark": 0.3, "stride": 0.0, "pace": Vector2(1.2, 3.2),
 		"head": Vector3(0, 1.46, -0.03), "yaw": 180.0, "width": 0.5, "own": []},
 	"pirate_woman": {"title":"Anne Blackwood","skin":[],"mean":Color.WHITE,"stride":0.0,"pace":Vector2(1.5,4.0),"head":Vector3(0,1.55,0),"yaw":180.0,"width":.43,"own":[]},
 }
@@ -197,6 +197,37 @@ static func move(root: Node3D, look: Dictionary, speed: float) -> void:
 	if a.current_animation != clip:
 		a.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 		a.play(clip, 0.2)
+
+## Nur für die Charaktervorschau. Die alten Meshes besitzen kein Skelett;
+## eine eigene Idle-Schleife erzeugt ruhiges Atmen und Gewichtsverlagerung.
+## Die rigged Figuren behalten dagegen ihre originalen Idle-Clips.
+static func preview_idle(root: Node3D, look: Dictionary) -> AnimationPlayer:
+	var original := root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if original:
+		move(root, look, 0.0)
+		return original
+	var a := AnimationPlayer.new()
+	a.name = "PreviewIdle"
+	root.add_child(a)
+	var lib := AnimationLibrary.new()
+	var clip := Animation.new()
+	clip.length = 5.2
+	clip.loop_mode = Animation.LOOP_LINEAR
+	var roll := clip.add_track(Animation.TYPE_VALUE)
+	clip.track_set_path(roll, NodePath(".:rotation:z"))
+	clip.track_set_interpolation_type(roll, Animation.INTERPOLATION_CUBIC)
+	var breath := clip.add_track(Animation.TYPE_VALUE)
+	clip.track_set_path(breath, NodePath(".:scale"))
+	clip.track_set_interpolation_type(breath, Animation.INTERPOLATION_CUBIC)
+	var rest := root.scale
+	for i in 5:
+		var t := float(i)*clip.length/4.0
+		clip.track_insert_key(roll, t, [0.0, .014, 0.0, -.014, 0.0][i])
+		clip.track_insert_key(breath, t, rest * [Vector3.ONE,Vector3(1.008,1.005,1.016),Vector3.ONE,Vector3(1.008,1.005,1.016),Vector3.ONE][i])
+	lib.add_animation("idle",clip)
+	a.add_animation_library("",lib)
+	a.play("idle")
+	return a
 
 ## Kopie des Modells ohne die Dreiecke der Fläche surface, die ganz in einem der Kästen liegen
 static func _without(mesh: Mesh, surface: int, boxes: Array) -> ArrayMesh:

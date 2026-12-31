@@ -24,7 +24,7 @@ func _ready()->void:
 	check(d.things.any(func(t):return t[1]=="palm") and d.things.any(func(t):return t[1]=="spring"),"Standardressourcen wiederhergestellt")
 	check(d.clock==s.clock and d.world==s.world and d.crews[1].name==s.crews[1].name and d.poker_escrow==s.poker_escrow,"Weltzeit, Bündnis und Pokerwerte erhalten")
 	for k in s.known:
-		check(d.known[k].slots==s.known[k].slots and d.known[k].gold==s.known[k].gold and d.known[k].name==s.known[k].name,"Charakterinventar, Gold und Name erhalten")
+		check(d.known[k].slots==s.known[k].slots and d.known[k].gold==s.known[k].gold and d.known[k].wallet==9 and d.known[k].wallet==s.known[k].wallet and d.known[k].name==s.known[k].name,"Charakterinventar, Gold und Name erhalten")
 		check(d.known[k].bed==0 and d.known[k].aboard==0,"Entfernte Schlaf- und Schiffsplätze zurückgesetzt")
 	var path:="user://reset-test-"+str(Time.get_ticks_usec())+".dat"
 	check(Game.ResetWorld.apply(path,s)=="","Reset mit Backup und atomarem Speichern")

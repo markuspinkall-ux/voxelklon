@@ -74,6 +74,12 @@ jobs:
       - name: Bootsstege am Ufer und Bau-RPC prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bootssteg.gd
 
+      - name: Persönliches Goldkonto und Migration prüfen
+        run: timeout 60 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/gold_wallet.gd
+
+      - name: Pausenmenü und Weltchat-Layout prüfen
+        run: timeout 120 godot --headless --path . --resolution 1280x720 --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/hud_layout.gd
+
       - name: Ausrüstung, Steuerung und Bordvorräte prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/ausruestung.gd
 

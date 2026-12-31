@@ -61,5 +61,29 @@ func _ready()->void:
 	g.srv_admin_mode(false)
 	await wait(.2)
 	check(not panel.hotbar.visible and inv().slots==original,"Normales Inventar unverändert zurück")
+	_mine_fence()
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(1,fails))
+
+
+func _mine_fence() -> void:
+	var t := g.terrain
+	var yaw: float = t.mine.yaw
+	have({"wood": 52, "rope": 10, "ore": 2})
+	for e in [[Vector3(0,0,3),0.0,"h_palisade_gate"],
+			[Vector3(-1.5,0,4.5),PI/2,"h_palisade"],
+			[Vector3(1.5,0,4.5),PI/2,"h_palisade"],
+			[Vector3(0,0,6),0.0,"h_palisade"]]:
+		var q := t.mine_spot(e[0])
+		var angle: float = yaw + e[1]
+		q.y = Palisade.ground(g,q,angle).y
+		put(q + Vector3.UP)
+		check(t.at_mouth(q.x,q.z,1.5), "Bauplatz im bisherigen Stollen-Sperrbereich")
+		var why := g.check_place(e[2],q,angle,0,p.net_pos)
+		check(why == "", "Palisade am Stollen erlaubt: " + why)
+		g.srv_place(e[2],q,angle,0,0)
+	check(only("h_palisade").size()==3 and only("h_palisade_gate").size()==1,"Geschlossener Zaun mit Tor am Stollen")
+	var inside:=t.mine_spot(Vector3(0,0,-10))
+	check(g.check_place("h_palisade",inside,yaw,0,inside)!="","Im unterirdischen Gang weiterhin kein Zaun")
+	var mouth:=t.mine_spot(Vector3(0,0,4.5))
+	check(g.check_place("h_floor",mouth,yaw,0,mouth)!="","Andere Gebäude am Mineneingang weiterhin gesperrt")

@@ -67,7 +67,7 @@ func _ready()->void:
 	var pos:=Vector3(t.mid.x,3,t.mid.y+20)
 	g.srv_admin_spawn("admin_chest",pos,0,{"gold":17,"wood":5})
 	var chest:Thing=g.things.values().filter(func(o):return o.type=="admin_chest")[0]
-	assert(chest.data.contents.gold==17 and not chest.data.opened)
+	assert(chest.data.gold_reward==17 and not chest.data.contents.has("gold") and not chest.data.opened)
 	g.srv_admin_mode(false)
 	var gold:int=g.stats[1].inv.count("gold")
 	g.srv_use(chest.id,0)
