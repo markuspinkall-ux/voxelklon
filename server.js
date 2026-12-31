@@ -18,6 +18,9 @@ const SPIELE = path.join(DATA, 'spiel');
 const CFG = path.join(DATA, 'server.cfg');
 const STATUS = path.join(DATA, 'status.json');
 const VERSION = path.join(DATA, 'version.json');
+const VORAB = path.join(DATA, 'vorab');
+const PREVIEW_PORT = Number(process.env.HS_PREVIEW_PORT) || PORT + 1;
+const GITHUB_TOKEN = process.env.HS_GITHUB_TOKEN || '';
 // Diese Namen stammen vom Vorgänger „Destroy All“. Daran erkennen vorhandene Server ihr Update, deshalb bleiben sie.
 const PAKET = 'destroy-all-linux.tar.gz', PROGRAMM = 'DestroyAll.x86_64';
 const EIGENE = ['server.js', 'index.html', 'start.sh', 'install.sh'];
@@ -26,6 +29,7 @@ const lese = (p, sonst) => { try { return JSON.parse(fs.readFileSync(p, 'utf8'))
 const log = (...t) => console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), ...t);
 const schreibe = (p, inhalt, modus) => { fs.writeFileSync(p + '.neu', inhalt, { mode: modus }); fs.renameSync(p + '.neu', p); };
 
+let preview = null, previewVersion = '', previewBusy = false;
 let kind = null, start = 0, abstuerze = 0, beendet = false, wartet = null, meldung = 'Startet', neueste = null, beschaeftigt = false;
 
 function vergleiche(a, b) {
@@ -34,8 +38,13 @@ function vergleiche(a, b) {
   return 0;
 }
 
-async function hole(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': 'destroy-all-server', Accept: url.startsWith(API) ? 'application/vnd.github+json' : '*/*' }, signal: AbortSignal.timeout(600000) });
+async function hole(url, secret = false, accept = '') {
+  const headers = { 'User-Agent': 'destroy-all-server', Accept: accept || (url.startsWith(API) ? 'application/vnd.github+json' : '*/*') };
+  if (secret) {
+    if (!url.startsWith('https://api.github.com/') || API !== 'https://api.github.com') throw new Error('Vorab-API muss GitHub HTTPS sein');
+    headers.Authorization = 'Bearer ' + GITHUB_TOKEN;
+  }
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(600000) });
   if (!r.ok) throw new Error(`${r.status} bei ${new URL(url).pathname}`);
   return r;
 }
@@ -47,15 +56,21 @@ async function sucheRelease() {
   return passend[0] || null;
 }
 
-async function installiere(rel) {
-  const v = rel.tag_name, datei = n => rel.assets.find(a => a.name === n)?.browser_download_url;
+async function installiere(rel, ordner = SPIELE, secret = false) {
+  const v = rel.tag_name, datei = n => rel.assets.find(a => a.name === n);
+  const asset = n => {
+    const a = datei(n);
+    if (!a) throw new Error('Paket fehlt: ' + n);
+    return secret ? hole(`${API}/repos/${REPO}/releases/assets/${a.id}`, true, 'application/octet-stream') : hole(a.browser_download_url);
+  };
   if (!datei('SHA256SUMS')) throw new Error(`Prüfsummen fehlen in ${v}`);
   log(`Lade ${v} …`);
-  const summen = await (await hole(datei('SHA256SUMS'))).text();
+  const summen = await (await asset('SHA256SUMS')).text();
   const soll = summen.split('\n').map(z => z.trim().split(/\s+\*?/)).find(z => z[1] === PAKET)?.[0];
-  const inhalt = Buffer.from(await (await hole(datei(PAKET))).arrayBuffer());
+  const inhalt = Buffer.from(await (await asset(PAKET)).arrayBuffer());
   if (!soll || crypto.createHash('sha256').update(inhalt).digest('hex') !== soll) throw new Error(`Prüfsumme von ${v} stimmt nicht`);
-  const ziel = path.join(SPIELE, v), tmp = ziel + '.neu', archiv = path.join(DATA, PAKET);
+  const ziel = path.join(ordner, v), tmp = ziel + '.neu', archiv = path.join(ordner, PAKET);
+  fs.mkdirSync(ordner, { recursive: true });
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.mkdirSync(tmp, { recursive: true });
   fs.writeFileSync(archiv, inhalt);
@@ -77,8 +92,10 @@ function starteSpiel() {
   start = Date.now();
   meldung = `Läuft mit ${v}`;
   log(`Starte ${v} auf UDP-Port ${PORT}`);
+  const childEnv = { ...process.env, HOME: path.join(DATA, 'home') };
+  delete childEnv.HS_GITHUB_TOKEN;
   kind = spawn(programm(v), ['--headless', '--', '--server', `--config=${CFG}`, `--port=${PORT}`, `--status-file=${STATUS}`],
-    { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, HOME: path.join(DATA, 'home') } });
+    { stdio: ['ignore', 'inherit', 'inherit'], env: childEnv });
   kind.on('error', e => log('Start fehlgeschlagen:', e.message));
   kind.on('close', code => {
     kind = null;
@@ -118,7 +135,7 @@ async function aktualisiere() {
     abstuerze = 0;
     log(`Aktualisiert auf ${neueste}.`);
     for (const d of fs.readdirSync(SPIELE)) if (d !== neueste && d !== info.version) fs.rmSync(path.join(SPIELE, d), { recursive: true, force: true });
-    if (ersetzeMich(neueste)) { log('Serverprogramm erneuert, Neustart.'); process.exit(0); }
+    if (ersetzeMich(neueste)) { log('Serverprogramm erneuert, Neustart.'); await stopPreview(); process.exit(0); }
   } catch (e) {
     log('Update nicht möglich:', e.message);
     if (!lese(VERSION, {}).version) meldung = 'Spiel konnte nicht geladen werden: ' + e.message;
@@ -126,6 +143,49 @@ async function aktualisiere() {
     beschaeftigt = false;
     starteSpiel();
   }
+}
+
+// A separate, disposable test world on another UDP port. The public world's
+// version, files, saves, status and restart logic are never changed by it.
+async function stopPreview() {
+  const child = preview;
+  if (!child) return;
+  await new Promise(resolve => {
+    child.once('close', resolve);
+    child.kill('SIGTERM');
+    setTimeout(() => child.kill('SIGKILL'), 5000).unref();
+  });
+}
+async function aktualisiereVorab() {
+  if (!GITHUB_TOKEN || previewBusy || beendet || PREVIEW_PORT < 1 || PREVIEW_PORT > 65535 || PREVIEW_PORT === PORT) return;
+  previewBusy = true;
+  try {
+    const list = await (await hole(`${API}/repos/${REPO}/releases?per_page=30`, true)).json();
+    const now = Math.floor(Date.now() / 1000);
+    const rel = list.filter(r => r.draft && /^v\d+\.\d+\.\d+$/.test(r.tag_name)
+      && Number((r.body || '').match(/HS_EARLY_READY=(\d{10})/)?.[1] || 0) > now
+      && r.assets.some(a => a.name === PAKET) && r.assets.some(a => a.name === 'SHA256SUMS'))
+      .sort((a,b) => vergleiche(b.tag_name,a.tag_name))[0];
+    if (!rel) { await stopPreview(); previewVersion = ''; return; }
+    if (preview && previewVersion === rel.tag_name) return;
+    const bin = path.join(VORAB, 'pakete', rel.tag_name, PROGRAMM);
+    if (!fs.existsSync(bin)) await installiere(rel, path.join(VORAB, 'pakete'), true);
+    if (beendet || Math.floor(Date.now()/1000) >= Number(rel.body.match(/HS_EARLY_READY=(\d{10})/)[1])) return;
+    await stopPreview();
+    if (beendet) return;
+    // New separate world per release; no copied production save.
+    const home = path.join(VORAB, 'welten', rel.tag_name);
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, 'data') };
+    delete env.HS_GITHUB_TOKEN;
+    preview = spawn(bin, ['--headless', '--', '--server', '--preview-server', `--config=${CFG}`, `--port=${PREVIEW_PORT}`, `--status-file=${path.join(home, 'status.json')}`],
+      { stdio: ['ignore', 'inherit', 'inherit'], env });
+    previewVersion = rel.tag_name;
+    preview.on('error', e => log('Vorabserver:', e.message));
+    preview.on('close', () => { preview = null; });
+    log(`Vorabserver ${previewVersion} auf UDP-Port ${PREVIEW_PORT}`);
+  } catch (e) { log('Vorabserver nicht verfügbar:', e.message); }
+  finally { previewBusy = false; }
 }
 
 // Auch dieses Programm kommt mit dem Paket. Systemd oder start.sh startet es danach neu.
@@ -159,7 +219,7 @@ http.createServer((req, res) => {
   res.writeHead(404, kopf); res.end('Nicht gefunden');
 }).listen(PORT, () => log(`Statusseite auf Port ${PORT} (TCP)`));
 
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { beendet = true; if (kind) kind.kill('SIGTERM'); else process.exit(0); setTimeout(() => process.exit(0), 5000).unref(); });
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { beendet = true; if (preview) preview.kill('SIGTERM'); if (kind) kind.kill('SIGTERM'); else process.exit(0); setTimeout(() => process.exit(0), 5000).unref(); });
 
 for (const d of [DATA, SPIELE, path.join(DATA, 'home')]) fs.mkdirSync(d, { recursive: true });
 if (!fs.existsSync(CFG)) fs.writeFileSync(CFG, `; Einstellungen des Spielservers. Änderungen gelten nach einem Neustart des Dienstes.
@@ -176,3 +236,4 @@ forum=""
 starteSpiel();
 aktualisiere();
 setInterval(aktualisiere, PRUEFEN);
+if (GITHUB_TOKEN) { aktualisiereVorab(); setInterval(aktualisiereVorab, 60000); }

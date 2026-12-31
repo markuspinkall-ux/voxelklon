@@ -19,7 +19,7 @@ var retry := 0.0
 func _ready() -> void:
 	set_process(Net.dedicated and address() != "")
 	if Net.dedicated:
-		needed = address() != "" and FileAccess.file_exists("user://konto_noetig")
+		needed = Net.preview_server or (address() != "" and FileAccess.file_exists("user://konto_noetig"))
 		return
 	var f := ConfigFile.new()
 	if f.load(PATH) == OK and f.get_value("konto", "forum", "") == address():   # nie an ein anderes Forum schicken
@@ -259,6 +259,11 @@ func refresh() -> void:
 	elif d.code == "abgemeldet":
 		_forget()
 
+func early_release() -> Dictionary:
+	if not on():
+		return {}
+	return await _call("vorab_release", {"token": token})
+
 func ticket() -> Dictionary:
 	if not on():
 		return {"ok": false, "code": "abgemeldet", "fehler": "Zum Mitspielen auf diesem Server brauchst du ein Konto. Logge dich ein oder registriere dich."}
@@ -297,7 +302,9 @@ func _process(dt: float) -> void:
 		print("Forum gefunden: Mitspielen nur noch mit Konto")
 
 func check(t: String) -> Dictionary:
-	var d := await _call("pruefen", {"ticket": t.left(64)})
+	var d := await _call("pruefen", {"ticket": t.left(64), "preview": Net.preview_server})
+	if d.ok and Net.preview_server and not d.get("preview_allowed", false):
+		return {"ok": false, "code": "vorab", "fehler": "Der Vorabzugang wurde nicht bestätigt."}
 	if d.ok and (not d.get("konto") is Dictionary or int(d.konto.get("id", 0)) <= 0):
 		return {"ok": false, "code": "", "fehler": "Das Forum hat unverständlich geantwortet."}
 	return d

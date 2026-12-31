@@ -143,7 +143,7 @@ func _ready() -> void:
 	if is_server:
 		rng.randomize()
 		if not Net.args.has("frisch"):   # Tests lassen Spielstände in Ruhe
-			save_path = "user://insel_server.dat" if Net.online else "user://insel_allein.dat"
+			save_path = "user://insel_server.dat" if Net.online else solo_save_path()
 		multiplayer.peer_disconnected.connect(_peer_left)
 		multiplayer.peer_connected.connect(_peer_connected)
 		if not _load():
@@ -820,7 +820,12 @@ func srv_world_reset(confirmation:String)->void:
 	save_path=""
 	get_tree().quit(75)
 
-static func saved(path := "user://insel_allein.dat") -> Dictionary:
+static func solo_save_path() -> String:
+	return "user://insel_vorab.dat" if Net.preview_client else "user://insel_allein.dat"
+
+static func saved(path := "") -> Dictionary:
+	if path == "":
+		path = solo_save_path()
 	if not FileAccess.file_exists(path):
 		return {}
 	var f := FileAccess.open(path, FileAccess.READ)

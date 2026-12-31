@@ -9,6 +9,7 @@ require __DIR__ . '/app/controllers/messages.php';
 require __DIR__ . '/app/controllers/api.php';
 require __DIR__ . '/app/controllers/api_spiel.php';
 require __DIR__ . '/app/neuerungen.php';
+require __DIR__ . '/app/controllers/early.php';
 
 register_shutdown_function('news_tick');
 
@@ -39,6 +40,8 @@ $routes = [
     'avatarupload' => 'action_avatar_upload',
     'acp' => 'page_acp',
     'api' => 'page_api',
+    'patreon' => 'page_patreon',
+    'early_download' => 'page_early_download',
 ];
 
 $page = (string)($_GET['p'] ?? 'home');

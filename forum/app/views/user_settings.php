@@ -34,3 +34,14 @@
     <div class="form-actions"><button class="btn btn-primary" type="submit">Speichern</button></div>
   </form>
 </section>
+
+<?php if (early_oauth_enabled()): early_tables(); $linked = q('SELECT 1 FROM patreon_links WHERE user_id = ?', [$u['id']])->fetchColumn(); ?>
+<section class="card narrow-wide"><div class="card-pad form">
+  <h2>Patreon-Vorabzugang</h2>
+  <p>Mit einer aktiven bezahlten Mitgliedschaft erhältst du neue Updates zwei Stunden früher.</p>
+  <form method="post" action="<?= e(url('patreon')) ?>"><?= csrf_field() ?>
+    <button class="btn btn-primary" type="submit"><?= $linked ? 'Patreon erneut verbinden' : 'Patreon-Konto verbinden' ?></button>
+    <?php if ($linked): ?><button class="btn" type="submit" name="disconnect" value="1">Verknüpfung entfernen</button><?php endif; ?>
+  </form>
+</div></section>
+<?php endif; ?>
