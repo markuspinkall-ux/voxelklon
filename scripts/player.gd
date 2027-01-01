@@ -1305,7 +1305,7 @@ func find_spot(type: String) -> Dictionary:
 	if type == "hammock":
 		return Building.hang(game, h.position if not h.is_empty() else from + dir * 2.5, rotation.y)
 	if type in Game.PLACED:
-		if h.is_empty() or h.normal.y < 0.6:
+		if type=="spike_trap" or h.is_empty() or h.normal.y < 0.6:
 			p = game.at(p.x, p.z)
 		return {"pos": p, "yaw": rotation.y + turn, "parent": 0}
 	if h.is_empty() and type == "h_floor":

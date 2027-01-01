@@ -84,6 +84,8 @@ jobs:
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/ausruestung.gd
       - name: Kampfwerte, Tier-Lebensbalken und Bossbeute
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/weapon_stats.gd
+      - name: Stachelfallen, Schadensregeln und Rückbau
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/spike_trap.gd
       - name: Einmalige Ruinen auf allen Inseln
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ruin_distribution.gd
 

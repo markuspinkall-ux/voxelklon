@@ -585,6 +585,7 @@ func _tip(item: String) -> void:
 		else:tip.text += " · Nachladen"
 		tip.add_theme_color_override("font_color",w.color)
 	else:tip.add_theme_color_override("font_color",Style.MUTED)
+	if item == "spike_trap":tip.text += ": 20 Schaden alle 3 s. Eigene Crew ist sicher. Auf Land platzieren."
 	if item == "leather_backpack":tip.text += ": im Charakterfenster ausrüsten (+10 Plätze). Vor dem Ablegen Zusatzplätze leeren."
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]

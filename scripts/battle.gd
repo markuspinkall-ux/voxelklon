@@ -850,6 +850,17 @@ func hurt_guard(id: int, cid: int, damage: float, reach: float) -> void:
 		game._give(id,"gold",game.rng.randi_range(2,6))
 		_remove_guard(cid)
 
+func trap_hurt_guard(cid:int,damage:float)->void:
+	if not game.is_server:return
+	var g:NavyGuard=guards.get(cid)
+	if g==null or g.ship_id!=0 or g.hp<=0:return
+	g.hp=maxf(0.0,g.hp-damage)
+	g.alarm=20.0
+	if g.hp<=0:
+		game.slain["navy:%d"%cid]=game.clock
+		game._spawn("p_gold",g.position+Vector3.UP*.1,0.0,0,float(game.rng.randi_range(2,6)))
+		_remove_guard(cid)
+
 func _navy_ships() -> void:
 	for nr in range(Isles.COUNT+Isles.HOMES+1,game.isles.size()):
 		var t: Terrain = game.isles[nr]
