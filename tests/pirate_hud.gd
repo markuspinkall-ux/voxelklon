@@ -43,7 +43,12 @@ func _ready() -> void:
 		var vp := Rect2(Vector2.ZERO, extent)
 		assert(vp.encloses(hud.gear_panel.get_global_rect()))
 		assert(vp.encloses(hud.gold_panel.get_global_rect()))
-		assert(not hud.gear_panel.get_global_rect().intersects(hud.bar_box.get_global_rect()))
+		var gear := hud.gear_panel.get_global_rect()
+		var quick := hud.bar_box.get_global_rect()
+		assert(gear.position.y < quick.position.y)
+		assert(absf(gear.end.y - quick.position.y - 8.0 * minf(hud.bar_box.scale.y,hud.gear_panel.scale.y)) < 0.1)
+		for cell in hud.hot:
+			assert(not gear.intersects(cell.get_global_rect()))
 		assert(not hud.gold_panel.get_global_rect().intersects(hud.top.get_global_rect()))
 		assert(not hud.gold_panel.get_global_rect().intersects(hud.goal.get_global_rect()))
 		for bar: ProgressBar in hud.bars.values():

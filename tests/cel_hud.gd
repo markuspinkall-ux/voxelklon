@@ -82,9 +82,19 @@ func _ready() -> void:
 			var a: Rect2=panels[i].get_global_rect()
 			assert(vp.encloses(a), "outside screen: %s %s" % [panels[i].name,a])
 			for j in range(i+1,panels.size()):
+				if panels[i] == h.bar_box and panels[j] == h.gear_panel:
+					continue # only the decorative margins intentionally meet
 				assert(not a.intersects(panels[j].get_global_rect()),"overlap: %s %s" % [panels[i].name,panels[j].name])
+		var quick := h.bar_box.get_global_rect()
+		var gear := h.gear_panel.get_global_rect()
+		assert(gear.position.y < quick.position.y)
+		assert(absf(gear.get_center().x - quick.get_center().x) < 0.1)
+		assert(absf(gear.end.y - quick.position.y - 8.0 * minf(h.bar_box.scale.y,h.gear_panel.scale.y)) < 0.1)
+		for cell in h.hot:
+			assert(not gear.intersects(cell.get_global_rect()), "Docking must not cover an item")
 		assert(not h.top.get_global_rect().intersects(h.gold_panel.get_global_rect()))
 		assert(not h.top.get_global_rect().intersects(h.goal.get_global_rect()), str(h.top.get_global_rect())+" "+str(h.goal.get_global_rect()))
-		assert(not h.bar_box.get_global_rect().intersects(h.active_gear.get_global_rect()),str(h.bar_box.get_global_rect())+" "+str(h.active_gear.get_global_rect()))
+		assert(not h.bar_box.get_global_rect().intersects(h.active_gear.get_global_rect()))
+		assert(not h.gear_panel.get_global_rect().intersects(h.active_gear.get_global_rect()))
 	print("Cel-HUD: Wasser unverändert, gemalter Himmel mit Tag/Nacht, Toon-Materialien, Status, Chat und Layout OK")
 	get_tree().quit()
