@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.17",
+    "titel": "Piraten-HUD",
+    "neu": [
+      "Goldanzeige mit dem gelieferten Piratenrahmen und dem aktuellen persönlichen Goldstand.",
+      "Vier separate Ausrüstungsslots zeigen die im Charakterfenster ausgerüsteten Waffen und Werkzeuge (1–4)."
+    ],
+    "verbessert": [
+      "Die bestehende Schnellleiste bleibt per Mausrad nutzbar. Aktiver Ausrüstungsslot wird hervorgehoben."
+    ]
+  },
+  {
     "version": "0.21.16",
     "titel": "Megalodonriff (Entwurf)",
     "neu": [

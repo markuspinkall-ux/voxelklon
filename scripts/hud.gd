@@ -81,6 +81,12 @@ var equipment_mode := false
 var equipment_names: Array[Label] = []
 var active_gear: Label
 var gold_display: Label
+var gold_panel: Control
+var gear_panel: Control
+var gear_icons: Array[TextureRect] = []
+var gear_fallbacks: Array[Label] = []
+var gear_marks: Array[Panel] = []
+const PIRATE_HUD_PATH := "res://ui/pirate_hud.webp"
 var equipment_look := {}
 var press_slot := -1
 var press_at := 0
@@ -192,8 +198,8 @@ func _ready() -> void:
 	blur.material.shader = sh
 	root.add_child(blur)
 	root.move_child(blur, 0)
-	top = _text(20, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 14))
-	goal = _text(16, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 44))
+	top = _text(20, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 105))
+	goal = _text(16, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 135))
 	team = _text(15, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
 	team.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	team.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -311,7 +317,7 @@ func _hotbar() -> void:
 	bar_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	bar_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bar_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bar_box.offset_bottom = -16
+	bar_box.offset_bottom = -150
 	bar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for i in Inv.BAR:
 		var s := Slot.new()
@@ -323,15 +329,94 @@ func _hotbar() -> void:
 	active_gear.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	active_gear.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	active_gear.grow_vertical=Control.GROW_DIRECTION_BEGIN
-	active_gear.offset_bottom=-80
+	active_gear.offset_bottom=-128
 	active_gear.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	active_gear.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	root.add_child(active_gear)
-	gold_display = _text(16, Style.GLOW, Control.PRESET_CENTER_BOTTOM, Vector2(0, -110))
-	gold_display.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	gold_display.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# The supplied artwork is kept intact; atlas regions isolate its two panels.
+	gold_panel = Control.new()
+	gold_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_panel.position = Vector2(17, 10)
+	gold_panel.size = Vector2(230, 88)
+	root.add_child(gold_panel)
+	_hud_art(gold_panel, Rect2(29, 29, 388, 150), Rect2(Vector2.ZERO, gold_panel.size))
+	gold_display = Label.new()
+	gold_display.position = Vector2(84, 28)
+	gold_display.size = Vector2(131, 39)
 	gold_display.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gold_display.text = "Gold: 0"
+	gold_display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	gold_display.add_theme_color_override("font_color", Color("#40281a"))
+	gold_display.add_theme_color_override("font_outline_color", Color.TRANSPARENT)
+	gold_display.add_theme_constant_override("outline_size", 0)
+	gold_display.add_theme_font_size_override("font_size", 23)
+	gold_display.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_display.text = "0"
+	gold_panel.add_child(gold_display)
+	gear_panel = Control.new()
+	gear_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gear_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	gear_panel.offset_left = -212
+	gear_panel.offset_right = 212
+	gear_panel.offset_top = -126
+	gear_panel.offset_bottom = -5
+	root.add_child(gear_panel)
+	_hud_art(gear_panel, Rect2(272, 502, 800, 244), Rect2(Vector2.ZERO, Vector2(424, 121)))
+	# Source-space slot centers, excluding the printed number badges.
+	for x in [380.0, 546.0, 797.0, 962.0]:
+		var center := Vector2((x - 272.0) * 424.0 / 800.0, 64.0)
+		var mark := Panel.new()
+		mark.position = center - Vector2(33, 30)
+		mark.size = Vector2(66, 60)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var border := StyleBoxFlat.new()
+		border.bg_color = Color(1.0, 0.72, 0.2, 0.10)
+		border.border_color = Style.GLOW
+		border.set_border_width_all(2)
+		border.set_corner_radius_all(4)
+		mark.add_theme_stylebox_override("panel", border)
+		mark.hide()
+		gear_panel.add_child(mark)
+		gear_marks.append(mark)
+		var pic := TextureRect.new()
+		pic.position = center - Vector2(29, 26)
+		pic.size = Vector2(58, 52)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gear_panel.add_child(pic)
+		gear_icons.append(pic)
+		var fallback := Style.label("", 10)
+		fallback.position = center - Vector2(29, 23)
+		fallback.size = Vector2(58, 46)
+		fallback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		fallback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		fallback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gear_panel.add_child(fallback)
+		gear_fallbacks.append(fallback)
+
+func _hud_art(parent: Control, region: Rect2, target: Rect2) -> void:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load(PIRATE_HUD_PATH)
+	atlas.region = region
+	atlas.filter_clip = true
+	var picture := TextureRect.new()
+	picture.texture = atlas
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_SCALE
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.position = target.position
+	picture.size = target.size
+	parent.add_child(picture)
+
+func _refresh_gear() -> void:
+	for i in Inv.GEAR_COUNT:
+		var item := game.bag.item_at(Inv.EQUIP + i)
+		gear_icons[i].texture = icon(item) if item != "" else null
+		gear_fallbacks[i].text = Catalog.ITEMS.get(item, {}).get("name", item) if item != "" and gear_icons[i].texture == null else ""
+	var amount := str(game.bag.gold)
+	gold_display.text = amount
+	gold_display.add_theme_font_size_override("font_size", mini(23, floori(155.0 / maxi(1, amount.length()))))
 
 func _build_bar() -> void:
 	build_box = PanelContainer.new()
@@ -679,6 +764,7 @@ func _slot_at(p: Vector2) -> int:
 
 func refresh() -> void:
 	var b := game.bag
+	_refresh_gear()
 	if is_instance_valid(extra_bag):extra_bag.visible=b.has_backpack()
 	if is_instance_valid(equipment_stage):Figure.set_backpack(equipment_stage.get_meta("figure"),equipment_look,b.has_backpack())
 	for i in hot.size():
@@ -854,7 +940,7 @@ Zum Bestätigen SERVER RESET eingeben."
 	admin_panel=AdminPanel.new()
 	admin_panel.hud=self
 	root.add_child(admin_panel)
-	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,70))
+	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,161))
 	admin_status.visible=false
 	v.add_child(Style.button("Steuerung", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
@@ -1254,7 +1340,7 @@ func _process(_dt: float) -> void:
 	over.queue_redraw()
 	if p == null or game.terrain == null:
 		top.text = "Verbinde mit dem Server …"
-		for c in [prompt, goal, bar_box, gold_display, build_box, ship_box, radar, map, sail_text, hull_bar]:
+		for c in [prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
 	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
@@ -1301,7 +1387,7 @@ func _process(_dt: float) -> void:
 		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
 	for i in hot.size():
 		hot[i].mark(i == p.sel and not p.building)
-	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering
+	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and p.alive()
 	active_gear.text=("%d · %s"%[p.sel-Inv.EQUIP+1,Catalog.ITEMS[p.item()].name]) if active_gear.visible else ""
 	var names := []
 	for id in game.roster:
@@ -1317,8 +1403,13 @@ func _process(_dt: float) -> void:
 	goal.visible = not poker_panel.visible
 	goal.text = "Nächstes Ziel: " + next_goal()
 	bar_box.visible = not steering and not poker_panel.visible and not game.admin_mode
-	gold_display.visible = bar_box.visible and not p.building and not bag.visible
-	gold_display.text = "Gold: %d" % game.bag.gold
+	gear_panel.visible = bar_box.visible and not p.building and not bag.visible and p.alive()
+	bar_box.offset_bottom = -150 if gear_panel.visible else -16
+	gold_panel.visible = p.alive() and not bag.visible and not poker_panel.visible
+	if gold_display.text != str(game.bag.gold):
+		_refresh_gear()
+	for i in gear_marks.size():
+		gear_marks[i].visible = p.sel == Inv.EQUIP + i and game.bag.item_at(Inv.EQUIP + i) != ""
 	build_box.visible = p.building and p.alive() and not game.admin_mode
 	if build_box.visible:
 		for i in build_cells.size():
