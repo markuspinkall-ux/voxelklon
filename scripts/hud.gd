@@ -340,13 +340,15 @@ func _values() -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_hud_art(row, Rect2(25,int(e[1]),231,66), Rect2(0,0,200,56), STATUS_ART)
 		var bar := ProgressBar.new()
-		bar.position = Vector2(55, 24)
-		bar.size = Vector2(130, 12)
+		# Configure text and styles before sizing: the default font otherwise
+		# imposes a minimum height larger than the inner wooden track.
 		bar.show_percentage = false
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
-		bar.add_theme_stylebox_override("fill", Style.box(e[2], 3, 0))
+		bar.add_theme_stylebox_override("fill", Style.box(e[2], 2, 0))
 		row.add_child(bar)
+		bar.position = Vector2(59, 24)
+		bar.size = Vector2(117, 10)
 		v.add_child(row)
 		bars[e[0]] = bar
 	# Air is only visible when diving; it gets its own compact line.
