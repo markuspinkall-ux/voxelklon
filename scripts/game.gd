@@ -3096,7 +3096,7 @@ func _creatures(near: Vector3) -> PackedByteArray:
 		buf.encode_s32(o + 8, int(c.position.z * 100))
 		buf.encode_u8(o + 12, int(fposmod(c.rotation.y, TAU) / TAU * 255))
 		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else (Beast.KINDS.find(c.kind) + 10 if c is Beast else 0))
-		buf.encode_u8(o + 14, clampi(roundi(c.hp), 0, 255) if c is NightSkeleton else 0)
+		buf.encode_u8(o + 14, clampi(roundi(c.hp), 0, 255) if c is NightSkeleton else clampi(roundi(255.0*c.hp/c.max_hp()),0,255))
 		o += 15
 	return buf
 
@@ -3142,6 +3142,8 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 		all[id].net_yaw = buf.decode_u8(o + 12) / 255.0 * TAU
 		if all[id] is NightSkeleton:
 			all[id].hp = float(buf.decode_u8(o + 14))
+		else:
+			all[id].hp=all[id].max_hp()*float(buf.decode_u8(o+14))/255.0
 	for all in [crabs, fishes]:
 		for id in all.keys():
 			if not seen.has(id):
@@ -3946,16 +3948,16 @@ func srv_stab(cid: int, sel: int) -> void:
 		return
 	if id != 0 and cid < 0:
 		if stats[id].hit_t <= 0.0:
-			stats[id].hit_t = .55
 			var item := _held(id,sel)
-			battle.hurt_guard(id,cid,Catalog.ITEMS[item].get("dmg",5.0) if item != "" else 5.0,4.0)
+			stats[id].hit_t = float(Catalog.WEAPON_STATS.get(item,{}).get("cooldown",.3))+.25
+			battle.hurt_guard(id,cid,Catalog.weapon_damage(item,rng,Catalog.ITEMS.get(item,{}).get("dmg",5.0)) if item not in ["pistol","harpoon"] else 5.0,4.0)
 		return
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
 	if id == 0 or c == null or stats[id].hit_t > 0.0 or players[id].net_pos.distance_to(c.position) > 6.0:
 		return
-	stats[id].hit_t = 0.3
 	var item := _held(id, sel)
-	var dmg: float = Catalog.ITEMS[item].get("dmg", 5.0) if item != "" else 5.0
+	stats[id].hit_t = float(Catalog.WEAPON_STATS.get(item,{}).get("cooldown",.3))
+	var dmg:float=Catalog.weapon_damage(item,rng,Catalog.ITEMS.get(item,{}).get("dmg",5.0)) if item not in ["pistol","harpoon"] else 5.0
 	if c is Fish:
 		_hurt_fish(id, c, dmg if item == "spear" else 0.0)   # Fische erwischt man nur mit dem Speer
 	else:
@@ -3991,6 +3993,8 @@ func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
 	if c.hp <= 0.0 and c is Beast:
 		if c.kind == "salt_giant":
 			slain["salt_giant:%d" % isles.find(c.isle)] = clock
+			if rng.randf()<Catalog.CRYSTAL_DROP_CHANCE:
+				_spawn("p_crystal_sword",c.position+Vector3(.9,.2,0),c.rotation.y)
 			for i in rng.randi_range(10, 16):
 				_spawn("p_gold", at(c.position.x + rng.randf_range(-1.0, 1.0), c.position.z + rng.randf_range(-1.0, 1.0)) + Vector3.UP * .1, c.rotation.y)
 			for item in ["ore", "powder"]:
@@ -4020,6 +4024,7 @@ func cl_crab_hit(cid: int, p: Vector3, dead: bool) -> void:
 	if c:
 		c.flash = 1.0
 		if dead:
+			c.hp=0.0
 			dead_crabs[cid] = true
 			crabs.erase(cid)
 			fishes.erase(cid)

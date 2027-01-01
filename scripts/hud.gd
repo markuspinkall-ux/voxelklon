@@ -573,10 +573,18 @@ func _grid(from: int, n: int, columns: int, side := 58.0) -> GridContainer:
 
 func _tip(item: String) -> void:
 	if item == "":
+		tip.add_theme_color_override("font_color",Style.MUTED)
 		tip.text = "Links: nehmen und ablegen, Rechts: Hälfte oder ein Stück, Umschalt: verschieben"
 		return
 	var d: Dictionary = Catalog.ITEMS[item]
 	tip.text = d.name
+	if Catalog.WEAPON_STATS.has(item):
+		var w:Dictionary=Catalog.WEAPON_STATS[item]
+		tip.text += " · %s · Schaden %d–%d · Krit. %d%% (+%d%%)" % [w.rarity,int(w.min),int(w.max),roundi(w.crit*100),roundi(w.bonus*100)]
+		if item in ["spear","saber","crystal_sword"]:tip.text += " · %.1f Angriffe/s" % (1.0/float(w.cooldown))
+		else:tip.text += " · Nachladen"
+		tip.add_theme_color_override("font_color",w.color)
+	else:tip.add_theme_color_override("font_color",Style.MUTED)
 	if item == "leather_backpack":tip.text += ": im Charakterfenster ausrüsten (+10 Plätze). Vor dem Ablegen Zusatzplätze leeren."
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]

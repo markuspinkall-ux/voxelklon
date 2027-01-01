@@ -21,6 +21,7 @@ var figure: Node3D
 var mats := []
 var stride := 0.0
 var label: Label3D
+var health_meter
 
 static func post(hour: float, slot_: int, phase: int) -> Vector2:
 	var route := [Vector2(-9,-1),Vector2(-5,5),Vector2(5,5),Vector2(9,-1)]
@@ -51,6 +52,9 @@ func _ready() -> void:
 				var m := mesh.get_surface_override_material(i) as ShaderMaterial
 				if m:
 					mats.append(m)
+		health_meter=preload("res://scripts/creature_meter.gd").new()
+		health_meter.setup(2.07,42.0)
+		add_child(health_meter)
 		label = Label3D.new()
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.position.y = 2.25
@@ -155,4 +159,5 @@ func _process(dt: float) -> void:
 		for m in mats:
 			m.set_shader_parameter("amount",minf(net_speed*.25,1.0))
 			m.set_shader_parameter("step_",stride)
+		if health_meter:health_meter.update_hp(hp,float(Battle.SOLO_BOARD_HP if ship_id!=0 and Battle.solo_mode() else HEALTH))
 		label.text = ("Verwundete Wache  %d/%d" % [int(hp),int(Battle.SOLO_BOARD_HP if Battle.solo_mode() else HEALTH)]) if ship_id!=0 else ("Royal Navy  %d%%" % int(hp))

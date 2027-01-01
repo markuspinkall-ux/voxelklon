@@ -75,3 +75,13 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/abandoned_house.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/crystal_sword_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "7bb950439ddad539b99a7c97b63a4ed33842121cce1ada525daf9c81bb987c28", "Crystal sword archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/crystal_sword.glb"]
+    target = root / "models/crystal_sword.glb"
+    contents = archive.read("models/crystal_sword.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
