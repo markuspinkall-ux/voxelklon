@@ -26,6 +26,23 @@ func _ready() -> void:
 	var res := {}
 	for w in [0, 3]:
 		Net.args["wetter"] = str(w)
+		# The procedural schedule depends on the ship ID, which changes when
+		# new world objects are added. Choose a deterministic future window
+		# with actual scheduled breakers instead of assuming every 25 s has one.
+		var span: float = Waves.TURN[1] if w == 3 else Waves.TURN[0]
+		var first := ceili(g.clock / span)
+		var chosen := -1
+		for slot in range(first, first + 64):
+			var scheduled := 0
+			for n in range(slot, slot + 2):
+				var h := absi(hash("%d Brecher %d %d" % [g.world, s.id, n]))
+				scheduled += int(h % 100 < (90 if w == 3 else 60))
+			if scheduled >= (2 if w == 3 else 1):
+				chosen = slot
+				break
+		check(chosen >= 0, "Brecher-Zeitfenster für Wetter %d vorhanden" % w)
+		if chosen >= 0:
+			g.clock = chosen * span
 		await wait(0.1)
 		var lo := 1e9
 		var hi := -1e9
