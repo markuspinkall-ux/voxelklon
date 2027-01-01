@@ -25,6 +25,7 @@ const ITEMS := {
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
+	"crystal_sword":{"name":"Salzbrecher","max":1,"model":"crystal_sword","dmg":42.0,"reach":3.2,"hold":[Vector3(.66,1.18,.5),Vector3(-34,62,6),.8]},
 	"saber": {"name": "Säbel", "max": 1, "model": "saber", "dmg": 40.0, "hold": [Vector3(0.66, 1.18, 0.5), Vector3(-34, 62, 6), 0.8]},
 	"grapple": {"name": "Enterhaken", "max": 1, "model": "grapple", "hold": [Vector3(.51,1.0,.4),Vector3(15,35,20),.55]},
 	"harpoon": {"name": "Harpune", "max": 1, "model": "harpoon", "hold": [Vector3(0.44, 0.95, 0.42), Vector3(3, 5, 0), 0.8]},
@@ -239,8 +240,25 @@ const CRAB_HP := 40.0
 const FLOTSAM := [["wood", 1, 4], ["rope", 1, 2], ["leaf", 2, 5], ["bamboo", 1, 3], ["flint", 1, 2], ["stone", 2, 5], ["coconut", 1, 2], ["gold", 1, 4]]
 const FLOTSAM_POWDER := 0.2
 
+# Weapon profiles are authoritative. Damage rolls are made by the server.
+const WEAPON_STATS := {
+	"spear":{"rarity":"Gewöhnlich","color":Color("#c1c1c1"),"min":25.0,"max":25.0,"crit":0.0,"bonus":.5,"cooldown":.3},
+	"saber":{"rarity":"Ungewöhnlich","color":Color("#62c76a"),"min":40.0,"max":40.0,"crit":0.0,"bonus":.5,"cooldown":.3},
+	"crystal_sword":{"rarity":"Episch","color":Color("#b66cfa"),"min":35.0,"max":48.0,"crit":.12,"bonus":.75,"cooldown":.25},
+	"pistol":{"rarity":"Selten","color":Color("#69aaf5"),"min":200.0,"max":200.0,"crit":0.0,"bonus":.5,"cooldown":.6},
+	"harpoon":{"rarity":"Ungewöhnlich","color":Color("#62c76a"),"min":45.0,"max":45.0,"crit":0.0,"bonus":.5,"cooldown":.6},
+}
+const CRYSTAL_DROP_CHANCE:=.10
+
+static func weapon_damage(item:String,rng:RandomNumberGenerator, fallback:=5.0)->float:
+	var w:Dictionary=WEAPON_STATS.get(item,{})
+	if w.is_empty():return fallback
+	var damage:float=w.min if w.min==w.max else rng.randf_range(w.min,w.max)
+	if w.crit>0.0 and rng.randf()<w.crit:damage*=1.0+w.bonus
+	return damage
+
 ## Langes liegt am Boden, statt aufrecht zu stehen: Länge des Modells
-const LONG := {"spear": 2.02, "saber": 0.9, "harpoon": 1.15, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
+const LONG := {"spear": 2.02, "saber": 0.9, "crystal_sword":1.09, "harpoon": 1.15, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
@@ -269,11 +287,14 @@ static func scene(model: String) -> Node3D:
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
-	if model in ["leather_backpack","abandoned_house"]:
+	if model in ["leather_backpack","abandoned_house","crystal_sword"]:
 		var wrapper:=Node3D.new()
 		if model=="leather_backpack":
 			root.scale=Vector3.ONE*.1261
 			root.position=Vector3(.0767,.0811,.0449)
+		elif model=="crystal_sword":
+			root.scale=Vector3.ONE*.28
+			root.position=Vector3(.005,.219,-.014)
 		else:
 			root.scale=Vector3.ONE*.38
 			root.position=Vector3(.136,.07,-.393)

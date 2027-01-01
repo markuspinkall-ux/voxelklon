@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.13",
+    "titel": "Salzbrecher und Kampfwerte",
+    "neu": [
+      "Epischer Salzbrecher: seltene Beute des Salzriesen (10 %), zufälliger Schaden und kritische Treffer.",
+      "Waffenwerte und Seltenheit im Inventar; sichtbare Lebensbalken bei Land- und Meerestieren sowie Marinewachen."
+    ],
+    "verbessert": [
+      "Server berechnet Trefferschaden; stärkere Waffen besiegen Tiere schneller."
+    ]
+  },
+  {
     "version": "0.21.12",
     "titel": "Lederrucksack, Inselruinen und Admin-Korrekturen",
     "neu": [

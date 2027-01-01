@@ -12,7 +12,7 @@ const BACKPACK := 41
 const EXTRA := 42
 const EXTRA_COUNT := 10
 const SIZE := EXTRA + EXTRA_COUNT
-const WEAPONS := ["pistol","saber","spear","harpoon"]
+const WEAPONS := ["pistol","saber","spear","harpoon","crystal_sword"]
 const TOOLS := ["pick","shovel","grapple","spyglass","bucket","bucket_full","bucket_salt"]
 const EQUIP_NAMES := ["Waffe 1","Waffe 2","Werkzeug 1","Werkzeug 2"]
 

@@ -16,6 +16,9 @@ var kind := "fish"
 var game: Game
 var isle: Terrain    # die Insel, um die er schwimmt
 var hp := 1.0
+var health_meter
+
+func max_hp()->float:return float({"fish":1.0,"tuna":30.0,"shark":90.0,"kraken":200.0}[kind])
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var goal := Vector3.ZERO
@@ -70,6 +73,9 @@ func _ready() -> void:
 	_last = position
 	if not game.visual:
 		return
+	health_meter=preload("res://scripts/creature_meter.gd").new()
+	health_meter.setup(size.y*.5+.35,18.0)
+	add_child(health_meter)
 	var m := Catalog.scene(kind)
 	m.position.y = -size.y / 2.0
 	add_child(m)
@@ -123,6 +129,7 @@ func die() -> void:
 	queue_free()
 
 func _process(dt: float) -> void:
+	if health_meter:health_meter.update_hp(0.0 if dying else hp,max_hp())
 	if dying and kind == "shark":   # treibt mit dem Bauch nach oben
 		rotation.z = move_toward(rotation.z, PI, dt * 1.6)
 		position.y = move_toward(position.y, game.water(position) - 0.35, dt * 0.6)

@@ -1425,7 +1425,7 @@ func _show_held(dt: float) -> void:
 	var pos := Vector3(o.x * w, -o.y * h, -o.z)
 	if held == "spear":
 		pos += Vector3(-0.05, 0.03, -0.55) * s
-	elif held == "saber":   # Hieb von rechts oben nach links unten
+	elif held in ["saber","crystal_sword"]:   # Hieb von rechts oben nach links unten
 		r += Vector3(-34.0, -14.0, 0.0) * s
 		pos += Vector3(-0.1, 0.03, -0.1) * s
 	elif held == "pick":

@@ -32,6 +32,8 @@ var bite_t := 0.0      # Biss läuft, dann steht es
 var dead := false
 var leaving := false  # heute lebt hier keins: Es geht ins Meer und verschwindet dort
 
+func max_hp()->float:return float(HITS[kind])
+
 func _shape() -> Vector3:
 	if kind=="goat":return Vector3(.65,.95,1.35)
 	if kind=="komodo":return Vector3(.75,.65,2.7)
@@ -95,9 +97,9 @@ func die() -> void:
 	t.tween_property(model, "position:y", -1.2, 1.5)
 	t.tween_callback(queue_free)
 
-## dmg: ein Speerhieb zählt als einer, die Faust weniger. Bei Schlangen reicht jeder Schlag.
+## Damage from the equipped weapon determines the number of hits.
 func hurt(dmg: float, by: Vector3) -> void:
-	hp -= 1.0 if kind == "snake" and dmg < 100.0 else dmg / float(Catalog.ITEMS.spear.dmg)
+	hp -= dmg / float(Catalog.ITEMS.spear.dmg)
 	angry = 12.0
 	wait = 0.0
 	if kind=="goat":

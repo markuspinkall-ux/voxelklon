@@ -6,6 +6,9 @@ var id := 0
 var game: Game
 var isle: Terrain        # die Insel, auf der sie lebt
 var hp := Catalog.CRAB_HP
+var health_meter
+
+func max_hp()->float:return Catalog.CRAB_HP
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var model: Node3D
@@ -28,6 +31,10 @@ func _ready() -> void:
 	add_child(c)
 	net_pos = position
 	goal = position
+	if game.visual and not self is NightSkeleton:
+		health_meter=preload("res://scripts/creature_meter.gd").new()
+		health_meter.setup(_shape().y+.25)
+		add_child(health_meter)
 	if game.visual and Catalog.has_model(_model()):
 		model = Catalog.scene(_model())
 		add_child(model)
@@ -50,6 +57,7 @@ func _animate(moved: float, _dt: float) -> void:
 	anim.speed_scale = moved * 1.3
 
 func _process(dt: float) -> void:
+	if health_meter:health_meter.update_hp(hp,max_hp())
 	if not game.is_server:
 		position = position.lerp(net_pos, minf(1, dt * 12))
 		rotation.y = lerp_angle(rotation.y, net_yaw, minf(1, dt * 10))
