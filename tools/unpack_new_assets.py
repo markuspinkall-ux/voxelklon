@@ -95,3 +95,23 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/spike_trap.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/crab_pot_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "c6412e22e4a030e4dd048999e8629f28d67c6d3417a42cf053fdadc340d79e75", "Crab pot archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/crab_pot.glb"]
+    target = root / "models/crab_pot.glb"
+    contents = archive.read("models/crab_pot.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/komodo_v2").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "089b20316cde861d935bb6d77cbf415f6c63efc1974b679bc6d6cbe9de03e6ad", "Komodo animation archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/komodo_v2.glb"]
+    target = root / "models/komodo_v2.glb"
+    contents = archive.read("models/komodo_v2.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)

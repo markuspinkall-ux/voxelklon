@@ -19,11 +19,14 @@ const DAY := 1200.0   # Sekunden für Tag und Nacht
 
 ## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
 ## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
-const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel", "spike_trap":"spike_trap"}   # Gegenstand in der Hand → Ding auf der Insel
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel", "spike_trap":"spike_trap","crab_pot":"crab_pot"}   # Gegenstand in der Hand → Ding auf der Insel
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
+const POT_CHANCE := .75
+const POT_MAX := 6
 const TRAP_DAMAGE := 20.0
 const TRAP_COOLDOWN := 3.0
 const ITEMS := {
+	"crab_pot":{"name":"Krabbenfalle","max":6,"model":"crab_pot","zoom":.52},
 	"spike_trap":{"name":"Stachelfalle","max":4,"model":"spike_trap","zoom":.32},
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
@@ -113,6 +116,7 @@ const RECIPES := [
 	{"out":"leather_backpack","need":{"leather":8,"rope":3}},
 	{"out":"brine_barrel","need":{"wood":12,"ore":3,"rope":2,"bucket_salt":1},"back":"bucket"},
 	{"out":"spike_trap","need":{"wood":12,"ore":4,"rope":3}},
+	{"out":"crab_pot","need":{"wood":8,"rope":4,"grass":6}},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -128,6 +132,7 @@ const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09,
 const STONE_HALF := [[Vector3(-1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(0, 2.43, 0.2), Vector3(1.44, 0.54, 0.22)]]
 const CLAY_HALF := [[Vector3(-1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(0, 2.43, 0.1), Vector3(1.44, 0.54, 0.12)]]
 const THINGS := {
+	"crab_pot":{"kind":"crab_pot","name":"Krabbenfalle","model":"crab_pot","col":[[Vector3(0,.25,0),Vector3(.86,.5,.60)]]},
 	"spike_trap":{"kind":"trap","name":"Stachelfalle","model":"spike_trap","col":[[Vector3(0,.8,0),Vector3(1.8,1.62,1.65)]]},
 	"admin_chest":{"kind":"chest","name":"Schatztruhe","model":"chest","col":[[Vector3(0,.4,0),Vector3(.9,.8,.66)]]},
 	"admin_fern":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Farn","model":"fern","soft":true},
@@ -282,7 +287,7 @@ static func has_model(model: String) -> bool:
 
 static func scene(model: String) -> Node3D:
 	var parts := model.split("#")
-	var path := "res://models/%s.glb" % parts[0]
+	var path := "res://models/%s.glb" % ("komodo_v2" if parts[0]=="komodo" else parts[0])
 	var root: Node3D = load(path).instantiate()
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():

@@ -585,6 +585,7 @@ func _tip(item: String) -> void:
 		else:tip.text += " · Nachladen"
 		tip.add_theme_color_override("font_color",w.color)
 	else:tip.add_theme_color_override("font_color",Style.MUTED)
+	if item == "crab_pot":tip.text += ": im Flachwasser auslegen; nach einem Spieltag 75 % Fangchance (1–6 Krabben)."
 	if item == "spike_trap":tip.text += ": 20 Schaden alle 3 s. Eigene Crew ist sicher. Auf Land platzieren."
 	if item == "leather_backpack":tip.text += ": im Charakterfenster ausrüsten (+10 Plätze). Vor dem Ablegen Zusatzplätze leeren."
 	if d.has("food"):
@@ -1199,7 +1200,7 @@ func _input(e: InputEvent) -> void:
 				return
 			open_bag(false)
 		KEY_M:
-			if (has_chart() or game.base != Vector3.INF) and not pause.visible:
+			if (has_chart() or game.base != Vector3.INF or not game.crab_pot_markers.is_empty()) and not pause.visible:
 				map.visible = not map.visible
 		KEY_J, KEY_N:
 			var ask := game.zones.asking()
@@ -1274,7 +1275,7 @@ func _process(_dt: float) -> void:
 	if crews.visible and crew_was != game.crew_of(game.me):   # aufgenommen
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
-	radar.visible = has_chart() and p.alive()
+	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive()
 	map.visible = map.visible and p.alive()
 	sheet.visible = sheet.visible and p.item() == "map" and p.alive() and not bag.visible and not map.visible and not pause.visible
 	if flag.visible and not p.alive():
@@ -1517,6 +1518,8 @@ func _hint(p: Player) -> String:
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Flagge hier aufstellen, R: drehen, rechts klicken: doch nicht"
 	if p.at_flag():
 		return "E  Flagge versetzen"
+	if p.ghost_type=="crab_pot":
+		return p.spot.why if p.spot.get("why","")!="" else "Links klicken: Krabbenfalle auslegen"
 	if p.ghost_type == "boat":
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Boot ins Wasser setzen, R: drehen"
 	if p.ghost_type == "hammock":
@@ -1529,6 +1532,10 @@ func _hint(p: Player) -> String:
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
 		if t.def.kind=="navy_build":return (t.def.name+" · F6 entfernen") if game.admin_mode else ""
+		if t.type=="crab_pot":
+			if t.crew!=game.crew_of(game.me):return "Fremde Krabbenfalle"
+			var left:=maxf(0.0,float(t.data.get("laid",game.clock))+Catalog.DAY-game.clock)
+			return "E  Krabbenfalle einholen" if left<=0.0 else "Krabbenfalle · noch %d Ingame-Stunden"%ceili(left*24.0/Catalog.DAY)
 		if t.type=="admin_chest":return "Bereits geplündert" if t.data.get("opened",false) else "E  Schatztruhe öffnen"
 		if game.foreign(t) and t.def.kind == "build":
 			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke geht es am schnellsten")

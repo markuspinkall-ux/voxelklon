@@ -86,6 +86,10 @@ jobs:
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/weapon_stats.gd
       - name: Stachelfallen, Schadensregeln und Rückbau
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/spike_trap.gd
+      - name: Krabbenfallen, Fang und Kartenmarkierungen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/crab_pot.gd
+      - name: Komodowaran-Animation
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/komodo_animation.gd
       - name: Einmalige Ruinen auf allen Inseln
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ruin_distribution.gd
 
