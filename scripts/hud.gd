@@ -340,13 +340,16 @@ func _values() -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_hud_art(row, Rect2(25,int(e[1]),231,66), Rect2(0,0,200,56), STATUS_ART)
 		var bar := ProgressBar.new()
-		bar.position = Vector2(55, 24)
-		bar.size = Vector2(130, 12)
+		# The artwork's inner track is about 122 x 13 logical pixels.
+		# Disable percentage text and replace the large default style *before*
+		# sizing the bar, otherwise its initial font minimum keeps it too tall.
 		bar.show_percentage = false
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
-		bar.add_theme_stylebox_override("fill", Style.box(e[2], 3, 0))
+		bar.add_theme_stylebox_override("fill", Style.box(e[2], 2, 0))
 		row.add_child(bar)
+		bar.position = Vector2(59, 24)
+		bar.size = Vector2(117, 10)
 		v.add_child(row)
 		bars[e[0]] = bar
 	# Air is only visible when diving; it gets its own compact line.
@@ -487,18 +490,23 @@ func _fit_hud() -> void:
 	var factor := minf(1.0, available / 570.0)
 	var gear_factor := minf(1.0, available / 424.0)
 	var gear_height := 121.0 * gear_factor
-	gear_panel.scale = Vector2.ONE * gear_factor
-	gear_panel.offset_left = -212.0 * gear_factor
-	gear_panel.offset_right = gear_panel.offset_left + 424.0
-	gear_panel.offset_bottom = -5.0 + 121.0 - gear_height
-	gear_panel.offset_top = -5.0 - gear_height
-	var bottom := -15.0 - gear_height if gear_panel.visible else -10.0
+	# The quickbar stays at the bottom. Gear docks to its top rim, with only
+	# the transparent/artwork margins overlapping (never the item cells).
+	var quick_bottom := -8.0
+	var quick_top := quick_bottom - 86.0 * factor
+	var seam := 8.0 * minf(factor, gear_factor)
 	bar_box.scale = Vector2.ONE * factor
 	bar_box.offset_left = -285.0 * factor
 	bar_box.offset_right = bar_box.offset_left + 570.0
-	bar_box.offset_top = bottom - 86.0 * factor
+	bar_box.offset_top = quick_top
 	bar_box.offset_bottom = bar_box.offset_top + 86.0
-	active_gear.offset_bottom = bar_box.offset_top - 4.0
+	var gear_bottom := quick_top + seam
+	gear_panel.scale = Vector2.ONE * gear_factor
+	gear_panel.offset_left = -212.0 * gear_factor
+	gear_panel.offset_right = gear_panel.offset_left + 424.0
+	gear_panel.offset_top = gear_bottom - gear_height
+	gear_panel.offset_bottom = gear_panel.offset_top + 121.0
+	active_gear.offset_bottom = (gear_panel.offset_top if gear_panel.visible else quick_top) - 4.0
 	if chat_panel:
 		chat_panel.offset_top = -minf(498.0, maxf(287.0,root.size.y-165.0))
 		chat_panel.offset_bottom = -277.0
