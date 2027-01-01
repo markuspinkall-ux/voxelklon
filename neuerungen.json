@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.14",
+    "titel": "Stachelfallen zur Basisverteidigung",
+    "neu": [
+      "Craftbare Stachelfalle aus 12 Holz, 4 Eisenerz und 3 Seilen mit eigenem 3D-Modell.",
+      "Gegner erhalten 20 Schaden beim Betreten und alle 3 Sekunden bei weiterem Kontakt; eigene Bündnismitglieder bleiben unverletzt."
+    ],
+    "verbessert": [
+      "Serverseitige Trefferprüfung, sichere Zonen, gespeicherte Fallen und Rückbau durch die Besitzer."
+    ]
+  },
+  {
     "version": "0.21.13",
     "titel": "Salzbrecher und Kampfwerte",
     "neu": [

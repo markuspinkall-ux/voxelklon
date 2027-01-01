@@ -6,7 +6,7 @@ extends Node3D
 const SAVE_FORMAT := 1
 const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone", "ore_pile": "stone"}
 const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble", "ore_pile": "crumble"}
-const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel"]   # wird aus der Hand aufgestellt
+const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel", "spike_trap"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
@@ -38,15 +38,17 @@ var zones: Zones
 const CREW_MAX := 6
 const PATIENCE := 120.0   # so lange gilt eine Einladung
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
-const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "barrel": 4, "crate": 4}
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "spike_trap":8, "barrel": 4, "crate": 4}
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
-const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
+const HARD := ["clay", "stone", "furnace", "spike_trap"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
 var crews := {}     # Nummer → {name, isle, camp, also, flag}, auf dem Server dazu seen und map (siehe Treasure), beim Client count und on. flag: Entwurf, siehe FlagFace. also: weitere Inseln, die Mitglieder mitgebracht haben
 var invited := {}   # wer einen gerade einlädt: {by, name}, leer: niemand
 var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
+var traps := {}
+var trap_t := 0.0
 var bar_tables:={}
 var bar_counters:={}
 var boats := {}     # Nummer → Boot, steht auch in things
@@ -1189,7 +1191,7 @@ func _one(id: int, method: String, args: Array) -> void:
 func cl_thing(d: Array) -> void:
 	_add(d)
 	var t: Thing = things[d[0]]
-	if ready_to_play and t.def.kind in ["build", "fire", "desk", "furnace", "box", "ship"]:
+	if ready_to_play and t.def.kind in ["build", "fire", "desk", "furnace", "box", "ship","trap"]:
 		fx.sound("build", t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
 
@@ -1201,6 +1203,7 @@ func _add(d: Array) -> void:
 	t.setup(d, visual)
 	add_child(t)
 	things[d[0]] = t
+	if t.type=="spike_trap":traps[t.id]=t
 	if t.type in ["bar_table","bar_poker"]:bar_tables[int(t.data.slot)]=t
 	if t.type=="bar_counter":bar_counters[t.id]=t
 	if t.def.kind == "boat":
@@ -1215,6 +1218,7 @@ func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
 	if t:
 		things.erase(id)
+		traps.erase(id)
 		if t.type in ["bar_table","bar_poker"]:bar_tables.erase(int(t.data.slot))
 		bar_counters.erase(id)
 		boats.erase(id)
@@ -2537,10 +2541,32 @@ func _physics_process(dt: float) -> void:
 		c.think(dt)
 	for f in fishes.values():
 		f.think(dt)
+	trap_t-=dt
+	if trap_t<=0.0:
+		trap_t=.1
+		_trap_tick()
 	sync_t -= dt
 	if sync_t <= 0.0:
 		sync_t = 0.05
 		_send_state()
+
+func _trap_tick()->void:
+	if not is_server:return
+	for t:Thing in traps.values():
+		if not crews.has(t.crew) or neutral_at(t.position) or navy_at(t.position):continue
+		for key in t.trap_contacts.keys():
+			if float(t.trap_contacts[key])<=clock:t.trap_contacts.erase(key)
+		for id:int in players:
+			if not stats.has(id) or not stats[id].alive or stats[id].crew==t.crew or _animal_invulnerable(id):continue
+			var p:Vector3=players[id].net_pos
+			if t.position.distance_squared_to(p)>9.0 or aboard(id) or boat_of(id)!=null or neutral_at(p) or navy_at(p):continue
+			if t.trap_hit(p,Vector2i(0,id),clock):hurt_player(id,Catalog.TRAP_DAMAGE,t.position,"ist in eine Stachelfalle geraten")
+		for c:Crab in crabs.values():
+			if c.hp<=0 or (c is Beast and c.kind=="goat"):continue
+			if t.trap_hit(c.position,Vector2i(1,c.id),clock):_hurt_crab(c,Catalog.TRAP_DAMAGE,t.position)
+		for g:NavyGuard in battle.guards.values():
+			if g.ship_id!=0 or g.hp<=0:continue
+			if t.trap_hit(g.position,Vector2i(2,g.id),clock):battle.trap_hurt_guard(g.id,Catalog.TRAP_DAMAGE)
 
 @rpc("authority", "unreliable_ordered")
 func cl_time(t: float) -> void:
@@ -2567,7 +2593,7 @@ func _grow() -> void:
 		for p in players.values():
 			free = free and p.net_pos.distance_to(r[2]) > 6.0
 		for t in things.values():
-			if t.def.kind in ["build", "ship", "fire", "desk", "furnace", "box"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
+			if t.def.kind in ["build", "ship", "fire", "desk", "furnace", "box","trap"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
 				free = false
 		regrow.remove_at(i)
 		if r[1] != "powder":   # inzwischen kann dort ein Loch sein
@@ -3722,6 +3748,7 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 			if e != item:   # was über dem Feuer hing
 				_give(id, e, 1)
 	_loot(id, back)
+	if t.type=="spike_trap":save()
 
 func _cost(item: String) -> Dictionary:
 	for r in Catalog.RECIPES:
@@ -4365,6 +4392,8 @@ func ship_spot(p: Vector3) -> Dictionary:
 	return {"pos": Vector3(d.x, Terrain.WATER + Catalog.SHIP_LAND, d.z), "yaw": PI / 2 - a, "parent": 0}
 
 func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0, fit := PackedVector2Array(), actor:=0) -> String:
+	if type=="spike_trap" and (navy_at(pos) or navy_at(who) or neutral_at(pos) or neutral_at(who)):
+		return "In geschützten Gebieten sind Fallen nicht erlaubt."
 	if (navy_at(pos) or navy_at(who)) and not (navy_at(pos) and navy_at(who) and can_edit_harbor(actor)):
 		return "Nur Administratoren dürfen Marineinseln umbauen."
 	if (neutral_at(pos) or neutral_at(who)) and not (neutral_at(pos) and neutral_at(who) and can_edit_harbor(actor)):
@@ -4375,6 +4404,25 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 	# verlangt weiterhin festen, trockenen Boden an der Oberfläche.
 	if type not in Palisade.TYPES and (isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5)):
 		return "Der Eingang zum Stollen muss frei bleiben."
+	if type=="spike_trap":
+		if pos.distance_to(who)>6.0:return "Zu weit weg."
+		var ground:=height(pos.x,pos.z)
+		if absf(pos.y-ground)>.3 or ground<Terrain.WATER+.15:return "Nur auf trockenem Boden."
+		for x in [-.8,.8]:
+			for z in [-.72,.72]:
+				var corner:=pos+Vector3(x,0,z).rotated(Vector3.UP,yaw)
+				var h:=height(corner.x,corner.z)
+				if h<Terrain.WATER+.15 or absf(h-ground)>.6:return "Der Boden ist zu steil oder nass."
+		for t:Thing in traps.values():
+			if Vector2(t.position.x-pos.x,t.position.z-pos.z).length()<2.1:return "Hier steht schon eine Falle."
+		var shape:=BoxShape3D.new()
+		shape.size=Vector3(1.8,1.1,1.65)
+		var query:=PhysicsShapeQueryParameters3D.new()
+		query.shape=shape
+		query.transform=Transform3D(Basis(Vector3.UP,yaw),Vector3(pos.x,ground+.6,pos.z))
+		query.collision_mask=Catalog.L_PROP|Catalog.L_STRUCT
+		if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():return "Hier steht etwas im Weg."
+		return ""
 	if type == "ship":
 		if not has_plan(crew):
 			return "Stellt zuerst einen Tisch auf und breitet die Blaupause darauf aus."
@@ -4413,6 +4461,9 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES + Catalog.CLAYS or type in PLACED + ["ship"]):
 		return
+	if type=="spike_trap":
+		if aboard(id) or boat_of(id)!=null or not crews.has(stats[id].crew):return
+		parent=0
 	var inv: Inv = stats[id].inv
 	var why := ""
 	var fit := PackedVector2Array()
@@ -4461,6 +4512,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		pos.y=Palisade.ground(self,pos,yaw).y
 		var faces:=Palisade.foundation(self,pos,yaw,type)
 		if not faces.is_empty():data={"earth_fill":faces}
+	if type=="spike_trap":pos.y=height(pos.x,pos.z)
 	if type == "boat":
 		pos.y = Catalog.BOAT_Y
 	if type in PLACED:
@@ -4475,7 +4527,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and ShipDeck.gap(pos, yaw, t.position) < 1.0):
 			_all("cl_gone", [t.id, false])
 	_spawn(type, pos, yaw, parent, 1.0, data, 0 if neutral_at(pos) else stats[id].crew)
-	if neutral_at(pos) or type in Palisade.TYPES:save()
+	if neutral_at(pos) or type in Palisade.TYPES or type=="spike_trap":save()
 	if type == "h_floor":
 		_unearth()
 	if type == "ship":
@@ -4505,6 +4557,9 @@ func srv_demolish(tid: int) -> void:
 		save()
 		return
 	if t.def.kind=="node":return
+	if t.type=="spike_trap" and t.crew!=stats[id].crew and not can_edit_harbor(id):
+		_tell(id,"Fremde Fallen schlägst du mit der Spitzhacke ein.")
+		return
 	if t.type == "boat" and not t.data.is_empty():
 		_tell(id, "Es sitzt noch jemand im Boot.")
 		return
@@ -4518,6 +4573,7 @@ func srv_demolish(tid: int) -> void:
 			_alarm(t.crew)
 		for e in _pack_up(t):
 			_give(id, e, 1)
+		if t.type=="spike_trap":save()
 	else:
 		var back := _tear(Building.target(self, t).id)
 		for k in back:
@@ -4796,7 +4852,7 @@ func srv_admin_remove(kind:String,tid:int)->void:
 				_all("cl_gone",[tid,false])
 			elif o.def.kind=="navy_build":srv_navy_remove(tid)
 			elif o.def.kind=="build":_tear(tid)
-			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat"]:
+			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat","trap"]:
 				if o.type=="boat" and not o.data.is_empty():return
 				_all("cl_gone",[tid,false])
 			save()

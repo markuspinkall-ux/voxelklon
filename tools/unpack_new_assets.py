@@ -85,3 +85,13 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/crystal_sword.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/spike_trap_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "6c5912a3941f4b300ab0727b69ee63affa93403886692011af46a5ed25312ad0", "Spike trap archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/spike_trap.glb"]
+    target = root / "models/spike_trap.glb"
+    contents = archive.read("models/spike_trap.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)

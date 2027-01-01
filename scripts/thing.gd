@@ -6,6 +6,7 @@ var game: Game
 var id := 0
 var type := ""
 var def := {}
+var trap_contacts := {} # transient cooldowns per creature / player
 var hp := 0.0        # bei Fundstücken die Anzahl
 var parent_id := 0
 var crew := 0        # Bündnis, dem es gehört. 0: niemandem
@@ -46,6 +47,14 @@ static var wheel_mesh: ArrayMesh
 static var deck_without_wheel: ArrayMesh
 static var wheel_center: Vector3
 
+func trap_hit(at:Vector3,target:Vector2i,now:float)->bool:
+	if type!="spike_trap" or position.distance_squared_to(at)>9.0:return false
+	var q:=to_local(at)
+	if absf(q.x)>1.08 or absf(q.z)>1.005 or q.y<-.4 or q.y>1.45:return false
+	if now<float(trap_contacts.get(target,-1e9)):return false
+	trap_contacts[target]=now+Catalog.TRAP_COOLDOWN
+	return true
+
 func setup(d: Array, visual: bool) -> void:
 	id = d[0]
 	type = d[1]
@@ -85,7 +94,7 @@ func setup(d: Array, visual: bool) -> void:
 				var s := SphereShape3D.new()
 				s.radius = 0.35
 				_shape(s, Vector3(0, 0.15, 0))
-		"hammock":   # man stösst nicht dagegen
+		"hammock", "trap":   # man stösst nicht dagegen
 			collision_layer = Catalog.L_PICKUP
 		"build":
 			collision_layer = Catalog.L_STRUCT

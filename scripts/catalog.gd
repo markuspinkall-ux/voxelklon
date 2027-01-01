@@ -19,9 +19,12 @@ const DAY := 1200.0   # Sekunden für Tag und Nacht
 
 ## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
 ## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
-const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel"}   # Gegenstand in der Hand → Ding auf der Insel
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel", "spike_trap":"spike_trap"}   # Gegenstand in der Hand → Ding auf der Insel
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
+const TRAP_DAMAGE := 20.0
+const TRAP_COOLDOWN := 3.0
 const ITEMS := {
+	"spike_trap":{"name":"Stachelfalle","max":4,"model":"spike_trap","zoom":.32},
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
@@ -109,6 +112,7 @@ const RECIPES := [
 	{"out":"cabin_stove","need":{"wood":10,"ore":20,"powder":5}},
 	{"out":"leather_backpack","need":{"leather":8,"rope":3}},
 	{"out":"brine_barrel","need":{"wood":12,"ore":3,"rope":2,"bucket_salt":1},"back":"bucket"},
+	{"out":"spike_trap","need":{"wood":12,"ore":4,"rope":3}},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -124,6 +128,7 @@ const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09,
 const STONE_HALF := [[Vector3(-1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(0, 2.43, 0.2), Vector3(1.44, 0.54, 0.22)]]
 const CLAY_HALF := [[Vector3(-1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(0, 2.43, 0.1), Vector3(1.44, 0.54, 0.12)]]
 const THINGS := {
+	"spike_trap":{"kind":"trap","name":"Stachelfalle","model":"spike_trap","col":[[Vector3(0,.8,0),Vector3(1.8,1.62,1.65)]]},
 	"admin_chest":{"kind":"chest","name":"Schatztruhe","model":"chest","col":[[Vector3(0,.4,0),Vector3(.9,.8,.66)]]},
 	"admin_fern":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Farn","model":"fern","soft":true},
 	"admin_bush":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Busch","model":"bush","soft":true},
@@ -287,7 +292,7 @@ static func scene(model: String) -> Node3D:
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
-	if model in ["leather_backpack","abandoned_house","crystal_sword"]:
+	if model in ["leather_backpack","abandoned_house","crystal_sword","spike_trap"]:
 		var wrapper:=Node3D.new()
 		if model=="leather_backpack":
 			root.scale=Vector3.ONE*.1261
@@ -295,6 +300,9 @@ static func scene(model: String) -> Node3D:
 		elif model=="crystal_sword":
 			root.scale=Vector3.ONE*.28
 			root.position=Vector3(.005,.219,-.014)
+		elif model=="spike_trap":
+			root.scale=Vector3.ONE*.0188
+			root.position=Vector3(-.0547,.2012,-.0317)
 		else:
 			root.scale=Vector3.ONE*.38
 			root.position=Vector3(.136,.07,-.393)
