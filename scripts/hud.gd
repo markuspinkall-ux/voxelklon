@@ -75,6 +75,7 @@ var recipe_btns: Array = []
 var recipes: ScrollContainer
 var craft_column: VBoxContainer
 var equipment_column: VBoxContainer
+var extra_bag: VBoxContainer
 var equipment_stage: SubViewportContainer
 var equipment_mode := false
 var equipment_names: Array[Label] = []
@@ -417,6 +418,11 @@ func _bag() -> void:
 	left.add_child(store_box)
 	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
 	left.add_child(_grid(Inv.BAR, Inv.PACK - Inv.BAR, 9))
+	extra_bag=VBoxContainer.new()
+	extra_bag.add_child(Style.label("Lederrucksack (+10)",16,Style.GLOW))
+	extra_bag.add_child(_grid(Inv.EXTRA,Inv.EXTRA_COUNT,10,49.0))
+	left.add_child(extra_bag)
+	extra_bag.hide()
 	left.add_child(Style.label("Schnellleiste", 16, Style.MUTED))
 	left.add_child(_grid(0, Inv.BAR, 9))
 	tip = Style.label("", 15, Style.MUTED)
@@ -484,6 +490,11 @@ func _bag() -> void:
 		var l:=Style.label("Leer",15)
 		equipment_names.append(l)
 		col.add_child(l)
+	var backpack_row:=HBoxContainer.new()
+	backpack_row.alignment=BoxContainer.ALIGNMENT_CENTER
+	backpack_row.add_child(Style.label("Rucksack (+10 Plätze)",15,Style.GLOW))
+	backpack_row.add_child(_grid(Inv.BACKPACK,1,1))
+	equipment_column.add_child(backpack_row)
 	var info:=Style.label("Ein Item aus dem Rucksack auf den passenden Platz ziehen oder Umschalt + Klick zum Ausrüsten.
 1–2: Waffen · 3–4: Werkzeuge (auch Nummernblock).
 Mausrad: Schnellleiste.
@@ -548,11 +559,11 @@ func _pic(item: String, side: float) -> TextureRect:
 	t.custom_minimum_size = Vector2(side, side)
 	return t
 
-func _grid(from: int, n: int, columns: int) -> GridContainer:
+func _grid(from: int, n: int, columns: int, side := 58.0) -> GridContainer:
 	var g := GridContainer.new()
 	g.columns = columns
 	for i in range(from, from + n):
-		var s := Slot.new()
+		var s := Slot.new(side)
 		s.gui_input.connect(_slot_input.bind(i))
 		s.mouse_entered.connect(func(): _tip(s.item))
 		s.mouse_exited.connect(func(): _tip(""))
@@ -566,6 +577,7 @@ func _tip(item: String) -> void:
 		return
 	var d: Dictionary = Catalog.ITEMS[item]
 	tip.text = d.name
+	if item == "leather_backpack":tip.text += ": im Charakterfenster ausrüsten (+10 Plätze). Vor dem Ablegen Zusatzplätze leeren."
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
 	if item == "clay":
@@ -657,6 +669,8 @@ func _slot_at(p: Vector2) -> int:
 
 func refresh() -> void:
 	var b := game.bag
+	if is_instance_valid(extra_bag):extra_bag.visible=b.has_backpack()
+	if is_instance_valid(equipment_stage):Figure.set_backpack(equipment_stage.get_meta("figure"),equipment_look,b.has_backpack())
 	for i in hot.size():
 		hot[i].put(b.slots[i])
 	for i in cells:

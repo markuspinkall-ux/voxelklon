@@ -10,6 +10,11 @@ func _ready()->void:
 	assert(g.is_admin() and not g.can_edit_harbor() and not g.admin_mode)
 	g.srv_admin_mode(true)
 	assert(g.admin_mode and g.can_edit_harbor())
+	var stats:Dictionary=g.stats[1]
+	var vitals:=[stats.hp,stats.hunger,stats.thirst,stats.air]
+	g.hurt_player(1,99,p.position)
+	g._players_tick(120.0)
+	assert([stats.hp,stats.hunger,stats.thirst,stats.air]==vitals,"Human admin is immune and vitals frozen")
 	g.srv_admin_fly(true)
 	assert(p.admin_flying and p.admin_parrot and g.stats[1].admin_flight)
 	g.srv_admin_fly(false)
@@ -33,6 +38,13 @@ func _ready()->void:
 		if t.state==Terrain.AWAKE and g.waiting.is_empty():break
 		await get_tree().physics_frame
 	assert(t.harbor_revision==4 and t.state==Terrain.AWAKE)
+	var lamp:Thing=g.things.values().filter(func(o):return o.type=="bar_wall_torch")[0]
+	assert(lamp.get_children().any(func(n):return n is Area3D and n.collision_layer==Catalog.L_ADMIN_PICK))
+	var lamp_id:=lamp.id
+	p.position=lamp.position+Vector3.UP
+	p.net_pos=p.position
+	g.srv_admin_remove("thing",lamp_id)
+	assert(not g.things.has(lamp_id),"Admin can remove a non-solid torch")
 	var midway:=Vector3(t.mid.x,10,t.mid.y+13)
 	p.position=midway
 	p.net_pos=midway

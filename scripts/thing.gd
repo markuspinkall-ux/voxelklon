@@ -65,6 +65,7 @@ func setup(d: Array, visual: bool) -> void:
 		data=d[6]
 		model=PiratesHarbor.furniture(type,visual)
 		add_child(model)
+		if visual:_admin_pick_model()
 		return
 	if def.kind=="navy_build":
 		collision_layer=0
@@ -134,6 +135,7 @@ func setup(d: Array, visual: bool) -> void:
 	if visual:
 		_visual(fit)
 		if model and def.kind=="build":model.scale *= harbor_scale
+		if def.kind=="deco" and def.get("col",[]).is_empty():_admin_pick_model()
 	if type in Palisade.TYPES and d[6] is Dictionary:
 		var faces:PackedVector3Array=d[6].get("earth_fill",PackedVector3Array())
 		if not faces.is_empty():
@@ -143,6 +145,33 @@ func setup(d: Array, visual: bool) -> void:
 			_shape(fill,Vector3.ZERO)
 			if visual:add_child(Palisade.foundation_model(faces))
 	set_data(d[6])
+
+# Pickable only by the admin ray; decoration stays non-solid for walking.
+func _admin_pick_model() -> void:
+	var area:=Area3D.new()
+	area.collision_layer=Catalog.L_ADMIN_PICK
+	area.collision_mask=0
+	area.monitoring=false
+	area.monitorable=false
+	var bounds:=AABB()
+	for mesh in model.find_children("*","MeshInstance3D",true,false):
+		var tr:=Transform3D.IDENTITY
+		var n:Node3D=mesh
+		while n!=self:
+			tr=n.transform*tr
+			n=n.get_parent()
+		var b:AABB=tr*mesh.get_aabb()
+		bounds=b if bounds.size==Vector3.ZERO else bounds.merge(b)
+	if bounds.size==Vector3.ZERO:
+		area.free()
+		return
+	var shape:=BoxShape3D.new()
+	shape.size=bounds.size.max(Vector3(.15,.15,.15))
+	var col:=CollisionShape3D.new()
+	col.shape=shape
+	col.position=bounds.get_center()
+	area.add_child(col)
+	add_child(area)
 
 func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
 	var c := CollisionShape3D.new()
@@ -297,7 +326,7 @@ func _visual(fit: PackedVector2Array) -> void:
 	if def.kind == "node":
 		var rng := RandomNumberGenerator.new()
 		rng.seed = id
-		model.scale = Vector3.ONE * rng.randf_range(0.85, 1.15)
+		model.scale = Vector3.ONE if type=="abandoned_house" else Vector3.ONE * rng.randf_range(0.85, 1.15)
 		var far := 160.0 if type != "tuft" else 70.0
 		if def.has("far"):
 			var f := Catalog.scene(def.far)
