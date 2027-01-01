@@ -19,6 +19,7 @@ void fragment() {
 	COLOR = vec4(sum / 40.0, 1.0);
 }"
 var blur: ColorRect
+var lens_spray: LensSpray
 
 var game: Game
 var main: Node
@@ -217,6 +218,12 @@ func _ready() -> void:
 	blur.material.shader = sh
 	root.add_child(blur)
 	root.move_child(blur, 0)
+	lens_spray = LensSpray.new()
+	lens_spray.name = "GischtAufKamera"
+	lens_spray.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(lens_spray)
+	root.move_child(lens_spray, 1) # above the world, below every HUD panel
+	game.sea_splash.connect(lens_spray.splash)
 	top = _text(14, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 102))
 	goal = _text(12, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 132))
 	team = _text(12, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
@@ -1477,6 +1484,7 @@ func _process(_dt: float) -> void:
 		hud_cursor = false
 		_mouse()
 	if p == null or game.terrain == null:
+		lens_spray.clear()
 		top.visible = true
 		top.text = "Verbinde mit dem Server …"
 		for c in [status_panel, prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
@@ -1501,6 +1509,9 @@ func _process(_dt: float) -> void:
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
 	var modal := pause.visible or bag.visible or map.visible or sheet.visible or help.visible or crews.visible or flag.visible or board != null or poker_panel.visible or tavern_panel.visible or admin_panel.visible
+	lens_spray.visible = not modal and p.alive()
+	if not p.alive() or (p.cam and game.under(p.cam.global_position)):
+		lens_spray.clear()
 	if chat_panel.visible and (modal or not p.alive() or not Net.online):
 		_open_chat(false)
 	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive() and not modal

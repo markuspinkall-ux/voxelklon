@@ -138,6 +138,12 @@ jobs:
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/versetzen.gd
 
+      - name: Gischt-Tropfen auf dem Bildschirm prüfen
+        run: |
+          set -o pipefail
+          timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/lens_spray.gd 2>&1 | tee lens-spray.log
+          if grep -E "SCRIPT ERROR|SHADER ERROR" lens-spray.log; then exit 1; fi
+
       - name: Piraten-HUD und Cel-Shading im Fenster prüfen
         run: |
           set -o pipefail

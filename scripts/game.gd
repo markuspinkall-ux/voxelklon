@@ -14,6 +14,7 @@ signal inv_changed
 signal slept
 signal ended(reason: String)
 signal chat_changed
+signal sea_splash(strength: float)  # local visual breaker impact, never sent or persisted
 signal poker_changed
 var poker:Poker
 var poker_seats:={}
