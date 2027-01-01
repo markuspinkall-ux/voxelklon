@@ -44,7 +44,7 @@ func _ready() -> void:
 	assert(g._snapshot().known[g.stats[1].pid].wallet==17)
 	for frame in 4:
 		await get_tree().process_frame
-	assert(main.hud.gold_display.text=="Gold: 17")
+	assert(main.hud.gold_display.text=="17")
 	assert(main.hud.gold_display.get_global_rect().end.y<main.hud.bar_box.get_global_rect().position.y)
 	var crew: int = g.stats[1].crew
 	var pid: String = g.stats[1].pid

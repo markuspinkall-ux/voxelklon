@@ -1,13 +1,17 @@
 [
   {
     "version": "0.21.17",
-    "titel": "Piraten-HUD",
+    "titel": "Piraten-HUD und Cel-Shading",
     "neu": [
       "Goldanzeige mit dem gelieferten Piratenrahmen und dem aktuellen persönlichen Goldstand.",
-      "Vier separate Ausrüstungsslots zeigen die im Charakterfenster ausgerüsteten Waffen und Werkzeuge (1–4)."
+      "Vier separate Ausrüstungsslots zeigen die im Charakterfenster ausgerüsteten Waffen und Werkzeuge (1–4).",
+      "Holz- und Messingrahmen für Radar, Schnellleiste, Leben, Hunger, Durst und Weltchat.",
+      "Cel-Shading für Inseln, Schiffe, Gebäude, Figuren und Tiere; Meer und Wassereffekte bleiben unverändert."
     ],
     "verbessert": [
-      "Die bestehende Schnellleiste bleibt per Mausrad nutzbar. Aktiver Ausrüstungsslot wird hervorgehoben."
+      "Die bestehende Schnellleiste bleibt per Mausrad nutzbar. Aktiver Ausrüstungsslot wird hervorgehoben.",
+      "Kompassradar mit Norden oben, kleinere Zeit-/Tagesanzeige und getrennte HUD-Bereiche. Weltchat per T oder mit gedrückter Alt-Taste anklickbar.",
+      "Mausrad-Schnellleiste ohne irreführende Ziffern; 1–4 sind ausschließlich Ausrüstungstasten."
     ]
   },
   {

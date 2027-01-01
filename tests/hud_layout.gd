@@ -15,7 +15,8 @@ func _ready() -> void:
 		if b.get_class() == "Button" and b.text == "":
 			b.text = "Auf v0.21.7 aktualisieren"
 	hud.chat_hint.show()
-	hud.chat_hint.text = "[T] Weltchat (60)"
+	hud.chat_badge.text = "60"
+	hud.chat_badge.show()
 	hud.bars.air.get_parent().show()
 	hud.chat_panel.show()
 	var ok := true

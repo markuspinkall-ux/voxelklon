@@ -83,7 +83,7 @@ func _ready() -> void:
 		return _rig(m)
 	if shader == null:
 		shader = Shader.new()
-		shader.code = SHADER
+		shader.code = CelLook.shader_code(SHADER)
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
 		mi.visibility_range_end = 40.0
 		for i in mi.mesh.get_surface_count():

@@ -125,6 +125,7 @@ func _ready() -> void:
 	treasure.game = self
 	add_child(treasure)
 	if visual:
+		add_child(CelLook.new())
 		weather = Weather.new()
 		weather.game = self
 		add_child(weather)

@@ -233,6 +233,7 @@ static func brine_model() -> Node3D:
 		brine_mesh.material=liquid
 	var water:=MeshInstance3D.new()
 	water.name="SaltBrine"
+	water.set_meta("cel_keep", true)
 	water.mesh=brine_mesh
 	water.position.y=.90
 	root.add_child(water)

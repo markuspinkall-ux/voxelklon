@@ -550,7 +550,7 @@ func _dress() -> void:
 	body_bone = skel.find_bone("body")
 	skin = ShaderMaterial.new()
 	skin.shader = Shader.new()
-	skin.shader.code = SKIN
+	skin.shader.code = CelLook.shader_code(SKIN)
 	skin.set_shader_parameter("pores", noise(true, true))
 	skin.set_shader_parameter("blot", noise(false, false))
 	for mi in m.find_children("*", "MeshInstance3D", true, false):

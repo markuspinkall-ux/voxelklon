@@ -29,7 +29,7 @@ var goal: Label
 var prompt: Label
 var bars := {}
 var hot: Array = []
-var bar_box: HBoxContainer
+var bar_box: Control
 var build_box: PanelContainer
 var build_cells: Array = []
 var build_info: Label
@@ -37,7 +37,10 @@ var log_box: VBoxContainer
 var chat_panel: PanelContainer
 var chat_log: RichTextLabel
 var chat_field: LineEdit
-var chat_hint: Label
+var chat_hint: Button
+var chat_badge: Label
+var status_panel: VBoxContainer
+var hud_cursor := false
 var chat_unread := 0
 var chat_sent_at := -1000
 var team: Label
@@ -87,6 +90,8 @@ var gear_icons: Array[TextureRect] = []
 var gear_fallbacks: Array[Label] = []
 var gear_marks: Array[Panel] = []
 const PIRATE_HUD_PATH := "res://ui/pirate_hud.webp"
+const QUICK_ART := "res://ui/pirate_quickbar.webp"
+const STATUS_ART := "res://ui/pirate_status.webp"
 var equipment_look := {}
 var press_slot := -1
 var press_at := 0
@@ -102,6 +107,9 @@ class Slot extends PanelContainer:
 	var pic := TextureRect.new()
 	var num := Label.new()
 	var item := ""
+	var decorated := false
+	var marked := false
+	var mark_ready := false
 	static var plain: StyleBoxFlat
 	static var chosen: StyleBoxFlat
 
@@ -134,7 +142,18 @@ class Slot extends PanelContainer:
 		num.text = (Catalog.ITEMS.get(item, {}).get("name", item) if pic.texture == null else "") if s != null and s[1] == 1 else str(s[1]) if s != null and s[1] > 1 else ""
 
 	func mark(on: bool) -> void:
-		add_theme_stylebox_override("panel", chosen if on else plain)
+		if decorated:
+			if mark_ready and marked == on: return
+			mark_ready = true
+			marked = on
+			var border := StyleBoxFlat.new()
+			border.bg_color = Color(1.0, 0.75, 0.2, 0.10) if on else Color.TRANSPARENT
+			border.border_color = Style.GLOW if on else Color.TRANSPARENT
+			border.set_border_width_all(2)
+			border.set_corner_radius_all(3)
+			add_theme_stylebox_override("panel", border)
+		else:
+			add_theme_stylebox_override("panel", chosen if on else plain)
 
 class Overlay extends Control:
 	var hud: Hud
@@ -198,9 +217,9 @@ func _ready() -> void:
 	blur.material.shader = sh
 	root.add_child(blur)
 	root.move_child(blur, 0)
-	top = _text(20, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 105))
-	goal = _text(16, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 135))
-	team = _text(15, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
+	top = _text(14, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 102))
+	goal = _text(12, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 132))
+	team = _text(12, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
 	team.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	team.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	prompt = _text(18, Style.INK, Control.PRESET_CENTER, Vector2(0, 46))
@@ -213,23 +232,23 @@ func _ready() -> void:
 	radar = Chart.new()
 	radar.game = game
 	radar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	radar.offset_left = -238
-	radar.offset_top = -268
-	radar.offset_right = -22
-	radar.offset_bottom = -12
+	radar.offset_left = -231
+	radar.offset_top = -285
+	radar.offset_right = -13
+	radar.offset_bottom = -13
 	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	radar.visible = false
 	root.add_child(radar)
-	sail_text = _text(17, Style.INK, Control.PRESET_BOTTOM_RIGHT, Vector2(-250, -40))
+	sail_text = _text(12, Style.INK, Control.PRESET_BOTTOM_RIGHT, Vector2(-18, -299))
 	sail_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sail_text.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	sail_text.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hull_bar = ProgressBar.new()
 	hull_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hull_bar.offset_left = -440
-	hull_bar.offset_right = -250
-	hull_bar.offset_top = -34
-	hull_bar.offset_bottom = -18
+	hull_bar.offset_left = -213
+	hull_bar.offset_right = -18
+	hull_bar.offset_top = -296
+	hull_bar.offset_bottom = -286
 	hull_bar.max_value = Battle.HULL
 	hull_bar.show_percentage = false
 	hull_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -250,6 +269,8 @@ func _ready() -> void:
 	_bag()
 	_menus()
 	_make_chat()
+	root.resized.connect(_fit_hud)
+	_fit_hud()
 	poker_panel=PokerPanel.new()
 	poker_panel.hud=self
 	root.add_child(poker_panel)
@@ -279,57 +300,109 @@ func _text(size: int, c: Color, preset: int, at: Vector2) -> Label:
 	return l
 
 func _values() -> void:
-	var v := VBoxContainer.new()
+	status_panel = VBoxContainer.new()
+	var v := status_panel
 	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	v.offset_left = 22
-	v.offset_top = -166
+	v.offset_left = 14
+	v.offset_top = -268
+	v.offset_right = 214
+	v.offset_bottom = -10
 	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	v.alignment = BoxContainer.ALIGNMENT_END
-	v.offset_bottom = -18
+	v.add_theme_constant_override("separation", 3)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Der Hinweis teilt sich das Layout mit den Balken, auch wenn Luft erscheint.
-	chat_hint = Style.label("[T] Weltchat", 15, Style.INK)
-	chat_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	chat_hint.add_theme_constant_override("outline_size", 5)
-	chat_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_hint = Button.new()
+	chat_hint.name = "WeltchatKnopf"
+	chat_hint.mouse_entered.connect(func(): chat_hint.modulate = Color(1.13,1.08,1.0))
+	chat_hint.mouse_exited.connect(func(): chat_hint.modulate = Color.WHITE)
+	chat_hint.custom_minimum_size = Vector2(200, 61)
+	chat_hint.focus_mode = Control.FOCUS_NONE
+	chat_hint.tooltip_text = "Weltchat öffnen (T) · Alt halten für Mauszeiger"
+	chat_hint.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	chat_hint.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	chat_hint.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	chat_hint.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	chat_hint.pressed.connect(func(): _open_chat(not chat_panel.visible))
 	chat_hint.visible = Net.online
+	_hud_art(chat_hint, Rect2(26, 442, 231, 79), Rect2(0, 0, 200, 60), STATUS_ART)
+	chat_badge = Style.label("", 11, Color.WHITE)
+	chat_badge.position = Vector2(157, 2)
+	chat_badge.size = Vector2(39, 20)
+	chat_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chat_badge.add_theme_stylebox_override("normal", Style.box(Color(0.55,0.18,0.09,0.96),5,1))
+	chat_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_badge.hide()
+	chat_hint.add_child(chat_badge)
 	v.add_child(chat_hint)
-	for e in [["hp", "Leben", Color(0.8, 0.22, 0.18)], ["hunger", "Hunger", Color(0.85, 0.55, 0.2)], ["thirst", "Durst", Color(0.25, 0.6, 0.85)], ["air", "Luft", Color(0.8, 0.95, 1.0)]]:
-		var row := HBoxContainer.new()
-		var l := Style.label(e[1], 15)
-		l.custom_minimum_size.x = 62
-		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-		l.add_theme_constant_override("outline_size", 5)
-		row.add_child(l)
-		var b := ProgressBar.new()
-		b.custom_minimum_size = Vector2(190, 20)
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		b.show_percentage = false
-		b.add_theme_stylebox_override("background", Style.box(Color(0, 0, 0, 0.55), 4, 0))
-		b.add_theme_stylebox_override("fill", Style.box(e[2], 4, 0))
-		row.add_child(b)
+	for e in [["hp", 534, Color("#bb4436")], ["hunger", 601, Color("#d3a542")], ["thirst", 669, Color("#489ac1")]]:
+		var row := Control.new()
+		row.custom_minimum_size = Vector2(200, 56)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hud_art(row, Rect2(25,int(e[1]),231,66), Rect2(0,0,200,56), STATUS_ART)
+		var bar := ProgressBar.new()
+		bar.position = Vector2(55, 24)
+		bar.size = Vector2(130, 12)
+		bar.show_percentage = false
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
+		bar.add_theme_stylebox_override("fill", Style.box(e[2], 3, 0))
+		row.add_child(bar)
 		v.add_child(row)
-		bars[e[0]] = b
+		bars[e[0]] = bar
+	# Air is only visible when diving; it gets its own compact line.
+	var row := HBoxContainer.new()
+	row.custom_minimum_size = Vector2(200, 20)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(Style.label("Luft", 12))
+	var air := ProgressBar.new()
+	air.custom_minimum_size = Vector2(145, 12)
+	air.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	air.show_percentage = false
+	air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	air.add_theme_stylebox_override("background", Style.box(Color(0,0,0,0.65),3,0))
+	air.add_theme_stylebox_override("fill", Style.box(Color("#a7dcec"),3,0))
+	row.add_child(air)
+	v.add_child(row)
+	bars.air = air
+	row.hide()
 	root.add_child(v)
 
 func _hotbar() -> void:
-	bar_box = HBoxContainer.new()
+	bar_box = Control.new()
 	bar_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bar_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	bar_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bar_box.offset_bottom = -150
 	bar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in Inv.BAR:
-		var s := Slot.new()
-		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar_box.add_child(s)
-		hot.append(s)
+	bar_box.size = Vector2(570, 86)
 	root.add_child(bar_box)
-	active_gear = Style.label("",16,Style.GLOW)
+	_hud_art(bar_box, Rect2(66,550,1214,188), Rect2(0,0,570,86), QUICK_ART)
+	# The supplied first cell is pre-highlighted. Replace its interior by the
+	# neutral second cell, and hide baked number badges (1–4 belong to gear).
+	_hud_art(bar_box, Rect2(232,588,122,118),Rect2((106.0-66)*570/1214,(588.0-550)*86/188,122.0*570/1214,118.0*86/188),QUICK_ART)
+	for i in Inv.BAR:
+		var x := 165.0 + 126.5 * i
+		var cell := Slot.new(45)
+		cell.decorated = true
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.position = Vector2((x-66)*570/1214-24,24)
+		cell.size = Vector2(48,45)
+		cell.mark(false)
+		bar_box.add_child(cell)
+		hot.append(cell)
+		var badge := Panel.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.position = Vector2((120.0+126.5*i-66)*570/1214-8,16)
+		badge.size = Vector2(16,16)
+		var metal := StyleBoxFlat.new()
+		metal.bg_color = Color("#34241a")
+		metal.border_color = Color("#a98750")
+		metal.set_corner_radius_all(8)
+		metal.set_border_width_all(1)
+		badge.add_theme_stylebox_override("panel",metal)
+		bar_box.add_child(badge)
+	active_gear = Style.label("",12,Style.GLOW)
 	active_gear.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	active_gear.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	active_gear.grow_vertical=Control.GROW_DIRECTION_BEGIN
-	active_gear.offset_bottom=-128
+	active_gear.offset_bottom=-219
 	active_gear.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	active_gear.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	root.add_child(active_gear)
@@ -395,9 +468,9 @@ func _hotbar() -> void:
 		gear_panel.add_child(fallback)
 		gear_fallbacks.append(fallback)
 
-func _hud_art(parent: Control, region: Rect2, target: Rect2) -> void:
+func _hud_art(parent: Control, region: Rect2, target: Rect2, path := PIRATE_HUD_PATH) -> void:
 	var atlas := AtlasTexture.new()
-	atlas.atlas = load(PIRATE_HUD_PATH)
+	atlas.atlas = load(path)
 	atlas.region = region
 	atlas.filter_clip = true
 	var picture := TextureRect.new()
@@ -408,6 +481,28 @@ func _hud_art(parent: Control, region: Rect2, target: Rect2) -> void:
 	picture.position = target.position
 	picture.size = target.size
 	parent.add_child(picture)
+
+func _fit_hud() -> void:
+	var available := maxf(120.0, root.size.x - 476.0)
+	var factor := minf(1.0, available / 570.0)
+	var gear_factor := minf(1.0, available / 424.0)
+	var gear_height := 121.0 * gear_factor
+	gear_panel.scale = Vector2.ONE * gear_factor
+	gear_panel.offset_left = -212.0 * gear_factor
+	gear_panel.offset_right = gear_panel.offset_left + 424.0
+	gear_panel.offset_bottom = -5.0 + 121.0 - gear_height
+	gear_panel.offset_top = -5.0 - gear_height
+	var bottom := -15.0 - gear_height if gear_panel.visible else -10.0
+	bar_box.scale = Vector2.ONE * factor
+	bar_box.offset_left = -285.0 * factor
+	bar_box.offset_right = bar_box.offset_left + 570.0
+	bar_box.offset_top = bottom - 86.0 * factor
+	bar_box.offset_bottom = bar_box.offset_top + 86.0
+	active_gear.offset_bottom = bar_box.offset_top - 4.0
+	if chat_panel:
+		chat_panel.offset_top = -minf(498.0, maxf(287.0,root.size.y-165.0))
+		chat_panel.offset_bottom = -277.0
+		chat_panel.offset_right = minf(390.0,root.size.x-14.0)
 
 func _refresh_gear() -> void:
 	for i in Inv.GEAR_COUNT:
@@ -423,12 +518,17 @@ func _build_bar() -> void:
 	build_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	build_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	build_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	build_box.offset_bottom = -92
+	build_box.offset_bottom = -105
 	build_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := VBoxContainer.new()
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
 	for t in Catalog.BUILD_BAR:
+		if build_cells.size() == 6:
+			h = HBoxContainer.new()
+			h.alignment = BoxContainer.ALIGNMENT_CENTER
+			v.add_child(h)
 		var s := Slot.new(68)
 		s.pic.texture = icon("h_floor" if t=="h_pier" else t)
 		if t in ["h_pier","h_palisade","h_palisade_gate"]:
@@ -440,8 +540,9 @@ func _build_bar() -> void:
 	tool.pic.texture = icon("abriss")
 	h.add_child(tool)
 	build_cells.append(tool)
-	v.add_child(h)
-	build_info = Style.label("", 16)
+	build_info = Style.label("", 13)
+	build_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_info.custom_minimum_size.x = 450
 	build_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(build_info)
 	build_box.add_child(v)
@@ -818,14 +919,14 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
+	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible) or hud_cursor
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
 
 const HELP := """Pirates Bar: E am Tresen öffnet den Getränkedialog bei Martha. E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
 
-T   Weltchat öffnen (Enter sendet, Esc schließt)
+T   Weltchat öffnen (Enter sendet, Esc schließt); Alt halten für Mauszeiger und Chat-Schaltfläche
 
 Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaster aus der Blaupause und segelt zu den 30 unbewohnten Inseln ringsum.
 
@@ -940,7 +1041,7 @@ Zum Bestätigen SERVER RESET eingeben."
 	admin_panel=AdminPanel.new()
 	admin_panel.hud=self
 	root.add_child(admin_panel)
-	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,161))
+	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,157))
 	admin_status.visible=false
 	v.add_child(Style.button("Steuerung", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
@@ -1116,7 +1217,7 @@ func _open_chat(on: bool) -> void:
 	chat_panel.visible = on
 	if on:
 		chat_unread = 0
-		chat_hint.text = "[T] Weltchat"
+		chat_badge.hide()
 		chat_field.grab_focus()
 	else:
 		chat_field.release_focus()
@@ -1148,9 +1249,14 @@ func _refresh_chat() -> void:
 		chat_log.add_text(str(entry.text) + "\n")
 	if not chat_panel.visible and not game.chat_history.is_empty():
 		chat_unread = mini(chat_unread + 1, Game.CHAT_HISTORY)
-		chat_hint.text = "[T] Weltchat (%d)" % chat_unread
+		chat_badge.text = str(chat_unread)
+		chat_badge.show()
 
 func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.physical_keycode == KEY_ALT and not e.echo:
+		hud_cursor = e.pressed and Net.online and not pause.visible and not bag.visible
+		_mouse()
+		return
 	if admin_panel and game.can_edit_harbor() and admin_panel.hotbar and admin_panel.hotbar.visible and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and e is InputEventMouseButton and e.pressed:
 		var p:=_me()
 		match e.button_index:
@@ -1338,9 +1444,13 @@ func _me() -> Player:
 func _process(_dt: float) -> void:
 	var p := _me()
 	over.queue_redraw()
+	if hud_cursor and not Input.is_physical_key_pressed(KEY_ALT):
+		hud_cursor = false
+		_mouse()
 	if p == null or game.terrain == null:
+		top.visible = true
 		top.text = "Verbinde mit dem Server …"
-		for c in [prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
+		for c in [status_panel, prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
 	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
@@ -1361,13 +1471,18 @@ func _process(_dt: float) -> void:
 	if crews.visible and crew_was != game.crew_of(game.me):   # aufgenommen
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
-	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive()
+	var modal := pause.visible or bag.visible or map.visible or sheet.visible or help.visible or crews.visible or flag.visible or board != null or poker_panel.visible or tavern_panel.visible or admin_panel.visible
+	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive() and not modal
+	top.visible = not modal
+	team.visible = not modal
+	log_box.visible = not modal and not chat_panel.visible
+	if admin_status and modal: admin_status.hide()
 	map.visible = map.visible and p.alive()
 	sheet.visible = sheet.visible and p.item() == "map" and p.alive() and not bag.visible and not map.visible and not pause.visible
 	if flag.visible and not p.alive():
 		show_flag(false)
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
-	sail_text.visible = game.aboard(p.peer)
+	sail_text.visible = game.aboard(p.peer) and not modal
 	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
 	hull_bar.visible = sail_text.visible
 	if sail_text.visible:
@@ -1382,12 +1497,14 @@ func _process(_dt: float) -> void:
 	bars.hunger.value = p.hunger
 	bars.thirst.value = p.thirst
 	bars.air.value = p.air
+	status_panel.visible = not modal
+	chat_hint.visible = Net.online and p.alive()
 	bars.air.get_parent().visible = p.air < 99.0
 	for k in ["hunger", "thirst", "air"]:
 		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
 	for i in hot.size():
 		hot[i].mark(i == p.sel and not p.building)
-	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and p.alive()
+	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and not chat_panel.visible and p.alive() and not modal
 	active_gear.text=("%d · %s"%[p.sel-Inv.EQUIP+1,Catalog.ITEMS[p.item()].name]) if active_gear.visible else ""
 	var names := []
 	for id in game.roster:
@@ -1400,17 +1517,17 @@ func _process(_dt: float) -> void:
 	if own.get("count", 1) > 1:
 		names.push_front("„%s“" % own.name)
 	team.text = "\n".join(names)
-	goal.visible = not poker_panel.visible
+	goal.visible = not modal
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering and not poker_panel.visible and not game.admin_mode
+	bar_box.visible = not steering and not modal and not game.admin_mode and not chat_panel.visible and p.alive()
 	gear_panel.visible = bar_box.visible and not p.building and not bag.visible and p.alive()
-	bar_box.offset_bottom = -150 if gear_panel.visible else -16
-	gold_panel.visible = p.alive() and not bag.visible and not poker_panel.visible
+	_fit_hud()
+	gold_panel.visible = p.alive() and not modal
 	if gold_display.text != str(game.bag.gold):
 		_refresh_gear()
 	for i in gear_marks.size():
 		gear_marks[i].visible = p.sel == Inv.EQUIP + i and game.bag.item_at(Inv.EQUIP + i) != ""
-	build_box.visible = p.building and p.alive() and not game.admin_mode
+	build_box.visible = p.building and p.alive() and not game.admin_mode and not chat_panel.visible and not modal
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
@@ -1421,11 +1538,12 @@ func _process(_dt: float) -> void:
 		build_info.text = _tear_text(p) if type == "" else "%s%s, %s (du hast %d)%s" % [d.name, " als Passstück" if fits else "", Catalog.cost_text(p.spot.get("cost", d.cost)), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else ("\nLinks: Lücke schließen, B: fertig" if fits else "\nLinks: bauen, %sX: abreißen, B: fertig" % ("" if type in Catalog.STONES else "R: drehen, "))]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
+	if modal or radar.visible: ship_box.hide()
 	blur.visible = p.drunk > 0.0
 	if blur.visible:
 		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, p.drunk_total - p.drunk) / 0.4, 1.0) * (p.drunk_total / Catalog.DRUNK))
 	prompt.text = _prompt(p) if not bag.visible and not map.visible and not sheet.visible else ""
-	prompt.visible = true
+	prompt.visible = not modal and not chat_panel.visible
 	if store_box.visible:
 		var store = _store_slots(p)
 		if store == null:

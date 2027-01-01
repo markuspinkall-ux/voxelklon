@@ -31,7 +31,7 @@ static func build(tone := 0) -> Node3D:
 	if _shader == null:
 		_shader = Shader.new()
 		var code := Figure.SKIN.replace("float m = smoothstep", CLOTHING + "\n\tfloat m = smoothstep")
-		_shader.code = code.replace("//WALK",Figure.WALK)
+		_shader.code = CelLook.shader_code(code.replace("//WALK",Figure.WALK))
 	for i in mesh.mesh.get_surface_count():
 		var original := mesh.get_surface_override_material(i) as ShaderMaterial
 		if original == null:

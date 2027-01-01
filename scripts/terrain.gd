@@ -602,7 +602,7 @@ func _show(arrays: Array) -> MeshInstance3D:
 		nt.noise = fn
 		ground_mat = ShaderMaterial.new()
 		ground_mat.shader = Shader.new()
-		ground_mat.shader.code = GROUND
+		ground_mat.shader.code = CelLook.shader_code(GROUND)
 		ground_mat.set_shader_parameter("noise", nt)
 		ground_mat.set_shader_parameter("lawn", load("res://textures/ground_grass.jpg"))
 		ground_mat.set_shader_parameter("lawn_n", load("res://textures/ground_grass_n.jpg"))
@@ -717,7 +717,7 @@ func _cover(calm: bool) -> void:
 	var mesh: Mesh = src.find_children("*", "MeshInstance3D", true, false)[0].mesh
 	var mat := ShaderMaterial.new()
 	mat.shader = Shader.new()
-	mat.shader.code = GRASS
+	mat.shader.code = CelLook.shader_code(GRASS)
 	mat.set_shader_parameter("tex", mesh.surface_get_material(0).albedo_texture)
 	src.free()
 	var rng := RandomNumberGenerator.new()
@@ -826,7 +826,7 @@ func _flora(calm: bool) -> void:
 		for i in looks[0].get_surface_count():
 			var m := ShaderMaterial.new()
 			m.shader = Shader.new()
-			m.shader.code = LEAVES if e[0] == "bush" else GRASS
+			m.shader.code = CelLook.shader_code(LEAVES if e[0] == "bush" else GRASS)
 			m.set_shader_parameter("tex", looks[0].surface_get_material(i).albedo_texture)
 			if e[0] != "bush":
 				m.set_shader_parameter("tint", e[4])
@@ -925,7 +925,7 @@ func _shore_life(calm: bool) -> void:
 		if e[0] == "seahorse":
 			mat = ShaderMaterial.new()
 			mat.shader = Shader.new()
-			mat.shader.code = SEAHORSE
+			mat.shader.code = CelLook.shader_code(SEAHORSE)
 			mat.set_shader_parameter("tex", mesh.surface_get_material(0).albedo_texture)
 		for i in e[1]:
 			if not await _breathe(calm):

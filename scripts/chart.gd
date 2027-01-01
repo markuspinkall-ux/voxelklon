@@ -17,6 +17,7 @@ const NEW := Color(1.0, 0.8, 0.35)
 var game: Game
 var whole := false     # grosse Karte
 var beat := 0.0
+var compass_art: Texture2D
 
 func _process(dt: float) -> void:
 	if visible:
@@ -149,19 +150,22 @@ func _pots(signals:Array)->void:
 
 func _radar(p: Player) -> void:
 	var c := Vector2(size.x / 2, size.x / 2)
-	var r := size.x / 2 - 4.0
+	var r := size.x * 0.345
 	var k := r / RANGE
 	var on := game.aboard(p.peer)
 	# Oben liegt die Fahrtrichtung, an Land die Blickrichtung
 	var ahead := Vector2(sin(game.big.rotation.y), cos(game.big.rotation.y)) if on else Vector2(-sin(p.rotation.y), -cos(p.rotation.y))
-	var spin := -PI / 2 - ahead.angle()
+	var spin := 0.0 # The artwork has fixed compass labels: north-up.
 	var me := Vector2(p.position.x, p.position.z)
-	draw_circle(c, r, SEA)
-	for i in [1, 2]:
-		draw_arc(c, r * i / 3.0, 0, TAU, 48, Color(0.6, 0.85, 0.8, 0.16), 1.0, true)
+	if compass_art == null:
+		compass_art = load("res://ui/pirate_radar.webp")
+	if compass_art:
+		draw_texture_rect_region(compass_art, Rect2(Vector2.ZERO, Vector2.ONE * size.x), Rect2(960, 21, 364, 365))
+	else:
+		draw_circle(c, r, SEA)
 	var sweep := beat * 1.4
 	for i in 14:
-		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.5, 0.95, 0.75, 0.2 - i * 0.014), 2.0)
+		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.23, 0.52, 0.35, 0.18 - i * 0.012), 1.5)
 	for z in game.zones.list:
 		_zone_near((z.mid - me).rotated(spin) * k, z.r * k, c, r - 4.0, z.beast)
 	var next: Terrain = null
@@ -169,7 +173,7 @@ func _radar(p: Player) -> void:
 	for t in game.isles:
 		var d := (t.mid - me).rotated(spin)
 		var far := d.length()
-		if far * k < r - 5.0:
+		if far * k < r - maxf(9.0, t.form.get("radius",60.0)*k+4.0):
 			_isle(t, c + d * k, k)
 		if not t.seen and not t.form.has("harbor") and t != game.home and far < best:
 			best = far
@@ -189,19 +193,14 @@ func _radar(p: Player) -> void:
 			var based := t == game.home and game.base != Vector3.INF
 			var stands := _mast(t, o)
 			var d := ((stands if stands != Vector2.INF else Vector2(game.base.x, game.base.z) if based else t.mid) - me).rotated(spin) * k
-			if based or d.length() < r - 12.0:
-				d = d.limit_length(r - 12.0)
-				_flag(c + d + Vector2(0, -13), face, HOME if ours else FOE, 0.62, d.x > r * 0.6)
+			if based or d.length() < r - 26.0:
+				d = d.limit_length(r - 26.0)
+				_flag(c + d + Vector2(0, -9), face, HOME if ours else FOE, 0.48, d.x > r * 0.45)
 	var own := _berth(p)
 	if own != Vector2.INF:   # auch wenn es weit weg liegt, zeigt der Rand die Richtung
 		_boat(c + ((own - me).rotated(spin) * k).limit_length(r - 12.0))
 	if not game.treasure.here.is_empty():
 		_cross(c + ((_dug() - me).rotated(spin) * k).limit_length(r - 12.0), 5.0)
-	draw_arc(c, r, 0, TAU, 96, Color(0.45, 0.33, 0.2), 6.0, true)
-	draw_arc(c, r + 2.5, 0, TAU, 96, Color(0.72, 0.52, 0.26), 1.5, true)
-	var north := c + Vector2(0, -1).rotated(spin) * r
-	draw_circle(north, 9.0, Color(0.2, 0.14, 0.08))
-	_write(north + Vector2(0, 5), "N", 13, Color.WHITE)
 	var home := (game.home.mid - me).rotated(spin)
 	if home.length() * k > r - 5.0:
 		_arrow(c + home.normalized() * (r - 13.0), home.angle(), 8.0, Color.WHITE)
@@ -209,9 +208,9 @@ func _radar(p: Player) -> void:
 		var d := (next.mid - me).rotated(spin)
 		if best * k > r - 5.0:
 			_arrow(c + d.normalized() * (r - 13.0), d.angle(), 8.0, NEW)
-		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.get("radius", 60.0), 0.0) / 10.0) * 10), 14, NEW)
+		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.get("radius", 60.0), 0.0) / 10.0) * 10), 12, NEW)
 	else:
-		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 14, NEW)
+		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 12, NEW)
 	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
 	for t in game.isles:
 		if t.form.has("harbor"):
@@ -226,7 +225,8 @@ func _radar(p: Player) -> void:
 		nearest=minf(nearest,at.distance_to(me))
 	_pots(pots)
 	if is_finite(nearest):_write(Vector2(c.x,size.x+49),"Krabbenfalle: %d m"%roundi(nearest),13,POT)
-	_arrow(c, -PI / 2, 9.0, Color.WHITE)
+	draw_circle(c,10.0,Color(0.13,0.15,0.10,0.93))
+	_arrow(c, ahead.angle(), 9.0, Color.WHITE)
 
 ## Flagge eines Bündnisses, klein und mit seinem eigenen Bild
 func _flag(at: Vector2, face: Texture2D, edge: Color, zoom := 1.0, left := false) -> void:

@@ -41,7 +41,7 @@ func _ready() -> void:
 		mast.position = e[3]
 		add_child(mast)
 	var s := Shader.new()
-	s.code = WAVE
+	s.code = CelLook.shader_code(WAVE)
 	var cloth := ShaderMaterial.new()
 	cloth.shader = s
 	cloth.set_shader_parameter("cloth", face)

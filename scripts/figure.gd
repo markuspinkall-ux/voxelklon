@@ -99,7 +99,7 @@ static var shaders := {}
 static func _material(code: String, set_: Dictionary) -> ShaderMaterial:
 	if not shaders.has(code):
 		shaders[code] = Shader.new()
-		shaders[code].code = code.replace("//WALK", WALK)
+		shaders[code].code = CelLook.shader_code(code.replace("//WALK", WALK))
 	var m := ShaderMaterial.new()
 	m.shader = shaders[code]
 	for k in set_:

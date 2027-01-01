@@ -404,6 +404,7 @@ static func item_model(item: String) -> Node3D:
 ## Wasser im Eimer
 static func _puddle() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
+	mi.set_meta("cel_keep", true)
 	var c := CylinderMesh.new()
 	c.top_radius = 0.148
 	c.bottom_radius = 0.12
