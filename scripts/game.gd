@@ -336,6 +336,13 @@ func _awake(nr: int) -> void:
 			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
 			next_id+=1
 		t.harbor_revision=4
+	if t.ruin_revision<1:
+		if not list.any(func(o):return o[1]=="abandoned_house"):
+			var ruin:=Isles.ruin(t,list.map(func(o):return o[2]))
+			if not ruin.is_empty():
+				list.append([next_id,ruin[0],ruin[1],ruin[2],8.0,0,null,0])
+				next_id+=1
+		t.ruin_revision=1
 	t.known = true
 	t.found = []
 	t.stored = []
@@ -518,6 +525,13 @@ func _populate() -> void:
 	var place := func(type: String, count: int, lo: float, hi: float, gap: float) -> void:
 		for e in Isles.spread(terrain, rng, taken, type, count, lo, hi, gap):
 			_spawn(e[0], e[1], e[2])
+	var ruin:=Isles.ruin(terrain,taken+things.values().map(func(o):return o.position))
+	if not ruin.is_empty():
+		_spawn(ruin[0],ruin[1],ruin[2])
+		for x in [-3.0,0.0,3.0]:
+			for z in [-3.0,0.0,3.0]:
+				taken.append(ruin[1]+Vector3(x,0,z))
+	terrain.ruin_revision=1
 	place.call("spring", 1, 2.4, 6.0, 6.0)
 	place.call("chest", Catalog.CHESTS, 1.4, 30.0, 14.0)
 	place.call("palm", 34, 0.9, 1.7, 4.5)
@@ -989,6 +1003,11 @@ func _load() -> bool:
 		cl_thing(t)
 	for e in mines:
 		_spawn(e[0], e[1], e[2])
+	if terrain.ruin_revision<1:
+		if not things.values().any(func(o):return o.type=="abandoned_house"):
+			var ruin:=Isles.ruin(terrain,things.values().map(func(o):return o.position)+crews.values().map(func(c):return c.camp))
+			if not ruin.is_empty():_spawn(ruin[0],ruin[1],ruin[2])
+		terrain.ruin_revision=1
 	if not d.has("ore"):   # bis 0.4.0 gab es weder Erz noch Skelette
 		for t in isles:
 			_add_finds(t)
@@ -1188,6 +1207,7 @@ func _add(d: Array) -> void:
 		boats[t.id] = t
 	elif t.def.kind == "ship":
 		ships[t.id] = t
+	if visual and terrain and t.type=="abandoned_house":isle_of(t.position).clear(t.position,4.6)
 	if visual and terrain and not t.def.kind in ["node", "boat"]:   # Abgelegtes soll nicht im Gebüsch verschwinden
 		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 11.0, "pickup": 0.9 if Catalog.LONG.has(t.def.get("item", "")) else 0.4}.get(t.def.kind, 1.2))
 
@@ -1413,7 +1433,7 @@ func _animal_kind(id:int)->String:
 	return str(stats.get(id,{}).get("admin_animal","")) if can_edit_harbor(id) else ""
 
 func _animal_invulnerable(id:int)->bool:
-	return AdminAnimals.FORMS.has(_animal_kind(id))
+	return can_edit_harbor(id)
 
 func _exit_animal(id:int)->void:
 	var kind:String=stats[id].get("admin_animal","")
@@ -2926,7 +2946,7 @@ func _players_tick(dt: float) -> void:
 					var isle := isle_of(ship_.position)
 					_tell(id, "Euer Schiff liegt noch %s. Die Seekarte (M) zeigt es, mit dem Fischerboot kommt ihr hin." % ("bei „%s“" % isle_name(isle) if isle.from_mid(ship_.position) < Isles.DOZE else "auf See"), Color(1, 0.75, 0.5))
 			continue
-		# Only active animal forms are protected. Keep normal vitals unchanged.
+		# All active administrators are protected. Keep normal vitals unchanged.
 		if _animal_invulnerable(id):
 			var kind:=_animal_kind(id)
 			if AdminAnimals.sea(kind):
@@ -3053,7 +3073,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0) | (8 if s.get("admin_parrot",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air, _animal_kind(id)])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0) | (8 if s.get("admin_parrot",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air, _animal_kind(id), s.inv.has_backpack()])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -3090,6 +3110,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 		p.hunger = e[6]
 		p.thirst = e[7]
 		p.air = e[8]
+		if e.size()>10 and e[0]!=me and visual:Figure.set_backpack(p.model,p.figure,bool(e[10]))
 		if not is_server and e[0] != me:
 			if e[4] & 1:
 				p.deck = e[1]
@@ -3362,10 +3383,15 @@ func srv_inv(op: String, i: int) -> void:
 	if id == 0:
 		return
 	var inv: Inv = stats[id].inv
+	if op in ["left","right","quick","equip","drop","dropall"]:
+		if not inv.available(i):return
+		if i == Inv.BACKPACK and inv.extra_occupied():
+			_tell(id,"Leere zuerst die zehn Zusatzplätze des Rucksacks.")
+			return
 	match op:
 		"left", "right":
 			var item:=inv.item_at(Inv.HAND)
-			if Inv.gear_slot(i) and item!="" and not Inv.accepts(i,item):
+			if (Inv.gear_slot(i) or i == Inv.BACKPACK) and item!="" and not Inv.accepts(i,item):
 				_tell(id,"Das passt nicht in diesen Ausrüstungsplatz.")
 			else:
 				inv.click(i,op=="right")
@@ -3582,7 +3608,7 @@ func cl_made(item: String) -> void:
 		message.emit("%s hergestellt%s" % [Catalog.ITEMS[item].name, ". Nimm ihn in die Hand und klicke eine Holzwand an" if item == "clay" else ""], Color(0.7, 1, 0.8))
 
 func _reach(id: int, t: Thing) -> bool:
-	return t != null and players[id].net_pos.distance_to(t.position) < (18.0 if t.type == "ship" else 6.5)
+	return t != null and players[id].net_pos.distance_to(t.position) < (18.0 if t.type == "ship" else (8.5 if t.type=="abandoned_house" else 6.5))
 
 func _held(id: int, sel: int) -> String:
 	return stats[id].inv.item_at(sel) if Inv.selectable(sel) else ""
@@ -3604,6 +3630,11 @@ func srv_hit(tid: int, sel: int) -> void:
 		return
 	var pick := _held(id, sel) == "pick"
 	match t.type:
+		"abandoned_house":
+			if not pick:
+				_tell(id,"Zum Abreißen der Ruine brauchst du eine Spitzhacke.")
+				return
+			_give(id,"wood",3)
 		"tuft": _give(id, "grass", 2)
 		"bamboo": _give(id, "bamboo", 1)
 		"palm":
@@ -3638,7 +3669,9 @@ func srv_hit(tid: int, sel: int) -> void:
 	if t.hp <= 1.0:
 		if t.def.has("regrow"):
 			regrow.append([clock + t.def.regrow * rng.randf_range(0.9, 1.3), t.type, t.position, t.rotation.y])
+		var ruin_removed:=t.type=="abandoned_house"
 		_all("cl_gone", [tid, true])
+		if ruin_removed:save()
 	else:
 		_all("cl_hp", [tid, t.hp - 1.0])
 

@@ -8,6 +8,7 @@ const L_PLAYER := 4
 const L_CRAB := 8
 const L_PICKUP := 16
 const L_TERRAIN := 32
+const L_ADMIN_PICK := 64
 const SOLID := L_PROP | L_STRUCT | L_TERRAIN
 
 const WALL_H := 2.7   # Stockwerkhöhe
@@ -44,6 +45,7 @@ const ITEMS := {
 	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
 	"goat_raw":{"name":"Rohes Ziegenfleisch","max":16,"model":"steak","cooks":"goat_cooked"},
 	"goat_cooked":{"name":"Gebratenes Ziegenfleisch","max":16,"model":"steak_cooked","food":[48.0,8.0]},
+	"leather_backpack":{"name":"Lederrucksack","max":1,"model":"leather_backpack"},
 	"leather":{"name":"Leder","max":32,"model":"leather"},
 	"shark_raw": {"name": "Rohes Haifischsteak", "max": 8, "model": "steak", "cooks": "shark_cooked", "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
 	"shark_cooked": {"name": "Gebratenes Haifischsteak", "max": 8, "model": "steak_cooked", "food": [40.0, 40.0], "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
@@ -104,6 +106,7 @@ const RECIPES := [
 	{"out": "cartridge", "need": {"bullet": 1, "powder": 2, "paper": 1}},
 	{"out": "map", "need": {"ink": 1, "paper": 1}},
 	{"out":"cabin_stove","need":{"wood":10,"ore":20,"powder":5}},
+	{"out":"leather_backpack","need":{"leather":8,"rope":3}},
 	{"out":"brine_barrel","need":{"wood":12,"ore":3,"rope":2,"bucket_salt":1},"back":"bucket"},
 ]
 
@@ -125,6 +128,7 @@ const THINGS := {
 	"admin_bush":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Busch","model":"bush","soft":true},
 	"admin_grass":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Wildgras","model":"wildgrass","soft":true},
 	"admin_parrot":{"kind":"deco","name":"Papagei","model":"parrot","col":[[Vector3(0,.2,0),Vector3(.3,.4,.3)]]},
+	"abandoned_house":{"kind":"node","name":"Verlassene Ruine","model":"abandoned_house","hp":8,"col":[[Vector3(0,1.18,0),Vector3(6.7,2.38,6.35)]]},
 	# Zum Ernten
 	"palm": {"kind": "node", "name": "Palme", "model": "palm", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 2, 0), Vector3(0.55, 4, 0.55)]]},
 	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
@@ -265,6 +269,16 @@ static func scene(model: String) -> Node3D:
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
+	if model in ["leather_backpack","abandoned_house"]:
+		var wrapper:=Node3D.new()
+		if model=="leather_backpack":
+			root.scale=Vector3.ONE*.1261
+			root.position=Vector3(.0767,.0811,.0449)
+		else:
+			root.scale=Vector3.ONE*.38
+			root.position=Vector3(.136,.07,-.393)
+		wrapper.add_child(root)
+		return wrapper
 	if FIT.has(model):
 		var turn := Node3D.new()
 		root.scale = Vector3.ONE * FIT[model][0]

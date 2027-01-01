@@ -7,22 +7,41 @@ const BAR := 9
 const PACK := 36
 const HAND := 36
 const EQUIP := 37
-const SIZE := 41
+const GEAR_COUNT := 4
+const BACKPACK := 41
+const EXTRA := 42
+const EXTRA_COUNT := 10
+const SIZE := EXTRA + EXTRA_COUNT
 const WEAPONS := ["pistol","saber","spear","harpoon"]
 const TOOLS := ["pick","shovel","grapple","spyglass","bucket","bucket_full","bucket_salt"]
 const EQUIP_NAMES := ["Waffe 1","Waffe 2","Werkzeug 1","Werkzeug 2"]
 
 static func gear_slot(i: int) -> bool:
-	return i >= EQUIP and i < SIZE
+	return i >= EQUIP and i < BACKPACK
 
 static func selectable(i: int) -> bool:
 	return (i >= 0 and i < BAR) or gear_slot(i)
 
 static func accepts(i: int,item: String) -> bool:
-	return item != "gold" and (not gear_slot(i) or item in (WEAPONS if i<EQUIP+2 else TOOLS))
+	return item != "gold" and (item == "leather_backpack" if i == BACKPACK else (not gear_slot(i) or item in (WEAPONS if i<EQUIP+2 else TOOLS)))
 
-static func carried_slots() -> Array:
-	return range(PACK)+range(EQUIP,SIZE)
+func has_backpack() -> bool:
+	return slots.size() > BACKPACK and slots[BACKPACK] != null and slots[BACKPACK][0] == "leather_backpack"
+
+func storage_slots() -> Array:
+	return range(PACK) + (range(EXTRA, SIZE) if has_backpack() else [])
+
+func storage_slot(i: int) -> bool:
+	return (i >= 0 and i < PACK) or (i >= EXTRA and i < SIZE and has_backpack())
+
+func available(i: int) -> bool:
+	return i >= 0 and i < SIZE and (i < EXTRA or has_backpack())
+
+func extra_occupied() -> bool:
+	return range(EXTRA, SIZE).any(func(i): return slots[i] != null)
+
+func carried_slots() -> Array:
+	return storage_slots() + range(EQUIP, BACKPACK + 1)
 const VESSELS := ["bucket", "pitcher"]
 
 var spill := []   # passte nirgends mehr hin, das Spiel legt es auf den Boden
@@ -31,15 +50,22 @@ var slots := []   # leer: null, sonst [Gegenstand, Anzahl]
 
 func _init(from := [], equipment := false) -> void:
 	slots.resize(SIZE)
+	if equipment and from.size() > BACKPACK and from[BACKPACK] is Array and from[BACKPACK].size() == 2 and from[BACKPACK][0] == "leather_backpack" and int(from[BACKPACK][1]) == 1:
+		slots[BACKPACK] = from[BACKPACK].duplicate()
+	var leftovers:=[]
 	for i in from.size():
+		if i == BACKPACK and has_backpack():
+			continue
 		var s = from[i]
 		if s is Array and s.size() == 2 and Catalog.ITEMS.has(s[0]) and int(s[1]) > 0:
 			if s[0] == "gold":
 				gold += int(s[1])
-			elif i < PACK or (equipment and gear_slot(i) and accepts(i,s[0]) and int(s[1])==1):
+			elif i < PACK or (equipment and storage_slot(i)) or (equipment and gear_slot(i) and accepts(i,s[0]) and int(s[1])==1):
 				slots[i] = [s[0], int(s[1])]
 			else:   # hing am Mauszeiger oder lag bis 0.2.3 im Handwerksfeld
-				_stow(s[0], int(s[1]))
+				leftovers.append([s[0],int(s[1])])
+	for e in leftovers:
+		_stow(e[0],e[1])
 
 static func limit(item: String) -> int:
 	return Catalog.ITEMS[item].max
@@ -50,7 +76,7 @@ func add(item: String, n: int) -> int:
 		gold += maxi(n, 0)
 		return 0
 	for fresh in [false, true]:
-		for i in PACK:
+		for i in storage_slots():
 			if n <= 0:
 				return 0
 			var s = slots[i]
@@ -91,7 +117,9 @@ func take(item: String, n: int) -> void:
 	if item == "gold":
 		gold = maxi(0, gold - maxi(n, 0))
 		return
-	for i in range(PACK - 1, -1, -1)+range(SIZE-1,EQUIP-1,-1):
+	var order := storage_slots()
+	order.reverse()
+	for i in order + range(BACKPACK-1,EQUIP-1,-1):
 		if n <= 0:
 			return
 		if slots[i] != null and slots[i][0] == item:
@@ -105,7 +133,7 @@ func use_slot(i: int, n := 1) -> void:
 		slots[i] = null
 
 func item_at(i: int) -> String:
-	return slots[i][0] if i >= 0 and i < SIZE and slots[i] != null else ""
+	return slots[i][0] if available(i) and slots[i] != null else ""
 
 ## Platz eines leeren Eimers oder Krugs: zuerst der in der Hand, dann irgendeiner im Rucksack. -1: keiner da
 func empty_vessel(sel: int) -> int:
@@ -119,7 +147,7 @@ func empty_vessel(sel: int) -> int:
 
 ## Mausklick auf einen Platz: links alles, rechts die Hälfte aufnehmen oder ein Stück ablegen.
 func click(i: int, right: bool) -> void:
-	if i < 0 or i >= SIZE or i==HAND:
+	if not available(i) or i==HAND or (i==BACKPACK and extra_occupied()):
 		return
 	var s = slots[i]
 	var h = slots[HAND]
@@ -143,11 +171,11 @@ func click(i: int, right: bool) -> void:
 
 ## Umschalt und Klick: zwischen Schnellleiste und Rucksack verschieben
 func quick(i: int) -> void:
-	if i < 0 or i >= HAND or slots[i] == null:
+	if not storage_slot(i) or slots[i] == null:
 		return
 	var s = slots[i]
 	slots[i] = null
-	var span := range(BAR, PACK) if i < BAR else range(0, BAR)
+	var span := storage_slots().filter(func(k): return k >= BAR) if i < BAR else range(0, BAR)
 	for fresh in [false, true]:
 		for k in span:
 			var t = slots[k]
@@ -222,18 +250,18 @@ static func stuck(item: String) -> bool:
 
 
 func equip_quick(i: int) -> void:
-	if i<0 or i>=SIZE or i==HAND or slots[i]==null or slots[HAND]!=null:
+	if not available(i) or i==HAND or slots[i]==null or slots[HAND]!=null or (i==BACKPACK and extra_occupied()):
 		return
 	var s=slots[i]
-	if gear_slot(i):
+	if gear_slot(i) or i == BACKPACK:
 		# Unequip to the backpack first, never lose an item when all slots are full.
-		for k in range(BAR,PACK)+range(BAR):
+		for k in (range(BAR,PACK)+range(BAR) if i == BACKPACK else storage_slots()):
 			if slots[k]==null:
 				slots[k]=s
 				slots[i]=null
 				return
 		return
-	for k in range(EQUIP,SIZE):
+	for k in range(EQUIP,BACKPACK+1):
 		if accepts(k,s[0]) and slots[k]==null:
 			slots[k]=[s[0],1]
 			use_slot(i)

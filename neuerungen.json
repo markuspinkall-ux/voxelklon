@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.21.12",
+    "titel": "Lederrucksack, Inselruinen und Admin-Korrekturen",
+    "neu": [
+      "Lederrucksack aus 8 Leder und 3 Seilen: eigener Ausrüstungsplatz, 10 zusätzliche Inventarplätze.",
+      "Je ungeschützter Insel eine abbaubare Holzruine; einmalig 24 Holz mit der Spitzhacke."
+    ],
+    "verbessert": [
+      "Admin-Modus schützt Leben, Hunger, Durst und Luft auch in Menschengestalt.",
+      "Dekorationsobjekte wie Wandfackeln und Kronleuchter mit F6 anwählen und entfernen."
+    ]
+  },
+  {
     "version": "0.21.11",
     "titel": "Skelette und Salzriesen",
     "neu": [

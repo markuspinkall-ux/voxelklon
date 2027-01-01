@@ -66,6 +66,44 @@ func _ready() -> void:
 	p.select_shortcut(0)
 	assert(p.item()=="saber" and g._held(1,slots[0])=="saber")
 	assert(g._held(1,Inv.HAND)=="")
+	# A backpack is craftable, adds exactly ten storage slots and cannot be
+	# unequipped (including through drop RPC) until every bonus slot is empty.
+	var backpack:=Inv.new()
+	backpack.add("leather",8)
+	backpack.add("rope",3)
+	var recipe:=Catalog.RECIPES.find(Catalog.RECIPES.filter(func(r):return r.out=="leather_backpack")[0])
+	assert(backpack.craft(recipe)==1)
+	var bi:int=range(Inv.PACK).filter(func(j):return backpack.item_at(j)=="leather_backpack")[0]
+	assert(backpack.storage_slots().size()==36)
+	backpack.equip_quick(bi)
+	assert(backpack.has_backpack() and backpack.storage_slots().size()==46)
+	assert(backpack.add("wood",64*46)==0)
+	assert(backpack.add("wood",1)==1)
+	backpack.click(Inv.BACKPACK,false)
+	backpack.equip_quick(Inv.BACKPACK)
+	assert(backpack.has_backpack())
+	var restored:=Inv.new(backpack.slots,true)
+	assert(restored.has_backpack() and restored.count("wood")==64*46)
+	restored.take("wood",64*10)
+	assert(not restored.extra_occupied())
+	restored.click(Inv.BACKPACK,false)
+	assert(not restored.has_backpack() and restored.item_at(Inv.HAND)=="leather_backpack")
+	var ruins:=g.things.values().filter(func(o):return o.type=="abandoned_house")
+	assert(ruins.size()==1,"Exactly one ruin on fresh home island")
+	var ruin:Thing=ruins[0]
+	p.position=ruin.position+Vector3(0,0,4)
+	p.net_pos=p.position
+	var wood_before:=inv.count("wood")
+	g.stats[1].hit_t=0.0
+	g.srv_hit(ruin.id,Inv.EQUIP)
+	assert(ruin.hp==8.0)
+	var rid:=ruin.id
+	for hit in 8:
+		g.stats[1].hit_t=0.0
+		g.srv_hit(rid,Inv.EQUIP+2)
+	assert(not g.things.has(rid) and inv.count("wood")==wood_before+24)
+	assert(g.terrain.pack().ruin_revision==1)
+	inv.take("wood",24)
 	var ship:Thing=g.crew_ship(g.crew_of(1))
 	if Net.args.has("schiff"):
 		for j in 120:

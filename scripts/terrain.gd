@@ -127,13 +127,14 @@ func coast_at(angle: float, out: float) -> Vector3:
 var navy_revision := 0
 var navy_edit_revision:=0
 var harbor_revision := 0
+var ruin_revision := 0
 
 func pack() -> Dictionary:
 	var b := PackedByteArray()
 	b.resize(N * N * 2)
 	for i in N * N:
 		b.encode_s16(i * 2, roundi(heights[i] * 100))
-	var out := {"h": b, "look": look, "mine": mine, "navy_revision":navy_revision,"navy_edit_revision":navy_edit_revision,"harbor_revision":harbor_revision}
+	var out := {"h": b, "look": look, "mine": mine, "navy_revision":navy_revision,"navy_edit_revision":navy_edit_revision,"harbor_revision":harbor_revision,"ruin_revision":ruin_revision}
 	if not pits.is_empty():
 		out.pits = pits.pack()
 	if not buried_found.is_empty():
@@ -148,6 +149,7 @@ func unpack(d: Dictionary) -> void:
 	navy_revision = d.get("navy_revision",0)
 	navy_edit_revision=d.get("navy_edit_revision",0)
 	harbor_revision = d.get("harbor_revision",0)
+	ruin_revision = d.get("ruin_revision",0)
 	mine = d.get("mine", {})
 	pits.unpack(d.get("pits", PackedByteArray()))
 	buried_found = d.get("buried_found", {}).duplicate()

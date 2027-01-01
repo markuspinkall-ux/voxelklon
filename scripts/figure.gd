@@ -162,6 +162,23 @@ static func build(look: Dictionary) -> Node3D:
 	move(root, look, 0.0)
 	return root
 
+## Use the supplied model on the back of the character, not in a hand.
+static func set_backpack(root:Node3D,look:Dictionary,on:bool)->void:
+	if not is_instance_valid(root):return
+	var bag:=root.get_node_or_null("WornBackpack") as Node3D
+	if not on:
+		if bag:
+			root.remove_child(bag)
+			bag.queue_free()
+		return
+	if bag:return
+	bag=Catalog.scene("leather_backpack")
+	bag.name="WornBackpack"
+	var female:bool=look.model=="pirate_woman"
+	bag.position=Vector3(0,.70 if look.model=="dwarf" else .85,-.22 if female else .24)
+	bag.rotation.y=PI if female else 0.0
+	root.add_child(bag)
+
 ## Bewegt eine Figur mit Skelett passend zu ihrem Tempo, bei den anderen macht das der Shader
 static func move(root: Node3D, look: Dictionary, speed: float) -> void:
 	var a: AnimationPlayer = root.find_child("AnimationPlayer", true, false)

@@ -55,3 +55,23 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/salt_giant.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/backpack_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "d62bfaf467d1f647235f2200f977f3f75506398a316e76f5fc7131d1e4175590", "Asset archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/leather_backpack.glb"]
+    target = root / "models/leather_backpack.glb"
+    contents = archive.read("models/leather_backpack.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/ruin_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "f2ef0e96ec4097b0bc5ba2ab8f5822eb20b2db9d32c345483b4205aab4895a9a", "Asset archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/abandoned_house.glb"]
+    target = root / "models/abandoned_house.glb"
+    contents = archive.read("models/abandoned_house.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)

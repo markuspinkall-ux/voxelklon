@@ -343,7 +343,7 @@ func select(i: int) -> void:
 
 func select_shortcut(i:int) -> void:
 	# Number keys are exclusively for equipment; empty/unassigned keys do nothing.
-	if i>=0 and i<Inv.SIZE-Inv.EQUIP and game.bag.item_at(Inv.EQUIP+i)!="":
+	if i>=0 and i<Inv.GEAR_COUNT and game.bag.item_at(Inv.EQUIP+i)!="":
 		select(Inv.EQUIP+i)
 
 func set_building(v: bool) -> void:
@@ -1025,9 +1025,10 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 	if position.y < -30.0:
 		position = game.spawn_point(peer)
 
-func _ray(length: float, mask: int) -> Dictionary:
+func _ray(length: float, mask: int, areas := false) -> Dictionary:
 	var from := cam.global_position
 	var q := PhysicsRayQueryParameters3D.create(from, from - cam.global_basis.z * length, mask)
+	q.collide_with_areas = areas
 	q.exclude = [get_rid()]
 	var b := game.boat_of(peer)
 	if b:
