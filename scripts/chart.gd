@@ -78,7 +78,7 @@ func _zone(at: Vector2, r: float, z: Dictionary) -> void:
 	draw_circle(at, r, Color(0.75, 0.05, 0.04, 0.22 + 0.08 * glow))
 	draw_arc(at, r + 1.5, 0, TAU, 64, Color(1, 0.1, 0.06, 0.35 * glow), 6.0, true)
 	draw_arc(at, r, 0, TAU, 64, Color(1, 0.22, 0.14), 2.0, true)
-	_beast(at, r * 0.62)
+	_arena_icon(at, r * 0.62, z.beast)
 	_write(at + Vector2(0, r + 17), z.name, 13, Color(1, 0.45, 0.36))
 	var e: Dictionary = game.zones.state.get(z.nr, {})
 	var busy := ""
@@ -88,6 +88,13 @@ func _zone(at: Vector2, r: float, z: Dictionary) -> void:
 		busy = "besiegt, bald wieder da"
 	if busy != "":
 		_write(at + Vector2(0, r + 32), busy, 12, Color(1, 0.7, 0.55))
+
+func _arena_icon(at: Vector2, r: float, kind: String) -> void:
+	if kind != "megalodon":
+		_beast(at,r)
+		return
+	var shape := PackedVector2Array([Vector2(-1, .2), Vector2(-.18, -.12), Vector2(.03, -.95), Vector2(.35, -.18), Vector2(1, .2), Vector2(.93, .4), Vector2(-1, .4)])
+	draw_colored_polygon(Transform2D(0, Vector2(r,r), 0, at) * shape, Color(1,.32,.22))
 
 func _beast(at: Vector2, r: float) -> void:
 	var c := Color(1, 0.32, 0.22)
@@ -103,7 +110,7 @@ func _beast(at: Vector2, r: float) -> void:
 		draw_circle(at + Vector2(s * r * 0.16, -r * 0.22), maxf(1.0, r * 0.08), Color(0.15, 0.02, 0.02))
 
 ## Dasselbe auf dem Radar, am Rand abgeschnitten
-func _zone_near(at: Vector2, r: float, c: Vector2, most: float) -> void:
+func _zone_near(at: Vector2, r: float, c: Vector2, most: float, kind: String) -> void:
 	if at.length() > most + r:
 		return
 	var ring := PackedVector2Array()
@@ -118,7 +125,7 @@ func _zone_near(at: Vector2, r: float, c: Vector2, most: float) -> void:
 		if ring[i].length() < most and ring[i + 1].length() < most:
 			draw_line(c + ring[i], c + ring[i + 1], Color(1, 0.22, 0.14, 0.7 + 0.3 * sin(beat * 2.2)), 2.0, true)
 	if at.length() < most - 8.0:
-		_beast(c + at, 9.0)
+		_arena_icon(c + at, 9.0, kind)
 
 func _pot_icon(at:Vector2,ready:bool,count:int=1)->void:
 	var col:=POT_READY if ready else POT
@@ -156,7 +163,7 @@ func _radar(p: Player) -> void:
 	for i in 14:
 		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.5, 0.95, 0.75, 0.2 - i * 0.014), 2.0)
 	for z in game.zones.list:
-		_zone_near((z.mid - me).rotated(spin) * k, z.r * k, c, r - 4.0)
+		_zone_near((z.mid - me).rotated(spin) * k, z.r * k, c, r - 4.0, z.beast)
 	var next: Terrain = null
 	var best := 1e9
 	for t in game.isles:

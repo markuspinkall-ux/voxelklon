@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.16",
+    "titel": "Megalodonriff (Entwurf)",
+    "neu": [
+      "Zweite unabhängige Seemonster-Arena mit animiertem 42-Meter-Megalodon, Bissangriffen, Rumpfschaden und Kanonenbeschuss.",
+      "Schatz und gespeicherter Freischaltungsvermerk nach dem Sieg. Neue Schiffsblaupause noch nicht enthalten; Decklayout und Modell fehlen."
+    ],
+    "verbessert": [
+      "Eigenes Symbol auf der Seekarte und dem Radar."
+    ]
+  },
+  {
     "version": "0.21.15",
     "titel": "Krabbenfallen und flüssigere Komodowarane",
     "neu": [

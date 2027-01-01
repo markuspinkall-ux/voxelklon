@@ -115,3 +115,13 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/komodo_v2.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/megalodon_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "28ba500ad0815fef7a326e779c76e1a250ef17f0ee16ab0f1b24a7c53b698649", "Megalodon archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/megalodon.glb"]
+    target = root / "models/megalodon.glb"
+    contents = archive.read("models/megalodon.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
