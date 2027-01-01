@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.21.10",
+    "titel": "Kajütenofen und Verbesserungen an Bord",
+    "neu": [
+      "Kajütenofen am markierten Platz, aus dem gelieferten 3D-Modell. Rezept: 10 Holz, 20 Eisen, 5 Schießpulver. Ein Holzstück pro Portion (12 Sekunden)."
+    ],
+    "verbessert": [
+      "Zwei sichtbare Stellplätze für Salzlakefässer in der Kajüte.",
+      "Palisaden und Tore am Hang mit lokalem begehbarem Erdausgleich."
+    ],
+    "behoben": [
+      "Schiffslaternen ohne HD-Holzüberzug.",
+      "Figuren schauen im Charakter- und Ausrüstungsmenü nach vorne."
+    ]
+  },
+  {
     "version": "0.21.9",
     "titel": "Tief graben und verborgene Schätze entdecken",
     "neu": [

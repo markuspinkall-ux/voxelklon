@@ -134,6 +134,14 @@ func setup(d: Array, visual: bool) -> void:
 	if visual:
 		_visual(fit)
 		if model and def.kind=="build":model.scale *= harbor_scale
+	if type in Palisade.TYPES and d[6] is Dictionary:
+		var faces:PackedVector3Array=d[6].get("earth_fill",PackedVector3Array())
+		if not faces.is_empty():
+			var fill:=ConcavePolygonShape3D.new()
+			fill.set_faces(faces)
+			fill.backface_collision=true
+			_shape(fill,Vector3.ZERO)
+			if visual:add_child(Palisade.foundation_model(faces))
 	set_data(d[6])
 
 func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
@@ -158,6 +166,7 @@ static func make_model(t: String) -> Node3D:
 	if t in Palisade.TYPES:return Palisade.model(t)
 	if t==Crate.BRINE:
 		return Crate.brine_model()
+	if t==Crate.STOVE:return Crate.stove_model()
 	if d.kind == "pickup":
 		return Catalog.item_model(d.item)
 	if d.has("clay"):
@@ -415,13 +424,16 @@ func _burn(list: Array, at: Vector3, wide: float) -> void:
 		p.position = at
 		add_child(p)
 
+func door_open() -> bool:
+	return bool(data.get("open",false)) if data is Dictionary else data == true
+
 func set_data(v) -> void:
 	data = v
 	match def.kind:
 		"build":
 			if def.has("door"):
-				door_shape.set_deferred("disabled", v == true)
-				for c in gate_open_shapes:c.set_deferred("disabled",v!=true)
+				door_shape.set_deferred("disabled", door_open())
+				for c in gate_open_shapes:c.set_deferred("disabled",not door_open())
 		"fire":
 			for c in crabs:
 				if c[0]:
@@ -494,6 +506,17 @@ func _show_ship() -> void:
 		for mi in inside.get_node("Gun%d" % i).find_children("*", "MeshInstance3D", true, false):
 			mi.material_override = null if built else faint_mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if built else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in Crate.CABIN_BRINE.size():
+		var marker:=inside.get_node("BrineSlot%d"%i) as Node3D
+		marker.visible=not data.get("boxes",[]).any(func(b):return b[1].distance_to(Crate.CABIN_BRINE[i])<.9)
+		for mi in marker.find_children("*","MeshInstance3D",true,false):
+			mi.material_override=faint_mat
+			mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var stove:=inside.get_node("StoveSlot") as Node3D
+	stove.visible=not data.get("boxes",[]).any(func(b):return Crate.kind(b)==Crate.STOVE)
+	for mi in stove.find_children("*","MeshInstance3D",true,false):
+		mi.material_override=faint_mat
+		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hook.visible = stage >= Catalog.SHIP.size()
 	line.visible = hook.visible
 	for i in Catalog.SHIP.size():
@@ -512,6 +535,8 @@ func _boxes() -> void:
 	var list: Array = data.get("boxes", [])
 	for b in list:
 		if inside.has_node("Box%d" % b[0]):
+			if Crate.kind(b)==Crate.STOVE:
+				inside.get_node("Box%d/FireGlow"%b[0]).visible=Crate.stove_active(b[3])
 			continue
 		var m := make_model(Crate.kind(b))
 		m.name = "Box%d" % b[0]
@@ -642,7 +667,7 @@ func _process(dt: float) -> void:
 		shake -= dt
 		model.rotation.z = sin(shake * 60.0) * 0.05 * maxf(shake, 0.0) / 0.22
 	if door:
-		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if data == true else 0.0, minf(1, dt * 8))
+		door.rotation.y = lerp_angle(door.rotation.y, 1.75 if door_open() else 0.0, minf(1, dt * 8))
 		if gate_right:gate_right.rotation.y=-door.rotation.y
 	if lid:
 		lid.rotation.x = lerpf(lid.rotation.x, -1.75 if (data.get("opened",false) if type=="admin_chest" else data!=null) else 0.0, minf(1, dt * 5))

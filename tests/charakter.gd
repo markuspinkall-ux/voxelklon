@@ -100,6 +100,7 @@ func _preview_models(p: CharPanel) -> void:
 		var tile := find(p,"model_"+model)
 		var stage_: SubViewportContainer = tile.find_children("*","SubViewportContainer",true,false)[0]
 		var figure: Node3D = stage_.get_meta("figure")
+		check(is_equal_approx(figure.rotation_degrees.y,0.0 if model=="pirate_woman" else 180.0),"Vorderansicht: "+model)
 		var anim := figure.find_child("AnimationPlayer",true,false) as AnimationPlayer
 		if not anim:anim=figure.find_child("PreviewIdle",true,false) as AnimationPlayer
 		check(stage_.get_meta("model")==model and figure.scene_file_path.ends_with("/"+model+".glb"), "Kachel zeigt eigenes Modell: "+model)

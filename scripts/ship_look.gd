@@ -14,6 +14,7 @@ uniform sampler2D deck_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D pole : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D pole_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool spar = false;
+uniform bool deck_lanterns = false;
 uniform bool plain = false;   // nachgebaute Teile: schon in Metern, ohne Zierleisten und Ausschnitte
 varying vec3 at;
 varying vec3 up;
@@ -40,7 +41,23 @@ bool open(vec3 p) {
 	if (abs(p.x) > 2.3 && p.y > 2.2 && p.y < 2.95 && (abs(p.z + 2.25) < 0.36 || abs(p.z - 0.5) < 0.36 || abs(p.z - 5.8) < 0.36)) return true;   // Schussluken, siehe ShipDeck.GUNS
 	return false;
 }
+// Exact bounds of the three connected lantern meshes in ship.glb (metres).
+bool stern_lantern(vec3 p) {
+	return (abs(p.x)<0.50 && p.y>9.15 && p.z<-10.56 && p.z>-11.28)
+		|| (abs(abs(p.x)-2.509)<0.50 && p.y>8.80 && p.z<-10.27 && p.z>-10.99);
+}
 void fragment() {
+	if (deck_lanterns && stern_lantern(at)) {
+		vec3 o = texture(old, UV).rgb;
+		// Keep the original painted metal and glass; never sample wood or its normals.
+		float glass_height = at.y - (abs(at.x)<0.50 ? 9.157 : 8.813);
+		float glass = smoothstep(0.38,0.42,glass_height)*(1.0-smoothstep(1.13,1.18,glass_height));
+		float shine = smoothstep(0.15,0.55,dot(o,vec3(0.333)));
+		ALBEDO = mix(o*vec3(0.75,0.71,0.62),mix(o,vec3(0.96,0.65,0.24),0.65),glass*0.75);
+		METALLIC = mix(0.75,0.0,glass);
+		ROUGHNESS = mix(0.48,0.28,glass);
+		EMISSION = vec3(0.9,0.48,0.12)*glass*(0.2+shine*0.35);
+	} else {
 	if (!plain && !spar && open(at)) discard;
 	vec3 n = normalize(up);
 	vec3 a = abs(n);
@@ -82,6 +99,7 @@ void fragment() {
 	mat3 view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
 	view /= length(view[0]);
 	NORMAL = normalize(NORMAL + (FRONT_FACING ? 1.0 : -1.0) * (view * (t * m.x + b * m.y)) * 0.9);
+	}
 }
 """
 
@@ -168,11 +186,12 @@ static func apply(model: Node3D) -> ShaderMaterial:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var o: StandardMaterial3D = mi.mesh.surface_get_material(i)
-			if not mats.has(o.resource_name):
-				mats[o.resource_name] = _mat(CLOTH, {"cloth": "sail", "cloth_n": "sail_n"}) if o.resource_name == "Material.002" else _mat(WOOD, {
-					"old": o.albedo_texture, "spar": o.resource_name == "Upperr1",
+			var key:=o.resource_name+("/deck" if mi.name=="deck" else "")
+			if not mats.has(key):
+				mats[key] = _mat(CLOTH, {"cloth": "sail", "cloth_n": "sail_n"}) if o.resource_name == "Material.002" else _mat(WOOD, {
+					"old": o.albedo_texture, "spar": o.resource_name == "Upperr1", "deck_lanterns": mi.name=="deck",
 					"hull": "hull", "hull_n": "hull_n", "deck": "deck", "deck_n": "deck_n", "pole": "mast", "pole_n": "mast_n"})
-			var m: ShaderMaterial = mats[o.resource_name]
+			var m: ShaderMaterial = mats[key]
 			if o.resource_name == "Material.002":
 				if cloth == null:
 					cloth = m.duplicate()

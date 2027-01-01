@@ -382,6 +382,33 @@ static func furnish(model: Node3D, wood: Material) -> Node3D:
 			metal.metallic_specular = 0.3
 		gun.add_child(m)
 		root.add_child(gun)
+	# Identically styled construction previews for the two cabin barrel sockets.
+	for i in Crate.CABIN_BRINE.size():
+		var marker:=Crate.brine_model()
+		marker.name="BrineSlot%d"%i
+		marker.position=Crate.CABIN_BRINE[i]
+		var label:=Label3D.new()
+		label.text="Salzlakefass"
+		label.font_size=40
+		label.pixel_size=.004
+		label.position.y=1.16
+		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate=Color(.65,.9,1.0,.9)
+		label.outline_size=5
+		marker.add_child(label)
+		root.add_child(marker)
+	var stove:=Crate.stove_model()
+	stove.name="StoveSlot"
+	stove.position=Crate.CABIN_STOVE
+	var stove_label:=Label3D.new()
+	stove_label.text="Kajütenofen"
+	stove_label.font_size=40
+	stove_label.pixel_size=.004
+	stove_label.position.y=1.45
+	stove_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	stove_label.modulate=Color(.65,.9,1.0,.9)
+	stove.add_child(stove_label)
+	root.add_child(stove)
 	# Wasser im Laderaum, siehe Thing._leaks
 	var bilge := MeshInstance3D.new()
 	bilge.name = "Bilge"

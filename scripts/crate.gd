@@ -6,15 +6,19 @@ const SLOTS := 18
 const BRINE_SLOTS := 20
 const BRINE_SIZE := Vector3(.88,.95,.88)
 const BRINE := "brine_barrel"
+const STOVE := "cabin_stove"
+const STOVE_SIZE := Vector3(.73,1.35,.61)
+const CABIN_STOVE := Vector3(0,4.87,-8.70)
+const COOK_SECONDS := 12.0
 
 static func container(t: String) -> bool:
-	return t in ["box",BRINE]
+	return t in ["box",BRINE,STOVE]
 
 static func kind(b: Array) -> String:
-	return b[4] if b.size()>4 and b[4]==BRINE else "box"
+	return b[4] if b.size()>4 and b[4] in [BRINE,STOVE] else "box"
 
 static func capacity(t: String) -> int:
-	return BRINE_SLOTS if t==BRINE else SLOTS
+	return 3 if t==STOVE else BRINE_SLOTS if t==BRINE else SLOTS
 
 static func food(item:String)->bool:
 	var d:Dictionary=Catalog.ITEMS.get(item,{})
@@ -35,11 +39,12 @@ static func cabin(deck: Vector3) -> bool:
 	var floor_y := lerpf(3.99,5.08,clampf((-deck.z-4.1)/5.8,0.0,1.0))
 	return absf(deck.y-floor_y)<.6
 
-static func cabin_spot(want: Vector3) -> Vector3:
+static func cabin_spot(want: Vector3, type:=BRINE) -> Vector3:
+	if type==STOVE:return CABIN_STOVE
 	return CABIN_BRINE[0] if want.distance_squared_to(CABIN_BRINE[0]) < want.distance_squared_to(CABIN_BRINE[1]) else CABIN_BRINE[1]
 
 static func can_place_on_deck(item: String, deck: Vector3) -> bool:
-	return container(item) and (deck.y < 3.0 or (item==BRINE and cabin(deck)))
+	return container(item) and (cabin(deck) if item==STOVE else (deck.y < 3.0 or (item==BRINE and cabin(deck))))
 
 
 ## Verschiebt etwas zwischen Rucksack und Kiste. "swap" tauscht mit dem Mauszeiger, "out" holt einen Stapel
@@ -129,10 +134,10 @@ static func facing(ship: Thing, deck: Vector3, way: Vector3) -> int:
 static func room(ship: Thing, at: Vector3, yaw: float, type := "box") -> String:
 	var boxes: Array = ship.data.get("boxes", [])
 	if at.y > 3.0:
-		if type!=BRINE or at.distance_to(cabin_spot(at))>.05:
-			return "In der Kapitänskajüte gibt es zwei Stellplätze für Salzlakefässer."
+		if type not in [BRINE,STOVE] or at.distance_to(cabin_spot(at,type))>.05:
+			return "In der Kapitänskajüte nur markierte Stellplätze nutzen."
 		if boxes.any(func(b):return b[1].distance_to(at)<.9):
-			return "Hier steht schon ein Salzlakefass."
+			return "Dieser Stellplatz ist belegt."
 		return ""
 	if boxes.filter(func(b):return b[1].y<3.0).size() >= ABOARD:
 		return "Unter Deck ist kein Platz für noch eine Kiste."
@@ -157,6 +162,7 @@ static func _spot(p: Vector3, x: float, z: float) -> Rect2:
 
 ## Größe der Kiste im Schiff, sie steht immer längs oder quer
 static func box(yaw: float, type := "box") -> Vector3:
+	if type==STOVE:return STOVE_SIZE
 	if type == BRINE:
 		return BRINE_SIZE
 	return Vector3(SIZE.z, SIZE.y, SIZE.x) if absf(sin(yaw)) > 0.7 else SIZE
@@ -280,3 +286,66 @@ static func cracks(worn: float) -> ShaderMaterial:
 	m.set_shader_parameter("cells", cells)
 	m.set_shader_parameter("worn", worn)
 	return m
+
+# Three dedicated slots: fuel, raw food, output. Never insert into output.
+static func stove_move(inv:Inv,slots:Array,op:String,i:int)->bool:
+	if op=="out":return move(inv,slots,op,i)
+	var item:=inv.item_at(Inv.HAND if op=="swap" else i)
+	var target:=0 if item=="wood" else 1 if Catalog.ITEMS.get(item,{}).has("cooks") else -1
+	if op=="swap":
+		if item=="":return move(inv,slots,"swap",i)
+		if i!=target:return false
+		# Use a single-slot view to bypass the ordinary crate food restriction.
+		var one:Array=[slots[i]]
+		if not move(inv,one,"swap",0,BRINE if i==1 else "box"):return false
+		slots[i]=one[0]
+		return true
+	if op=="in" and target>=0 and i>=0 and i<Inv.PACK:
+		var single:Array=[slots[target]]
+		var left:=put(single,item,inv.slots[i][1])
+		if left==inv.slots[i][1]:return false
+		inv.use_slot(i,inv.slots[i][1]-left)
+		slots[target]=single[0]
+		return true
+	return false
+
+static func stove_model()->Node3D:
+	var root:=Node3D.new()
+	var m:=Catalog.scene(STOVE)
+	m.scale=Vector3.ONE*.70
+	m.position.y=.663
+	root.add_child(m)
+	var glow:=OmniLight3D.new()
+	glow.name="FireGlow"
+	glow.position=Vector3(0,.35,.3)
+	glow.light_color=Color(1,.38,.09)
+	glow.light_energy=.45
+	glow.omni_range=2.1
+	glow.visible=false
+	root.add_child(glow)
+	return root
+
+# One log per completed portion. No fuel or food is consumed until a full
+# cooking cycle can finish; leftover time is persisted in the ship save.
+static func stove_active(slots:Array)->bool:
+	if slots.size()!=3:return false
+	var fuel=slots[0]
+	var raw=slots[1]
+	if fuel==null or fuel[0]!="wood" or raw==null:return false
+	var cooked:String=Catalog.ITEMS.get(raw[0],{}).get("cooks","")
+	return cooked!="" and (slots[2]==null or (slots[2][0]==cooked and slots[2][1]<Inv.limit(cooked)))
+
+static func stove_tick(entry:Array,dt:float)->bool:
+	var slots:Array=entry[3]
+	if not stove_active(slots):return false
+	if entry.size()<6:entry.append(0.0)
+	var cooked:String=Catalog.ITEMS[slots[1][0]].cooks
+	entry[5]+=dt
+	if entry[5]<COOK_SECONDS:return false
+	entry[5]=0.0
+	for i in [0,1]:
+		slots[i][1]-=1
+		if slots[i][1]<=0:slots[i]=null
+	if slots[2]==null:slots[2]=[cooked,1]
+	else:slots[2][1]+=1
+	return true
