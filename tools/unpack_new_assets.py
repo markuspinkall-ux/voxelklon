@@ -35,3 +35,93 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/cabin_stove.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/night_skeleton_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "183f81fbef1d0a3e1c58e8fe610719164bb2aeda47c5d8a3f5544c4c886e7458", "Night skeleton archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/skeleton_animated.glb"]
+    target = root / "models/skeleton_animated.glb"
+    contents = archive.read("models/skeleton_animated.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/salt_giant_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "63a35302bb1739a76bbc683626753fec6865568431c31671fdb8eff55c9a722c", "Salt giant archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/salt_giant.glb"]
+    target = root / "models/salt_giant.glb"
+    contents = archive.read("models/salt_giant.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/backpack_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "d62bfaf467d1f647235f2200f977f3f75506398a316e76f5fc7131d1e4175590", "Asset archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/leather_backpack.glb"]
+    target = root / "models/leather_backpack.glb"
+    contents = archive.read("models/leather_backpack.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/ruin_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "f2ef0e96ec4097b0bc5ba2ab8f5822eb20b2db9d32c345483b4205aab4895a9a", "Asset archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/abandoned_house.glb"]
+    target = root / "models/abandoned_house.glb"
+    contents = archive.read("models/abandoned_house.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/crystal_sword_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "7bb950439ddad539b99a7c97b63a4ed33842121cce1ada525daf9c81bb987c28", "Crystal sword archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/crystal_sword.glb"]
+    target = root / "models/crystal_sword.glb"
+    contents = archive.read("models/crystal_sword.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/spike_trap_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "6c5912a3941f4b300ab0727b69ee63affa93403886692011af46a5ed25312ad0", "Spike trap archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/spike_trap.glb"]
+    target = root / "models/spike_trap.glb"
+    contents = archive.read("models/spike_trap.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/crab_pot_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "c6412e22e4a030e4dd048999e8629f28d67c6d3417a42cf053fdadc340d79e75", "Crab pot archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/crab_pot.glb"]
+    target = root / "models/crab_pot.glb"
+    contents = archive.read("models/crab_pot.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/komodo_v2").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "089b20316cde861d935bb6d77cbf415f6c63efc1974b679bc6d6cbe9de03e6ad", "Komodo animation archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/komodo_v2.glb"]
+    target = root / "models/komodo_v2.glb"
+    contents = archive.read("models/komodo_v2.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/megalodon_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "28ba500ad0815fef7a326e779c76e1a250ef17f0ee16ab0f1b24a7c53b698649", "Megalodon archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/megalodon.glb"]
+    target = root / "models/megalodon.glb"
+    contents = archive.read("models/megalodon.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)

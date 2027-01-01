@@ -6,6 +6,9 @@ var game: Game
 var id := 0
 var type := ""
 var def := {}
+var pot_buoy:MeshInstance3D
+var pot_rope:MeshInstance3D
+var trap_contacts := {} # transient cooldowns per creature / player
 var hp := 0.0        # bei Fundstücken die Anzahl
 var parent_id := 0
 var crew := 0        # Bündnis, dem es gehört. 0: niemandem
@@ -46,6 +49,14 @@ static var wheel_mesh: ArrayMesh
 static var deck_without_wheel: ArrayMesh
 static var wheel_center: Vector3
 
+func trap_hit(at:Vector3,target:Vector2i,now:float)->bool:
+	if type!="spike_trap" or position.distance_squared_to(at)>9.0:return false
+	var q:=to_local(at)
+	if absf(q.x)>1.08 or absf(q.z)>1.005 or q.y<-.4 or q.y>1.45:return false
+	if now<float(trap_contacts.get(target,-1e9)):return false
+	trap_contacts[target]=now+Catalog.TRAP_COOLDOWN
+	return true
+
 func setup(d: Array, visual: bool) -> void:
 	id = d[0]
 	type = d[1]
@@ -65,6 +76,7 @@ func setup(d: Array, visual: bool) -> void:
 		data=d[6]
 		model=PiratesHarbor.furniture(type,visual)
 		add_child(model)
+		if visual:_admin_pick_model()
 		return
 	if def.kind=="navy_build":
 		collision_layer=0
@@ -84,7 +96,7 @@ func setup(d: Array, visual: bool) -> void:
 				var s := SphereShape3D.new()
 				s.radius = 0.35
 				_shape(s, Vector3(0, 0.15, 0))
-		"hammock":   # man stösst nicht dagegen
+		"hammock", "trap", "crab_pot":   # man stösst nicht dagegen
 			collision_layer = Catalog.L_PICKUP
 		"build":
 			collision_layer = Catalog.L_STRUCT
@@ -131,9 +143,14 @@ func setup(d: Array, visual: bool) -> void:
 				pts.append(p * harbor_scale * (Vector3(-1, 1, 1) if k == "hull" else Vector3(1, 1, -1)))
 			v.points = pts
 			_shape(v, Vector3.ZERO)
+	if type=="crab_pot":
+		var buoy_shape:=SphereShape3D.new()
+		buoy_shape.radius=.30
+		_shape(buoy_shape,Vector3(0,Terrain.WATER-position.y+.13,0))
 	if visual:
 		_visual(fit)
 		if model and def.kind=="build":model.scale *= harbor_scale
+		if def.kind=="deco" and def.get("col",[]).is_empty():_admin_pick_model()
 	if type in Palisade.TYPES and d[6] is Dictionary:
 		var faces:PackedVector3Array=d[6].get("earth_fill",PackedVector3Array())
 		if not faces.is_empty():
@@ -143,6 +160,33 @@ func setup(d: Array, visual: bool) -> void:
 			_shape(fill,Vector3.ZERO)
 			if visual:add_child(Palisade.foundation_model(faces))
 	set_data(d[6])
+
+# Pickable only by the admin ray; decoration stays non-solid for walking.
+func _admin_pick_model() -> void:
+	var area:=Area3D.new()
+	area.collision_layer=Catalog.L_ADMIN_PICK
+	area.collision_mask=0
+	area.monitoring=false
+	area.monitorable=false
+	var bounds:=AABB()
+	for mesh in model.find_children("*","MeshInstance3D",true,false):
+		var tr:=Transform3D.IDENTITY
+		var n:Node3D=mesh
+		while n!=self:
+			tr=n.transform*tr
+			n=n.get_parent()
+		var b:AABB=tr*mesh.get_aabb()
+		bounds=b if bounds.size==Vector3.ZERO else bounds.merge(b)
+	if bounds.size==Vector3.ZERO:
+		area.free()
+		return
+	var shape:=BoxShape3D.new()
+	shape.size=bounds.size.max(Vector3(.15,.15,.15))
+	var col:=CollisionShape3D.new()
+	col.shape=shape
+	col.position=bounds.get_center()
+	area.add_child(col)
+	add_child(area)
 
 func _shape(s: Shape3D, p: Vector3) -> CollisionShape3D:
 	var c := CollisionShape3D.new()
@@ -289,6 +333,31 @@ func _visual(fit: PackedVector2Array) -> void:
 		bar.position.y = -2.59
 		model.add_child(bar)
 	add_child(model)
+	if type=="crab_pot":
+		var mat:=StandardMaterial3D.new()
+		mat.albedo_color=Color(.38,.86,.75)
+		mat.emission_enabled=true
+		mat.emission=Color(.16,.68,.48)
+		mat.emission_energy_multiplier=.85
+		var ball:=SphereMesh.new()
+		ball.radius=.23
+		ball.height=.46
+		pot_buoy=MeshInstance3D.new()
+		pot_buoy.mesh=ball
+		pot_buoy.material_override=mat
+		pot_buoy.position.y=Terrain.WATER-position.y+.13
+		add_child(pot_buoy)
+		var cord:=CylinderMesh.new()
+		cord.top_radius=.015
+		cord.bottom_radius=.015
+		cord.height=maxf(.1,pot_buoy.position.y-.4)
+		var rope_mat:=StandardMaterial3D.new()
+		rope_mat.albedo_color=Color(.5,.36,.19)
+		pot_rope=MeshInstance3D.new()
+		pot_rope.mesh=cord
+		pot_rope.material_override=rope_mat
+		pot_rope.position.y=.4+cord.height*.5
+		add_child(pot_rope)
 	if def.kind == "pickup" and Catalog.LONG.has(def.item):
 		var size: float = Catalog.LONG[def.item]
 		model.transform = _lie() * Transform3D(Basis(Vector3.RIGHT, PI / 2).scaled(model.scale), Vector3(0, 0, -size / 2))
@@ -297,7 +366,7 @@ func _visual(fit: PackedVector2Array) -> void:
 	if def.kind == "node":
 		var rng := RandomNumberGenerator.new()
 		rng.seed = id
-		model.scale = Vector3.ONE * rng.randf_range(0.85, 1.15)
+		model.scale = Vector3.ONE if type=="abandoned_house" else Vector3.ONE * rng.randf_range(0.85, 1.15)
 		var far := 160.0 if type != "tuft" else 70.0
 		if def.has("far"):
 			var f := Catalog.scene(def.far)

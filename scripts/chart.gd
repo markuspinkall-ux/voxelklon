@@ -9,12 +9,15 @@ const LAND := Color(0.76, 0.64, 0.4)
 const GREEN := Color(0.42, 0.5, 0.24)
 const FOE := Color(1.0, 0.36, 0.26)
 const HOME := Color(0.55, 1.0, 0.6)
+const POT := Color(.38,.9,.95)
+const POT_READY := Color(.55,1.0,.48)
 const HARBOR := Color(0.35, 1.0, 0.88)
 const NEW := Color(1.0, 0.8, 0.35)
 
 var game: Game
 var whole := false     # grosse Karte
 var beat := 0.0
+var compass_art: Texture2D
 
 func _process(dt: float) -> void:
 	if visible:
@@ -76,7 +79,7 @@ func _zone(at: Vector2, r: float, z: Dictionary) -> void:
 	draw_circle(at, r, Color(0.75, 0.05, 0.04, 0.22 + 0.08 * glow))
 	draw_arc(at, r + 1.5, 0, TAU, 64, Color(1, 0.1, 0.06, 0.35 * glow), 6.0, true)
 	draw_arc(at, r, 0, TAU, 64, Color(1, 0.22, 0.14), 2.0, true)
-	_beast(at, r * 0.62)
+	_arena_icon(at, r * 0.62, z.beast)
 	_write(at + Vector2(0, r + 17), z.name, 13, Color(1, 0.45, 0.36))
 	var e: Dictionary = game.zones.state.get(z.nr, {})
 	var busy := ""
@@ -86,6 +89,13 @@ func _zone(at: Vector2, r: float, z: Dictionary) -> void:
 		busy = "besiegt, bald wieder da"
 	if busy != "":
 		_write(at + Vector2(0, r + 32), busy, 12, Color(1, 0.7, 0.55))
+
+func _arena_icon(at: Vector2, r: float, kind: String) -> void:
+	if kind != "megalodon":
+		_beast(at,r)
+		return
+	var shape := PackedVector2Array([Vector2(-1, .2), Vector2(-.18, -.12), Vector2(.03, -.95), Vector2(.35, -.18), Vector2(1, .2), Vector2(.93, .4), Vector2(-1, .4)])
+	draw_colored_polygon(Transform2D(0, Vector2(r,r), 0, at) * shape, Color(1,.32,.22))
 
 func _beast(at: Vector2, r: float) -> void:
 	var c := Color(1, 0.32, 0.22)
@@ -101,7 +111,7 @@ func _beast(at: Vector2, r: float) -> void:
 		draw_circle(at + Vector2(s * r * 0.16, -r * 0.22), maxf(1.0, r * 0.08), Color(0.15, 0.02, 0.02))
 
 ## Dasselbe auf dem Radar, am Rand abgeschnitten
-func _zone_near(at: Vector2, r: float, c: Vector2, most: float) -> void:
+func _zone_near(at: Vector2, r: float, c: Vector2, most: float, kind: String) -> void:
 	if at.length() > most + r:
 		return
 	var ring := PackedVector2Array()
@@ -116,31 +126,54 @@ func _zone_near(at: Vector2, r: float, c: Vector2, most: float) -> void:
 		if ring[i].length() < most and ring[i + 1].length() < most:
 			draw_line(c + ring[i], c + ring[i + 1], Color(1, 0.22, 0.14, 0.7 + 0.3 * sin(beat * 2.2)), 2.0, true)
 	if at.length() < most - 8.0:
-		_beast(c + at, 9.0)
+		_arena_icon(c + at, 9.0, kind)
+
+func _pot_icon(at:Vector2,ready:bool,count:int=1)->void:
+	var col:=POT_READY if ready else POT
+	draw_circle(at,7.5,Color(.03,.13,.16,.95))
+	draw_arc(at,6.0,0,TAU,24,col,1.6,true)
+	draw_line(at+Vector2(-3,2),at+Vector2(3,2),col,1.5,true)
+	draw_line(at+Vector2(-3,2),at+Vector2(-2,-2),col,1.5,true)
+	draw_line(at+Vector2(3,2),at+Vector2(2,-2),col,1.5,true)
+	if count>1:_write(at+Vector2(10,-6),str(count),12,col)
+
+func _pots(signals:Array)->void:
+	# Cluster close markers at chart scale; individual bearings remain on the radar.
+	var clusters:Array=[]
+	for e in signals:
+		var index:=clusters.find_custom(func(c):return c[0].distance_to(e[0])<13.0)
+		if index<0:clusters.append([e[0],e[1],1])
+		else:
+			clusters[index][1]=clusters[index][1] or e[1]
+			clusters[index][2]+=1
+	for e in clusters:_pot_icon(e[0],e[1],e[2])
 
 func _radar(p: Player) -> void:
 	var c := Vector2(size.x / 2, size.x / 2)
-	var r := size.x / 2 - 4.0
+	var r := size.x * 0.345
 	var k := r / RANGE
 	var on := game.aboard(p.peer)
 	# Oben liegt die Fahrtrichtung, an Land die Blickrichtung
 	var ahead := Vector2(sin(game.big.rotation.y), cos(game.big.rotation.y)) if on else Vector2(-sin(p.rotation.y), -cos(p.rotation.y))
-	var spin := -PI / 2 - ahead.angle()
+	var spin := 0.0 # The artwork has fixed compass labels: north-up.
 	var me := Vector2(p.position.x, p.position.z)
-	draw_circle(c, r, SEA)
-	for i in [1, 2]:
-		draw_arc(c, r * i / 3.0, 0, TAU, 48, Color(0.6, 0.85, 0.8, 0.16), 1.0, true)
+	if compass_art == null:
+		compass_art = load("res://ui/pirate_radar.webp")
+	if compass_art:
+		draw_texture_rect_region(compass_art, Rect2(Vector2.ZERO, Vector2.ONE * size.x), Rect2(960, 21, 364, 365))
+	else:
+		draw_circle(c, r, SEA)
 	var sweep := beat * 1.4
 	for i in 14:
-		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.5, 0.95, 0.75, 0.2 - i * 0.014), 2.0)
+		draw_line(c, c + Vector2.from_angle(sweep - i * 0.035) * r, Color(0.23, 0.52, 0.35, 0.18 - i * 0.012), 1.5)
 	for z in game.zones.list:
-		_zone_near((z.mid - me).rotated(spin) * k, z.r * k, c, r - 4.0)
+		_zone_near((z.mid - me).rotated(spin) * k, z.r * k, c, r - 4.0, z.beast)
 	var next: Terrain = null
 	var best := 1e9
 	for t in game.isles:
 		var d := (t.mid - me).rotated(spin)
 		var far := d.length()
-		if far * k < r - 5.0:
+		if far * k < r - maxf(9.0, t.form.get("radius",60.0)*k+4.0):
 			_isle(t, c + d * k, k)
 		if not t.seen and not t.form.has("harbor") and t != game.home and far < best:
 			best = far
@@ -160,19 +193,14 @@ func _radar(p: Player) -> void:
 			var based := t == game.home and game.base != Vector3.INF
 			var stands := _mast(t, o)
 			var d := ((stands if stands != Vector2.INF else Vector2(game.base.x, game.base.z) if based else t.mid) - me).rotated(spin) * k
-			if based or d.length() < r - 12.0:
-				d = d.limit_length(r - 12.0)
-				_flag(c + d + Vector2(0, -13), face, HOME if ours else FOE, 0.62, d.x > r * 0.6)
+			if based or d.length() < r - 26.0:
+				d = d.limit_length(r - 26.0)
+				_flag(c + d + Vector2(0, -9), face, HOME if ours else FOE, 0.48, d.x > r * 0.45)
 	var own := _berth(p)
 	if own != Vector2.INF:   # auch wenn es weit weg liegt, zeigt der Rand die Richtung
 		_boat(c + ((own - me).rotated(spin) * k).limit_length(r - 12.0))
 	if not game.treasure.here.is_empty():
 		_cross(c + ((_dug() - me).rotated(spin) * k).limit_length(r - 12.0), 5.0)
-	draw_arc(c, r, 0, TAU, 96, Color(0.45, 0.33, 0.2), 6.0, true)
-	draw_arc(c, r + 2.5, 0, TAU, 96, Color(0.72, 0.52, 0.26), 1.5, true)
-	var north := c + Vector2(0, -1).rotated(spin) * r
-	draw_circle(north, 9.0, Color(0.2, 0.14, 0.08))
-	_write(north + Vector2(0, 5), "N", 13, Color.WHITE)
 	var home := (game.home.mid - me).rotated(spin)
 	if home.length() * k > r - 5.0:
 		_arrow(c + home.normalized() * (r - 13.0), home.angle(), 8.0, Color.WHITE)
@@ -180,15 +208,25 @@ func _radar(p: Player) -> void:
 		var d := (next.mid - me).rotated(spin)
 		if best * k > r - 5.0:
 			_arrow(c + d.normalized() * (r - 13.0), d.angle(), 8.0, NEW)
-		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.get("radius", 60.0), 0.0) / 10.0) * 10), 14, NEW)
+		_write(Vector2(c.x, size.x + 16), "Nächste neue Insel: %d m" % (roundi(maxf(best - next.form.get("radius", 60.0), 0.0) / 10.0) * 10), 12, NEW)
 	else:
-		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 14, NEW)
+		_write(Vector2(c.x, size.x + 16), "Alle Inseln entdeckt", 12, NEW)
 	_write(Vector2(c.x, size.x + 34), "M  Seekarte", 13, Style.MUTED)
 	for t in game.isles:
 		if t.form.has("harbor"):
 			var d := (t.mid-me).rotated(spin)*k
 			_harbor(c+d.limit_length(r-13.0),false)
-	_arrow(c, -PI / 2, 9.0, Color.WHITE)
+	var pots:Array=[]
+	var nearest:=INF
+	for e in game.crab_pot_markers:
+		var at:=Vector2(e[1].x,e[1].z)
+		var d:Vector2=(at-me).rotated(spin)*k
+		pots.append([c+d.limit_length(r-14.0),game.clock>=float(e[2])+Catalog.DAY])
+		nearest=minf(nearest,at.distance_to(me))
+	_pots(pots)
+	if is_finite(nearest):_write(Vector2(c.x,size.x+49),"Krabbenfalle: %d m"%roundi(nearest),13,POT)
+	draw_circle(c,10.0,Color(0.13,0.15,0.10,0.93))
+	_arrow(c, ahead.angle(), 9.0, Color.WHITE)
 
 ## Flagge eines Bündnisses, klein und mit seinem eigenen Bild
 func _flag(at: Vector2, face: Texture2D, edge: Color, zoom := 1.0, left := false) -> void:
@@ -309,6 +347,11 @@ func _map(p: Player) -> void:
 	for t in game.isles:
 		if t.form.has("harbor"):
 			_harbor(c+t.mid*k,true)
+	var pots:Array=[]
+	for e in game.crab_pot_markers:
+		pots.append([c+Vector2(e[1].x,e[1].z)*k,game.clock>=float(e[2])+Catalog.DAY])
+	_pots(pots)
+	if not pots.is_empty():_write(Vector2(c.x,size.y-29),"Krabbenfallen: %d · Türkis wartet, Grün fangbereit"%pots.size(),13,POT)
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
 	_arrow(c + Vector2(p.position.x, p.position.z) * k, Vector2(sin(yaw), cos(yaw)).angle(), 11.0, Color.WHITE)
 	_write(Vector2(c.x, 24), "Seekarte: %d von %d Inseln entdeckt" % [n, Isles.COUNT], 19, Style.GLOW)

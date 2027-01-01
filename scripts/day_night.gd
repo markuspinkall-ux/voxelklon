@@ -10,11 +10,10 @@ var diving := false
 var gloom := 0.0  # Wolkendecke, von Weather
 var cave := 0.0   # 1: im Stollen, dort leuchten nur die Lampen
 
-## Das Himmelsfoto umspannt die halbe Runde und wird für die andere Hälfte gespiegelt, so gibt es keine Naht.
-## Abends sieht man es, wie es ist. Am Tag geben seine Wolken weisse Wolken vor blauem Himmel.
+## Gezeichneter, nahtloser Himmel: helle Cumuluswolken mit farbigen Schatten.
+## Der alte Tag-/Nacht- und Wetterzyklus sowie die Wasserbeleuchtung bleiben erhalten.
 const SKY := """
 shader_type sky;
-uniform sampler2D photo : source_color, filter_linear, repeat_disable;
 uniform vec3 top : source_color;
 uniform vec3 horizon : source_color;
 uniform float dusk = 0.0;
@@ -28,17 +27,31 @@ float vnoise(vec2 p) {
 	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+// Four octaves give the cloud edge a hand-painted silhouette without a photo.
+// A horizontal cloud plane provides large puffs overhead and small puffs toward the horizon.
+float cloud_density(vec2 q) {
+	float broad = vnoise(q * 0.62);
+	vec2 warp = vec2(vnoise(q * 1.15 + 13.0), vnoise(q * 1.25 - 7.0)) - 0.5;
+	q += warp * 0.8;
+	return broad * 0.40 + vnoise(q * 1.45) * 0.33
+		+ vnoise(q * 3.2 + 4.7) * 0.17 + vnoise(q * 7.1 - 2.3) * 0.10;
+}
 void sky() {
 	float h = max(EYEDIR.y, 0.0);
-	vec3 c = mix(horizon, top, pow(h, 0.55));
-	float turn = atan(EYEDIR.x, -EYEDIR.z) / PI + TIME * 0.0004;
-	float u = abs(fract(turn * 0.5 + 0.25) * 2.0 - 1.0);
-	float up = asin(clamp(h, 0.0, 1.0)) / 1.35;
-	vec3 p = textureLod(photo, vec2(u, 0.95 - up * 0.95), 0.0).rgb;
-	float edge = 1.0 - smoothstep(0.7, 1.0, up);
-	float cloud = smoothstep(-0.2, 0.22, p.r - p.b) * edge * smoothstep(0.02, 0.2, up);
-	c = mix(c, vec3(1.0, 0.98, 0.96) * mix(1.0, 0.1, dark), cloud * 0.9 * (1.0 - dusk));
-	c = mix(c, mix(top, p, edge), dusk);
+	vec3 c = mix(horizon, top, pow(h, 0.42));
+	vec2 q = EYEDIR.xz / (h + 0.20) * 2.35 + vec2(TIME * 0.009, TIME * 0.004);
+	float n = cloud_density(q);
+	float cloud = smoothstep(0.565, 0.595, n) * smoothstep(0.015, 0.10, h);
+	float slope = cloud_density(q + vec2(-0.15, 0.18)) - n;
+	// Soft but distinct cream highlights, white cloud bodies and blue-grey undersides.
+	vec3 shade = vec3(0.35, 0.55, 0.75);
+	vec3 middle = vec3(0.68, 0.80, 0.91);
+	vec3 cream = vec3(1.0, 0.98, 0.92);
+	vec3 cloud_color = mix(shade, middle, smoothstep(-0.045, 0.012, slope));
+	cloud_color = mix(cloud_color, cream, smoothstep(0.012, 0.075, slope));
+	cloud_color = mix(cloud_color, vec3(1.0, 0.64, 0.39), dusk * 0.45);
+	cloud_color = mix(cloud_color, vec3(0.065, 0.095, 0.17), dark * 0.94);
+	c = mix(c, cloud_color, cloud);
 	if (LIGHT0_ENABLED) {
 		float d = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
 		float disc = (1.0 - gloom) * smoothstep(0.99955, 0.9997, d) * (1.0 - cloud * 0.6) + pow(d, 400.0) * 0.35 * (1.0 - dark) + pow(d, 24.0) * 0.12;
@@ -50,11 +63,11 @@ void sky() {
 		c += (1.0 - gloom) * s * dark * dark * smoothstep(0.02, 0.25, h) * (1.0 - cloud);
 	}
 	if (gloom > 0.0) {   // geschlossene Wolkendecke, zieht langsam vorbei
-		vec2 q = EYEDIR.xz / (h + 0.18) * 1.4 + TIME * 0.012;
-		float n = vnoise(q) * 0.5 + vnoise(q * 2.1 + 3.0) * 0.28 + vnoise(q * 4.3 - TIME * 0.02) * 0.15 + vnoise(q * 9.0) * 0.07;
-		vec3 deck = mix(vec3(0.30, 0.34, 0.39), vec3(0.66, 0.70, 0.74), n) * mix(1.0, 0.62, gloom * gloom);
+		vec2 storm_q = EYEDIR.xz / (h + 0.18) * 1.4 + TIME * 0.012;
+		float storm_noise = vnoise(storm_q) * 0.5 + vnoise(storm_q * 2.1 + 3.0) * 0.28 + vnoise(storm_q * 4.3 - TIME * 0.02) * 0.15 + vnoise(storm_q * 9.0) * 0.07;
+		vec3 deck = mix(vec3(0.30, 0.34, 0.39), vec3(0.66, 0.70, 0.74), storm_noise) * mix(1.0, 0.62, gloom * gloom);
 		deck = mix(vec3(0.55, 0.60, 0.64), deck, smoothstep(0.0, 0.25, h)) * mix(1.0, 0.07, dark) * mix(1.0, 0.75, dusk);
-		c = mix(c, deck + flash * vec3(0.24, 0.27, 0.36) * (0.3 + n), smoothstep(0.0, 0.75, gloom));
+		c = mix(c, deck + flash * vec3(0.24, 0.27, 0.36) * (0.3 + storm_noise), smoothstep(0.0, 0.75, gloom));
 	}
 	COLOR = c;
 }
@@ -63,7 +76,6 @@ void sky() {
 func _ready() -> void:
 	sky.shader = Shader.new()
 	sky.shader.code = SKY
-	sky.set_shader_parameter("photo", load("res://ui/himmel.jpg"))
 	sun.shadow_enabled = Cfg.quality > 0
 	sun.directional_shadow_max_distance = 60.0 if Cfg.quality < 2 else 90.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -117,7 +129,10 @@ func _apply(n: float) -> void:
 	e.ambient_light_color = e.ambient_light_color.lerp(Color(0.62, 0.66, 0.7) * lerpf(1.0, 0.55, dark), gloom * 0.7)
 	var top := Color(0.08, 0.34, 0.76).lerp(Color(0.33, 0.5, 0.72), dusk).lerp(Color(0.012, 0.02, 0.06), dark)
 	var horizon := Color(0.5, 0.74, 0.92).lerp(Color(0.62, 0.52, 0.68), dusk).lerp(Color(0.05, 0.08, 0.15), dark)
-	for e_ in [["top", top], ["horizon", horizon], ["dusk", dusk], ["dark", dark]]:
+	var clear_day := (1.0 - dusk) * (1.0 - dark) * (1.0 - gloom)
+	var painted_top := top.lerp(Color(0.12, 0.49, 0.85), clear_day)
+	var painted_horizon := horizon.lerp(Color(0.39, 0.76, 0.94), clear_day)
+	for e_ in [["top", painted_top], ["horizon", painted_horizon], ["dusk", dusk], ["dark", dark]]:
 		sky.set_shader_parameter(e_[0], e_[1])
 	sky.set_shader_parameter("gloom", gloom)
 	e.fog_light_color = horizon.lerp(Color(0.5, 0.55, 0.6) * lerpf(lerpf(1.0, 0.75, dusk), 0.08, dark), gloom)

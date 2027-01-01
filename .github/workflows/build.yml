@@ -82,6 +82,16 @@ jobs:
 
       - name: Ausrüstung, Steuerung und Bordvorräte prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/ausruestung.gd
+      - name: Kampfwerte, Tier-Lebensbalken und Bossbeute
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/weapon_stats.gd
+      - name: Stachelfallen, Schadensregeln und Rückbau
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/spike_trap.gd
+      - name: Krabbenfallen, Fang und Kartenmarkierungen
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/crab_pot.gd
+      - name: Komodowaran-Animation
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/komodo_animation.gd
+      - name: Einmalige Ruinen auf allen Inseln
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ruin_distribution.gd
 
       - name: Salzlakefass und gesicherten Weltreset prüfen
         run: |
@@ -114,7 +124,7 @@ jobs:
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/graben.gd | tee -a lauf.txt
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/riff.gd | tee -a lauf.txt
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd | tee -a lauf.txt
-          for t in wellen brecher kiste krake ablegen schiff_bleibt saebel harpune seemonster; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
+          for t in wellen brecher kiste krake ablegen schiff_bleibt saebel harpune seemonster megalodon; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           timeout 180 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --zone --bot=res://tests/seemonster_allein.gd | tee -a lauf.txt
           ! grep "SCRIPT ERROR" lauf.txt
 
@@ -125,6 +135,13 @@ jobs:
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/eimer.gd
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd
           timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/versetzen.gd
+
+      - name: Piraten-HUD und Cel-Shading im Fenster prüfen
+        run: |
+          set -o pipefail
+          timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/cel_hud.gd 2>&1 | tee cel-hud.log
+          if grep -E "SCRIPT ERROR|SHADER ERROR" cel-hud.log; then exit 1; fi
+          timeout 60 godot --headless --path . -- --solo --frisch --seed=7 --bot=res://tests/pirate_hud.gd
 
       - name: Ausrüstungstasten und Nummernblock im Fenster prüfen
         run: timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/ausruestung.gd

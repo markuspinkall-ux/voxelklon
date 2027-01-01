@@ -6,7 +6,7 @@ extends Node3D
 const SAVE_FORMAT := 1
 const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone", "ore_pile": "stone"}
 const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble", "ore_pile": "crumble"}
-const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel"]   # wird aus der Hand aufgestellt
+const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel", "spike_trap","crab_pot"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
@@ -38,15 +38,19 @@ var zones: Zones
 const CREW_MAX := 6
 const PATIENCE := 120.0   # so lange gilt eine Einladung
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
-const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "barrel": 4, "crate": 4}
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "spike_trap":8,"crab_pot":6, "barrel": 4, "crate": 4}
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
-const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
+const HARD := ["clay", "stone", "furnace", "spike_trap"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
 var crews := {}     # Nummer → {name, isle, camp, also, flag}, auf dem Server dazu seen und map (siehe Treasure), beim Client count und on. flag: Entwurf, siehe FlagFace. also: weitere Inseln, die Mitglieder mitgebracht haben
 var invited := {}   # wer einen gerade einlädt: {by, name}, leer: niemand
 var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
+var traps := {}
+var crab_pot_markers:Array=[] # authoritative own-crew map positions, including sleeping islands
+var _pot_sent:Dictionary={}
+var trap_t := 0.0
 var bar_tables:={}
 var bar_counters:={}
 var boats := {}     # Nummer → Boot, steht auch in things
@@ -57,6 +61,7 @@ var big: Thing:     # das Schiff, auf dem man steht, sonst das des eigenen Bünd
 		return s if s else ship()
 var waiting := {}   # Nummer → Beschreibung: Dinge einer erwachten Insel, die gleich angelegt werden
 var crabs := {}
+var skeleton_cooldown := {}
 var parrots: Parrots
 var fishes := {}
 var players := {}   # Peer-Nummer → Player
@@ -120,6 +125,7 @@ func _ready() -> void:
 	treasure.game = self
 	add_child(treasure)
 	if visual:
+		add_child(CelLook.new())
 		weather = Weather.new()
 		weather.game = self
 		add_child(weather)
@@ -335,6 +341,13 @@ func _awake(nr: int) -> void:
 			list.append([next_id,e[0],e[1],e[2],1.0,0,e[3],0])
 			next_id+=1
 		t.harbor_revision=4
+	if t.ruin_revision<1:
+		if not list.any(func(o):return o[1]=="abandoned_house"):
+			var ruin:=Isles.ruin(t,list.map(func(o):return o[2]))
+			if not ruin.is_empty():
+				list.append([next_id,ruin[0],ruin[1],ruin[2],8.0,0,null,0])
+				next_id+=1
+		t.ruin_revision=1
 	t.known = true
 	t.found = []
 	t.stored = []
@@ -463,6 +476,7 @@ func _clear() -> void:
 	for id in crabs.keys():
 		crabs[id].queue_free()
 	crabs.clear()
+	skeleton_cooldown.clear()
 	raids.clear()
 	for id in fishes.keys():
 		fishes[id].queue_free()
@@ -470,6 +484,8 @@ func _clear() -> void:
 	dead_crabs.clear()
 	slain.clear()
 	waiting.clear()
+	crab_pot_markers.clear()
+	_pot_sent.clear()
 	battle.clear()
 	for f in flags.values():
 		f.queue_free()
@@ -516,6 +532,13 @@ func _populate() -> void:
 	var place := func(type: String, count: int, lo: float, hi: float, gap: float) -> void:
 		for e in Isles.spread(terrain, rng, taken, type, count, lo, hi, gap):
 			_spawn(e[0], e[1], e[2])
+	var ruin:=Isles.ruin(terrain,taken+things.values().map(func(o):return o.position))
+	if not ruin.is_empty():
+		_spawn(ruin[0],ruin[1],ruin[2])
+		for x in [-3.0,0.0,3.0]:
+			for z in [-3.0,0.0,3.0]:
+				taken.append(ruin[1]+Vector3(x,0,z))
+	terrain.ruin_revision=1
 	place.call("spring", 1, 2.4, 6.0, 6.0)
 	place.call("chest", Catalog.CHESTS, 1.4, 30.0, 14.0)
 	place.call("palm", 34, 0.9, 1.7, 4.5)
@@ -594,7 +617,7 @@ func _prowl(isle: Terrain) -> void:
 	if Catalog.has_model("crocodile") and has_croc(nr) and floorf(slain.get(nr, -1e9) / Catalog.DAY) < floorf(clock / Catalog.DAY):
 		n.crocodile = 1
 	for c in crabs.values():
-		if c is Beast and c.isle == isle:
+		if c is Beast and c.isle == isle and n.has(c.kind):
 			n[c.kind] -= 1
 	for k in n:
 		for i in n[k]:
@@ -638,8 +661,99 @@ func _dismiss() -> void:
 		if c is Beast and c.kind == "crocodile":
 			c.leaving = not has_croc(isles.find(c.isle))
 
+## Nur nachts, nur in der Nähe aktiver Spieler, nicht im neutralen Hafen.
+func _night_skeletons() -> void:
+	var night := NightSkeleton.night_at(daytime())
+	var active: Array = []
+	for c in crabs.values():
+		if c is NightSkeleton and c.kind == "skeleton":
+			if not night or c.isle.state != Terrain.AWAKE or unseen(c.position):
+				crabs.erase(c.id)
+				c.queue_free()
+			else:
+				active.append(c)
+	if not night:
+		skeleton_cooldown.clear()
+		return
+	for peer in skeleton_cooldown.keys():
+		if not players.has(peer):
+			skeleton_cooldown.erase(peer)
+	for p in players.values():
+		if active.size() >= 16:
+			break
+		if not NightSkeleton.eligible(self, p) or clock < skeleton_cooldown.get(p.peer, -1.0):
+			continue
+		if active.filter(func(c): return c.position.distance_to(p.net_pos) < 45.0).size() >= 2:
+			continue
+		var isle := isle_of(p.net_pos)
+		if isle.state != Terrain.AWAKE:
+			continue
+		for attempt in 24:
+			var offset := Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(12.0, 19.0)
+			var pos := isle.at(p.net_pos.x + offset.x, p.net_pos.z + offset.z)
+			if pos.y <= .2 or neutral_at(pos) or housed(pos, 1.0) or navy_at(pos):
+				continue
+			if players.values().any(func(q): return q.net_pos.distance_to(pos) < 10.0):
+				continue
+			if active.any(func(c): return c.position.distance_to(pos) < 7.0):
+				continue
+			var shape := SphereShape3D.new()
+			shape.radius = .55
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = shape
+			query.transform.origin = pos + Vector3.UP * .9
+			query.collision_mask = Catalog.SOLID
+			if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				continue
+			while crabs.has(next_crab) or fishes.has(next_crab) or dead_crabs.has(next_crab):
+				next_crab = next_crab % 60000 + 1
+			active.append(_make_beast(next_crab, "skeleton", pos))
+			next_crab = next_crab % 60000 + 1
+			skeleton_cooldown[p.peer] = clock + 40.0
+			break
+
+## Ein Salzgigant je unbewohnter Insel, erst nach Anreise mit einem fertigen Bündnisschiff.
+func _salt_giants() -> void:
+	var active := {}
+	for c in crabs.values():
+		if c is SaltGiant:
+			var nr := isles.find(c.isle)
+			if not SaltGiant.foreign_island(self, c.isle) or c.isle.state != Terrain.AWAKE:
+				crabs.erase(c.id)
+				c.queue_free()
+			else:
+				active[nr] = c
+	for p in players.values():
+		if not SaltGiant.hunter(self, p):
+			continue
+		var isle := isle_of(p.net_pos)
+		var nr := isles.find(isle)
+		if isle.state != Terrain.AWAKE or active.has(nr) or clock - slain.get("salt_giant:%d" % nr, -1e9) < Catalog.DAY:
+			continue
+		for attempt in 32:
+			var offset := Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(18.0, 29.0)
+			var pos := isle.at(p.net_pos.x + offset.x, p.net_pos.z + offset.z)
+			if pos.y <= .6 or housed(pos, 2.0) or isle_of(pos) != isle:
+				continue
+			if players.values().any(func(q): return q.net_pos.distance_to(pos) < 15.0):
+				continue
+			var shape := CapsuleShape3D.new()
+			shape.radius = .85
+			shape.height = 3.3
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = shape
+			query.transform.origin = pos + Vector3.UP * 1.7
+			query.collision_mask = Catalog.SOLID
+			if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				continue
+			while crabs.has(next_crab) or fishes.has(next_crab) or dead_crabs.has(next_crab):
+				next_crab = next_crab % 60000 + 1
+			active[nr] = _make_beast(next_crab, "salt_giant", pos)
+			next_crab = next_crab % 60000 + 1
+			break
+
 func _make_beast(id: int, kind: String, p: Vector3) -> Beast:
-	var b := Beast.new()
+	var b: Beast = SaltGiant.new() if kind == "salt_giant" else (NightSkeleton.new() if kind == "skeleton" else Beast.new())
 	b.kind = kind
 	_place_crab(b, id, p)
 	return b
@@ -896,6 +1010,11 @@ func _load() -> bool:
 		cl_thing(t)
 	for e in mines:
 		_spawn(e[0], e[1], e[2])
+	if terrain.ruin_revision<1:
+		if not things.values().any(func(o):return o.type=="abandoned_house"):
+			var ruin:=Isles.ruin(terrain,things.values().map(func(o):return o.position)+crews.values().map(func(c):return c.camp))
+			if not ruin.is_empty():_spawn(ruin[0],ruin[1],ruin[2])
+		terrain.ruin_revision=1
 	if not d.has("ore"):   # bis 0.4.0 gab es weder Erz noch Skelette
 		for t in isles:
 			_add_finds(t)
@@ -1077,7 +1196,7 @@ func _one(id: int, method: String, args: Array) -> void:
 func cl_thing(d: Array) -> void:
 	_add(d)
 	var t: Thing = things[d[0]]
-	if ready_to_play and t.def.kind in ["build", "fire", "desk", "furnace", "box", "ship"]:
+	if ready_to_play and t.def.kind in ["build", "fire", "desk", "furnace", "box", "ship","trap"]:
 		fx.sound("build", t.position)
 		fx.puff(t.position + Vector3.UP * 0.6, Color(0.6, 0.5, 0.36), 12)
 
@@ -1089,12 +1208,14 @@ func _add(d: Array) -> void:
 	t.setup(d, visual)
 	add_child(t)
 	things[d[0]] = t
+	if t.type=="spike_trap":traps[t.id]=t
 	if t.type in ["bar_table","bar_poker"]:bar_tables[int(t.data.slot)]=t
 	if t.type=="bar_counter":bar_counters[t.id]=t
 	if t.def.kind == "boat":
 		boats[t.id] = t
 	elif t.def.kind == "ship":
 		ships[t.id] = t
+	if visual and terrain and t.type=="abandoned_house":isle_of(t.position).clear(t.position,4.6)
 	if visual and terrain and not t.def.kind in ["node", "boat"]:   # Abgelegtes soll nicht im Gebüsch verschwinden
 		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 11.0, "pickup": 0.9 if Catalog.LONG.has(t.def.get("item", "")) else 0.4}.get(t.def.kind, 1.2))
 
@@ -1102,6 +1223,7 @@ func _free_thing(id: int) -> void:
 	var t: Thing = things.get(id)
 	if t:
 		things.erase(id)
+		traps.erase(id)
 		if t.type in ["bar_table","bar_poker"]:bar_tables.erase(int(t.data.slot))
 		bar_counters.erase(id)
 		boats.erase(id)
@@ -1320,7 +1442,7 @@ func _animal_kind(id:int)->String:
 	return str(stats.get(id,{}).get("admin_animal","")) if can_edit_harbor(id) else ""
 
 func _animal_invulnerable(id:int)->bool:
-	return AdminAnimals.FORMS.has(_animal_kind(id))
+	return can_edit_harbor(id)
 
 func _exit_animal(id:int)->void:
 	var kind:String=stats[id].get("admin_animal","")
@@ -1578,6 +1700,7 @@ func _kit() -> Dictionary:
 
 ## look: gewünschtes Aussehen. Ist es leer, gilt das gespeicherte, bis 0.5.1 nur die Nummer der Figur
 func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> void:
+	_pot_sent.erase(id)
 	pname = _clean(pname, 16, "Spieler")
 	for s in stats.values():
 		if s.pid == pid and not pid.begins_with("konto:"):   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
@@ -2406,6 +2529,9 @@ func _physics_process(dt: float) -> void:
 			_grow()
 			_dismiss()
 			_watch()
+			_send_crab_pots()
+			_night_skeletons()
+			_salt_giants()
 			_discover()
 			_tidy_invites()
 	if roster.is_empty():
@@ -2422,10 +2548,89 @@ func _physics_process(dt: float) -> void:
 		c.think(dt)
 	for f in fishes.values():
 		f.think(dt)
+	trap_t-=dt
+	if trap_t<=0.0:
+		trap_t=.1
+		_trap_tick()
 	sync_t -= dt
 	if sync_t <= 0.0:
 		sync_t = 0.05
 		_send_state()
+
+# Map records include sleeping islands; clients only receive their crew's markers.
+func _send_crab_pots()->void:
+	if not is_server:return
+	var by_crew:Dictionary={}
+	for t:Thing in things.values():
+		if t.type=="crab_pot":
+			by_crew.get_or_add(t.crew,[]).append([t.id,t.position,float(t.data.get("laid",clock))])
+	var records:Array=waiting.values()
+	for island in isles:records.append_array(island.stored)
+	for d in records:
+		if d[1]=="crab_pot" and not things.has(d[0]):
+			var list:Array=by_crew.get_or_add(d[7],[])
+			if not list.any(func(e):return e[0]==d[0]):list.append([d[0],d[2],float(d[6].get("laid",clock))])
+	for id in _pot_sent.keys():
+		if not stats.has(id):_pot_sent.erase(id)
+	for id in stats:
+		var list:Array=by_crew.get(stats[id].crew,[])
+		if not _pot_sent.has(id) or _pot_sent[id]!=list:
+			_pot_sent[id]=list.duplicate(true)
+			_one(id,"cl_crab_pots",[list])
+
+@rpc("authority","reliable")
+func cl_crab_pots(list:Array)->void:
+	crab_pot_markers=list
+
+static func pot_roll(random:RandomNumberGenerator)->int:
+	return random.randi_range(1,Catalog.POT_MAX) if random.randf()<Catalog.POT_CHANCE else 0
+
+func _collect_pot(id:int,t:Thing)->void:
+	if t.crew!=stats[id].crew:
+		_tell(id,"Diese Krabbenfalle gehört einem anderen Bündnis.")
+		return
+	if clock<float(t.data.get("laid",clock))+Catalog.DAY:
+		_tell(id,"Die Krabbenfalle ist noch nicht bereit. Warte einen Spieltag.")
+		return
+	# Roll just once, even if the player needs to free inventory space.
+	var count:int=int(t.data.get("catch",-1))
+	if count<0:
+		count=pot_roll(rng)
+		var state:Dictionary=t.data.duplicate()
+		state["catch"]=count
+		_set_data(t.id,state)
+		save()
+	var inv:Inv=stats[id].inv
+	var before:=inv.slots.duplicate(true)
+	if inv.add("crab_pot",1)>0 or (count>0 and inv.add("crab_raw",count)>0):
+		inv.slots=before
+		_tell(id,"Mach Platz für Falle und Fang im Rucksack.")
+		return
+	_all("cl_gone",[t.id,false])
+	_send_inv(id)
+	_one(id,"cl_got",["crab_pot",1])
+	if count>0:_one(id,"cl_got",["crab_raw",count])
+	_tell(id,"Krabbenfalle eingeholt: %d Krabben. Du kannst sie erneut auslegen."%count)
+	_send_crab_pots()
+	save()
+
+func _trap_tick()->void:
+	if not is_server:return
+	for t:Thing in traps.values():
+		if not crews.has(t.crew) or neutral_at(t.position) or navy_at(t.position):continue
+		for key in t.trap_contacts.keys():
+			if float(t.trap_contacts[key])<=clock:t.trap_contacts.erase(key)
+		for id:int in players:
+			if not stats.has(id) or not stats[id].alive or stats[id].crew==t.crew or _animal_invulnerable(id):continue
+			var p:Vector3=players[id].net_pos
+			if t.position.distance_squared_to(p)>9.0 or aboard(id) or boat_of(id)!=null or neutral_at(p) or navy_at(p):continue
+			if t.trap_hit(p,Vector2i(0,id),clock):hurt_player(id,Catalog.TRAP_DAMAGE,t.position,"ist in eine Stachelfalle geraten")
+		for c:Crab in crabs.values():
+			if c.hp<=0 or (c is Beast and c.kind=="goat"):continue
+			if t.trap_hit(c.position,Vector2i(1,c.id),clock):_hurt_crab(c,Catalog.TRAP_DAMAGE,t.position)
+		for g:NavyGuard in battle.guards.values():
+			if g.ship_id!=0 or g.hp<=0:continue
+			if t.trap_hit(g.position,Vector2i(2,g.id),clock):battle.trap_hurt_guard(g.id,Catalog.TRAP_DAMAGE)
 
 @rpc("authority", "unreliable_ordered")
 func cl_time(t: float) -> void:
@@ -2452,7 +2657,7 @@ func _grow() -> void:
 		for p in players.values():
 			free = free and p.net_pos.distance_to(r[2]) > 6.0
 		for t in things.values():
-			if t.def.kind in ["build", "ship", "fire", "desk", "furnace", "box"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
+			if t.def.kind in ["build", "ship", "fire", "desk", "furnace", "box","trap"] and t.position.distance_to(r[2]) < (13.0 if t.type == "ship" else 2.6):
 				free = false
 		regrow.remove_at(i)
 		if r[1] != "powder":   # inzwischen kann dort ein Loch sein
@@ -2831,7 +3036,7 @@ func _players_tick(dt: float) -> void:
 					var isle := isle_of(ship_.position)
 					_tell(id, "Euer Schiff liegt noch %s. Die Seekarte (M) zeigt es, mit dem Fischerboot kommt ihr hin." % ("bei „%s“" % isle_name(isle) if isle.from_mid(ship_.position) < Isles.DOZE else "auf See"), Color(1, 0.75, 0.5))
 			continue
-		# Only active animal forms are protected. Keep normal vitals unchanged.
+		# All active administrators are protected. Keep normal vitals unchanged.
 		if _animal_invulnerable(id):
 			var kind:=_animal_kind(id)
 			if AdminAnimals.sea(kind):
@@ -2958,7 +3163,7 @@ func _send_state() -> void:
 		var p: Player = players[id]
 		var s: Dictionary = stats.get(id, {})
 		if not s.is_empty():
-			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0) | (8 if s.get("admin_parrot",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air, _animal_kind(id)])
+			pl.append([id, p.deck if aboard(id) else p.net_pos, p.net_yaw, p.net_pitch, int(aboard(id)) | (2 if _held(id, p.sel) == "harpoon" else 0) | (4 if s.get("admin_flight",false) and can_edit_harbor(id) else 0) | (8 if s.get("admin_parrot",false) and can_edit_harbor(id) else 0), s.hp if s.alive else -maxf(s.respawn, 0.1), s.hunger, s.thirst, s.air, _animal_kind(id), s.inv.has_backpack()])
 	for id in roster:
 		if id != 1:
 			cl_state.rpc_id(id, pl, _creatures(players[id].net_pos))
@@ -2972,7 +3177,7 @@ func _creatures(near: Vector3) -> PackedByteArray:
 			if absf(c.position.x - near.x) < 170.0 and absf(c.position.z - near.z) < 170.0:
 				list.append(c)
 	var buf := PackedByteArray()
-	buf.resize(list.size() * 14)
+	buf.resize(list.size() * 15)
 	var o := 0
 	for c in list:
 		buf.encode_u16(o, c.id)
@@ -2981,7 +3186,8 @@ func _creatures(near: Vector3) -> PackedByteArray:
 		buf.encode_s32(o + 8, int(c.position.z * 100))
 		buf.encode_u8(o + 12, int(fposmod(c.rotation.y, TAU) / TAU * 255))
 		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else (Beast.KINDS.find(c.kind) + 10 if c is Beast else 0))
-		o += 14
+		buf.encode_u8(o + 14, clampi(roundi(c.hp), 0, 255) if c is NightSkeleton else clampi(roundi(255.0*c.hp/c.max_hp()),0,255))
+		o += 15
 	return buf
 
 @rpc("authority", "unreliable_ordered")
@@ -2994,6 +3200,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 		p.hunger = e[6]
 		p.thirst = e[7]
 		p.air = e[8]
+		if e.size()>10 and e[0]!=me and visual:Figure.set_backpack(p.model,p.figure,bool(e[10]))
 		if not is_server and e[0] != me:
 			if e[4] & 1:
 				p.deck = e[1]
@@ -3006,7 +3213,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 	if is_server or terrain == null:
 		return
 	var seen := {}
-	for o in range(0, buf.size() - 13, 14):
+	for o in range(0, buf.size() - 14, 15):
 		var id := buf.decode_u16(o)
 		if dead_crabs.has(id):
 			continue
@@ -3023,6 +3230,10 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 				_make_crab(id, pos)
 		all[id].net_pos = pos
 		all[id].net_yaw = buf.decode_u8(o + 12) / 255.0 * TAU
+		if all[id] is NightSkeleton:
+			all[id].hp = float(buf.decode_u8(o + 14))
+		else:
+			all[id].hp=all[id].max_hp()*float(buf.decode_u8(o+14))/255.0
 	for all in [crabs, fishes]:
 		for id in all.keys():
 			if not seen.has(id):
@@ -3264,10 +3475,15 @@ func srv_inv(op: String, i: int) -> void:
 	if id == 0:
 		return
 	var inv: Inv = stats[id].inv
+	if op in ["left","right","quick","equip","drop","dropall"]:
+		if not inv.available(i):return
+		if i == Inv.BACKPACK and inv.extra_occupied():
+			_tell(id,"Leere zuerst die zehn Zusatzplätze des Rucksacks.")
+			return
 	match op:
 		"left", "right":
 			var item:=inv.item_at(Inv.HAND)
-			if Inv.gear_slot(i) and item!="" and not Inv.accepts(i,item):
+			if (Inv.gear_slot(i) or i == Inv.BACKPACK) and item!="" and not Inv.accepts(i,item):
 				_tell(id,"Das passt nicht in diesen Ausrüstungsplatz.")
 			else:
 				inv.click(i,op=="right")
@@ -3484,7 +3700,7 @@ func cl_made(item: String) -> void:
 		message.emit("%s hergestellt%s" % [Catalog.ITEMS[item].name, ". Nimm ihn in die Hand und klicke eine Holzwand an" if item == "clay" else ""], Color(0.7, 1, 0.8))
 
 func _reach(id: int, t: Thing) -> bool:
-	return t != null and players[id].net_pos.distance_to(t.position) < (18.0 if t.type == "ship" else 6.5)
+	return t != null and players[id].net_pos.distance_to(t.position) < (18.0 if t.type == "ship" else (8.5 if t.type=="abandoned_house" else 6.5))
 
 func _held(id: int, sel: int) -> String:
 	return stats[id].inv.item_at(sel) if Inv.selectable(sel) else ""
@@ -3506,6 +3722,11 @@ func srv_hit(tid: int, sel: int) -> void:
 		return
 	var pick := _held(id, sel) == "pick"
 	match t.type:
+		"abandoned_house":
+			if not pick:
+				_tell(id,"Zum Abreißen der Ruine brauchst du eine Spitzhacke.")
+				return
+			_give(id,"wood",3)
 		"tuft": _give(id, "grass", 2)
 		"bamboo": _give(id, "bamboo", 1)
 		"palm":
@@ -3540,7 +3761,9 @@ func srv_hit(tid: int, sel: int) -> void:
 	if t.hp <= 1.0:
 		if t.def.has("regrow"):
 			regrow.append([clock + t.def.regrow * rng.randf_range(0.9, 1.3), t.type, t.position, t.rotation.y])
+		var ruin_removed:=t.type=="abandoned_house"
 		_all("cl_gone", [tid, true])
+		if ruin_removed:save()
 	else:
 		_all("cl_hp", [tid, t.hp - 1.0])
 
@@ -3589,6 +3812,8 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 			if e != item:   # was über dem Feuer hing
 				_give(id, e, 1)
 	_loot(id, back)
+	if t.type=="crab_pot":_send_crab_pots()
+	if t.type in ["spike_trap","crab_pot"]:save()
 
 func _cost(item: String) -> Dictionary:
 	for r in Catalog.RECIPES:
@@ -3815,16 +4040,16 @@ func srv_stab(cid: int, sel: int) -> void:
 		return
 	if id != 0 and cid < 0:
 		if stats[id].hit_t <= 0.0:
-			stats[id].hit_t = .55
 			var item := _held(id,sel)
-			battle.hurt_guard(id,cid,Catalog.ITEMS[item].get("dmg",5.0) if item != "" else 5.0,4.0)
+			stats[id].hit_t = float(Catalog.WEAPON_STATS.get(item,{}).get("cooldown",.3))+.25
+			battle.hurt_guard(id,cid,Catalog.weapon_damage(item,rng,Catalog.ITEMS.get(item,{}).get("dmg",5.0)) if item not in ["pistol","harpoon"] else 5.0,4.0)
 		return
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
 	if id == 0 or c == null or stats[id].hit_t > 0.0 or players[id].net_pos.distance_to(c.position) > 6.0:
 		return
-	stats[id].hit_t = 0.3
 	var item := _held(id, sel)
-	var dmg: float = Catalog.ITEMS[item].get("dmg", 5.0) if item != "" else 5.0
+	stats[id].hit_t = float(Catalog.WEAPON_STATS.get(item,{}).get("cooldown",.3))
+	var dmg:float=Catalog.weapon_damage(item,rng,Catalog.ITEMS.get(item,{}).get("dmg",5.0)) if item not in ["pistol","harpoon"] else 5.0
 	if c is Fish:
 		_hurt_fish(id, c, dmg if item == "spear" else 0.0)   # Fische erwischt man nur mit dem Speer
 	else:
@@ -3853,10 +4078,24 @@ func _hurt_fish(id: int, f: Fish, dmg: float, harpoon := false) -> void:
 		_say_crew(stats[id].crew, "%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
 
 func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
+	if c.hp <= 0.0 or not crabs.has(c.id):
+		return
 	c.hurt(dmg, by)
 	_all("cl_crab_hit", [c.id, c.position, c.hp <= 0.0])
 	if c.hp <= 0.0 and c is Beast:
-		if c.kind == "crocodile":
+		if c.kind == "salt_giant":
+			slain["salt_giant:%d" % isles.find(c.isle)] = clock
+			if rng.randf()<Catalog.CRYSTAL_DROP_CHANCE:
+				_spawn("p_crystal_sword",c.position+Vector3(.9,.2,0),c.rotation.y)
+			for i in rng.randi_range(10, 16):
+				_spawn("p_gold", at(c.position.x + rng.randf_range(-1.0, 1.0), c.position.z + rng.randf_range(-1.0, 1.0)) + Vector3.UP * .1, c.rotation.y)
+			for item in ["ore", "powder"]:
+				_spawn("p_" + item, c.position + Vector3(.65, .1, .5 if item == "ore" else -.5), c.rotation.y, 0, 3.0)
+		elif c.kind == "skeleton":
+			for i in rng.randi_range(2, 5):
+				_spawn("p_gold", c.position + Vector3(rng.randf_range(-.5,.5), .1, rng.randf_range(-.5,.5)), c.rotation.y)
+			_spawn("p_powder" if rng.randf() < .5 else "p_ore", c.position + Vector3(.65,.1,0), c.rotation.y)
+		elif c.kind == "crocodile":
 			slain[isles.find(c.isle)] = clock
 		elif c.kind in ["goat","komodo","doberman"]:
 			var key:String="dog" if c.kind=="doberman" else c.kind
@@ -3877,6 +4116,7 @@ func cl_crab_hit(cid: int, p: Vector3, dead: bool) -> void:
 	if c:
 		c.flash = 1.0
 		if dead:
+			c.hp=0.0
 			dead_crabs[cid] = true
 			crabs.erase(cid)
 			fishes.erase(cid)
@@ -3904,7 +4144,7 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 			battle.hurt_guard(id,cid,90.0,80.0)
 		return
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
-	if c and c.position.distance_to(to) < 3.0:
+	if c and (c.position.distance_to(to) < 3.0 or (c is SaltGiant and (c.position + Vector3.UP * 1.6).distance_to(to) < 2.4)):
 		if c is Fish:
 			_hurt_fish(id, c, 200.0)
 		else:
@@ -4041,6 +4281,8 @@ func srv_use(tid: int, sel: int) -> void:
 	var s: Dictionary = stats[id]
 	var item := _held(id, sel)
 	match t.def.kind:
+		"crab_pot":
+			_collect_pot(id,t)
 		"pickup":
 			_all("cl_gone", [tid, false])
 			_give(id, t.def.item, int(t.hp))
@@ -4217,6 +4459,8 @@ func ship_spot(p: Vector3) -> Dictionary:
 	return {"pos": Vector3(d.x, Terrain.WATER + Catalog.SHIP_LAND, d.z), "yaw": PI / 2 - a, "parent": 0}
 
 func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0, fit := PackedVector2Array(), actor:=0) -> String:
+	if type in ["spike_trap","crab_pot"] and (navy_at(pos) or navy_at(who) or neutral_at(pos) or neutral_at(who)):
+		return "In geschützten Gebieten sind Fallen nicht erlaubt."
 	if (navy_at(pos) or navy_at(who)) and not (navy_at(pos) and navy_at(who) and can_edit_harbor(actor)):
 		return "Nur Administratoren dürfen Marineinseln umbauen."
 	if (neutral_at(pos) or neutral_at(who)) and not (neutral_at(pos) and neutral_at(who) and can_edit_harbor(actor)):
@@ -4227,6 +4471,44 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 	# verlangt weiterhin festen, trockenen Boden an der Oberfläche.
 	if type not in Palisade.TYPES and (isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5)):
 		return "Der Eingang zum Stollen muss frei bleiben."
+	if type=="crab_pot":
+		if pos.distance_to(who)>6.0:return "Zu weit weg."
+		var bottom:=height(pos.x,pos.z)
+		var depth:=Terrain.WATER-bottom
+		if depth<.65 or depth>2.8 or absf(pos.y-bottom)>.3:return "Krabbenfallen brauchen 0,65 bis 2,8 m tiefes Küstenwasser."
+		for x in [-.42,.42]:
+			for z in [-.28,.28]:
+				var q:=pos+Vector3(x,0,z).rotated(Vector3.UP,yaw)
+				if absf(height(q.x,q.z)-bottom)>.25:return "Der Meeresboden ist zu steil."
+		for t:Thing in things.values():
+			if t.type=="crab_pot" and Vector2(t.position.x-pos.x,t.position.z-pos.z).length()<1.25:return "Hier steht schon eine Krabbenfalle."
+		var shape:=BoxShape3D.new()
+		shape.size=Vector3(.9,.5,.66)
+		var query:=PhysicsShapeQueryParameters3D.new()
+		query.shape=shape
+		query.transform=Transform3D(Basis(Vector3.UP,yaw),pos+Vector3.UP*.3)
+		query.collision_mask=Catalog.L_PROP|Catalog.L_STRUCT
+		if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():return "Hier steht etwas im Weg."
+		return ""
+	if type=="spike_trap":
+		if pos.distance_to(who)>6.0:return "Zu weit weg."
+		var ground:=height(pos.x,pos.z)
+		if absf(pos.y-ground)>.3 or ground<Terrain.WATER+.15:return "Nur auf trockenem Boden."
+		for x in [-.8,.8]:
+			for z in [-.72,.72]:
+				var corner:=pos+Vector3(x,0,z).rotated(Vector3.UP,yaw)
+				var h:=height(corner.x,corner.z)
+				if h<Terrain.WATER+.15 or absf(h-ground)>.6:return "Der Boden ist zu steil oder nass."
+		for t:Thing in traps.values():
+			if Vector2(t.position.x-pos.x,t.position.z-pos.z).length()<2.1:return "Hier steht schon eine Falle."
+		var shape:=BoxShape3D.new()
+		shape.size=Vector3(1.8,1.1,1.65)
+		var query:=PhysicsShapeQueryParameters3D.new()
+		query.shape=shape
+		query.transform=Transform3D(Basis(Vector3.UP,yaw),Vector3(pos.x,ground+.6,pos.z))
+		query.collision_mask=Catalog.L_PROP|Catalog.L_STRUCT
+		if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():return "Hier steht etwas im Weg."
+		return ""
 	if type == "ship":
 		if not has_plan(crew):
 			return "Stellt zuerst einen Tisch auf und breitet die Blaupause darauf aus."
@@ -4265,6 +4547,12 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES + Catalog.CLAYS or type in PLACED + ["ship"]):
 		return
+	if type=="crab_pot":
+		if aboard(id) or not crews.has(stats[id].crew):return
+		parent=0
+	if type=="spike_trap":
+		if aboard(id) or boat_of(id)!=null or not crews.has(stats[id].crew):return
+		parent=0
 	var inv: Inv = stats[id].inv
 	var why := ""
 	var fit := PackedVector2Array()
@@ -4313,6 +4601,10 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		pos.y=Palisade.ground(self,pos,yaw).y
 		var faces:=Palisade.foundation(self,pos,yaw,type)
 		if not faces.is_empty():data={"earth_fill":faces}
+	if type=="crab_pot":
+		pos.y=height(pos.x,pos.z)
+		data={"laid":clock}
+	if type=="spike_trap":pos.y=height(pos.x,pos.z)
 	if type == "boat":
 		pos.y = Catalog.BOAT_Y
 	if type in PLACED:
@@ -4327,7 +4619,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and ShipDeck.gap(pos, yaw, t.position) < 1.0):
 			_all("cl_gone", [t.id, false])
 	_spawn(type, pos, yaw, parent, 1.0, data, 0 if neutral_at(pos) else stats[id].crew)
-	if neutral_at(pos) or type in Palisade.TYPES:save()
+	if type=="crab_pot":_send_crab_pots()
+	if neutral_at(pos) or type in Palisade.TYPES or type in ["spike_trap","crab_pot"]:save()
 	if type == "h_floor":
 		_unearth()
 	if type == "ship":
@@ -4357,6 +4650,12 @@ func srv_demolish(tid: int) -> void:
 		save()
 		return
 	if t.def.kind=="node":return
+	if t.type=="crab_pot":
+		_collect_pot(id,t)
+		return
+	if t.type=="spike_trap" and t.crew!=stats[id].crew and not can_edit_harbor(id):
+		_tell(id,"Fremde Fallen schlägst du mit der Spitzhacke ein.")
+		return
 	if t.type == "boat" and not t.data.is_empty():
 		_tell(id, "Es sitzt noch jemand im Boot.")
 		return
@@ -4370,6 +4669,7 @@ func srv_demolish(tid: int) -> void:
 			_alarm(t.crew)
 		for e in _pack_up(t):
 			_give(id, e, 1)
+		if t.type=="spike_trap":save()
 	else:
 		var back := _tear(Building.target(self, t).id)
 		for k in back:
@@ -4648,7 +4948,7 @@ func srv_admin_remove(kind:String,tid:int)->void:
 				_all("cl_gone",[tid,false])
 			elif o.def.kind=="navy_build":srv_navy_remove(tid)
 			elif o.def.kind=="build":_tear(tid)
-			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat"]:
+			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat","trap","crab_pot"]:
 				if o.type=="boat" and not o.data.is_empty():return
 				_all("cl_gone",[tid,false])
 			save()

@@ -125,6 +125,33 @@ static func spread(t: Terrain, rng: RandomNumberGenerator, taken: Array, type: S
 		count -= 1
 	return out
 
+## One permanent ruin on unprotected islands. Its footprint must be dry,
+## sufficiently level, and clear of all saved construction and mine entrances.
+static func ruin(t: Terrain, occupied: Array) -> Array:
+	if t.form.has("harbor"):return []
+	var rand:=RandomNumberGenerator.new()
+	rand.seed=int(t.form.get("seed",7))+74051
+	for attempt in 5000:
+		var q:=t.mid+Vector2.from_angle(rand.randf()*TAU)*sqrt(rand.randf())*float(t.form.get("radius",64.0))
+		var at:=t.at(q.x,q.y)
+		if at.y<.85 or t.at_mouth(q.x,q.y):continue
+		if occupied.any(func(p):return Vector2(p.x-at.x,p.z-at.z).length()<7.5):continue
+		var flat:=true
+		for x in [-3.3,0.0,3.3]:
+			for z in [-3.3,0.0,3.3]:
+				var h:=t.height(q.x+x,q.y+z)
+				if absf(h-at.y)>.85 or h<.45 or t.at_mouth(q.x+x,q.y+z):flat=false
+		if flat:return ["abandoned_house",at,0.0]
+	return []
+
+static func reserve_ruin(t: Terrain, taken: Array, out: Array) -> void:
+	var record:=ruin(t,taken+out.map(func(o):return o[1]))
+	if record.is_empty():return
+	out.append(record)
+	for x in [-3.0,0.0,3.0]:
+		for z in [-3.0,0.0,3.0]:
+			taken.append(record[1]+Vector3(x,0,z))
+
 ## Ein Skelett je Insel: im Sand oder sitzend an einer Palme. others: [Art, Ort] von allem, was dort schon steht.
 static func bones(t: Terrain, rng: RandomNumberGenerator, others: Array) -> Array:
 	var reach: float = t.form.get("radius", 64.0) + 12.0
@@ -183,6 +210,7 @@ static func stock(t: Terrain) -> Array:
 		trees.append_array(spread(t,rng,taken,"tuft",65,1.6,20.0,1.8,t.form.radius))
 		return trees
 	var out := mine(t)
+	reserve_ruin(t,taken,out)
 	var put := func(type: String, count: float, lo: float, hi: float, gap: float) -> void:
 		out.append_array(spread(t, rng, taken, type, roundi(count), lo, hi, gap, t.form.radius + 14.0))
 	if t.form.radius > 40.0:
@@ -216,6 +244,7 @@ static func _home(t: Terrain, rng: RandomNumberGenerator, camp_ := Vector3.INF) 
 		var p := t.coast_at(a + e[1], -e[2])
 		taken.append(p)
 		out.append([e[0], p, rng.randf() * TAU])
+	reserve_ruin(t,taken,out)
 	for e in [["spring", 1, 2.4, 6.0, 6.0], ["chest", Catalog.CHESTS, 1.4, 30.0, 14.0], ["palm", 34, 0.9, 1.7, 4.5], ["palm", 46, 1.7, 30.0, 4.5], ["bamboo", 26, 1.5, 30.0, 4.0], ["pile", 14, 1.0, 30.0, 6.0],
 			["ore_pile", Catalog.ORES, 1.4, 30.0, 6.0], ["tuft", 80, 1.7, 30.0, 2.4], ["p_stone", 40, 0.5, 30.0, 2.4], ["p_wood", 22, 0.3, 1.2, 2.6], ["p_coconut", 16, 0.5, 5.0, 2.4]]:
 		out.append_array(spread(t, rng, taken, e[0], e[1], e[2], e[3], e[4]))

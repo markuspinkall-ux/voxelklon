@@ -64,12 +64,14 @@ func _ready() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 4)
 	sc.add_child(v)
 	if notice != "":
 		_line(v, notice, 16, Color(1, 0.7, 0.55))
 	_update_box(v)
 	who = PanelContainer.new()
+	who.name = "PlayerSummary"
+	who.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	v.add_child(who)
 	_show_who()
 	pass_box = VBoxContainer.new()
@@ -79,7 +81,9 @@ func _ready() -> void:
 	play = _sign(v, "beitreten", _play)
 	load_new = _btn(v, "Neue Version laden", func(): OS.shell_open(DOWNLOAD + str(Net.info.get("version", ""))), true)
 	status = _line(v, "", 15)
-	status.custom_minimum_size.y = 42
+	status.custom_minimum_size.y = 36
+	status.max_lines_visible = 3
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var old := Game.saved()
 	_sign(v, "solospiel", func(): _save(); _own(); main.play_solo())
 	if not old.is_empty():
@@ -99,15 +103,17 @@ func _ready() -> void:
 				ask.visible = true)
 	guest_signs = _pair(v)
 	member_signs = _pair(v)
-	_sign(member_signs, "forum", func(): _cover(ForumPanel.new()), Vector2(178, 50))
-	staff_sign = _sign(member_signs, "verwaltung", func(): _cover(StaffPanel.new()), Vector2(178, 50))
+	_sign(member_signs, "forum", func(): _cover(ForumPanel.new()), Vector2(166, 42))
+	staff_sign = _sign(member_signs, "verwaltung", func(): _cover(StaffPanel.new()), Vector2(166, 42))
 	var pair := _pair(v)
-	_sign(pair, "charakter", _character, Vector2(178, 50))
-	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(178, 50))
+	_sign(pair, "charakter", _character, Vector2(166, 42))
+	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(166, 42))
 	_popup(root)
 	var links := _pair(v)
 	var set_box := _settings()
+	set_box.name = "SettingsPage"
 	var cred := Style.label(FileAccess.get_file_as_string("res://ui/lizenzen.txt"), 13, Style.MUTED)
+	cred.name = "LicensesPage"
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	enter_box = _login()
 	join_box = _register()
@@ -115,7 +121,7 @@ func _ready() -> void:
 		e[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		e[1].visible = false
 		pop_box.add_child(e[1])
-		_sign(e[2], e[0], func(): _open(null if e[1].visible else e[1]), Vector2(178, 50))
+		_sign(e[2], e[0], func(): _open(null if e[1].visible else e[1]), Vector2(166, 42))
 	foot = _line(v, "", 13, Style.MUTED)
 	# Feste Schaltfläche unter dem scrollbaren Menü, auch ohne Konto sichtbar.
 	var support := Style.button("Auf Patreon unterstützen", Callable())
@@ -149,6 +155,9 @@ func _open(page: Control) -> void:
 	for c in pop_box.get_children():
 		c.visible = c == page
 	pop.visible = page != null
+	var brown := page != null and page.name in ["SettingsPage", "LicensesPage"]
+	pop.theme = Style.forum_theme() if brown else null
+	pop.add_theme_stylebox_override("panel", Style.forum_panel(24) if brown else Style.box(Color(Style.SEA, 0.93), 10, 24))
 
 # --- Konto -------------------------------------------------------------------------
 
@@ -265,15 +274,16 @@ func _register() -> Control:
 
 func _show_who() -> void:
 	for c in who.get_children():
+		who.remove_child(c)
 		c.queue_free()
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
+	h.add_theme_constant_override("separation", 8)
 	who.add_child(h)
 	if not Cfg.look.is_empty():
-		h.add_child(CharPanel.stage(Figure.clean(Cfg.look), Vector2(64, 64), true))
+		h.add_child(CharPanel.stage(Figure.clean(Cfg.look), Vector2(48, 48), true))
 	var t := VBoxContainer.new()
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
-	t.add_child(Style.label(Cfg.player_name, 21, Style.GLOW))
+	t.add_child(Style.label(Cfg.player_name, 19, Style.GLOW))
 	if Account.on():
 		var l := Style.label(Account.title(), 14, Style.MUTED)
 		for c in [l, t.get_child(0)]:   # lange Namen schieben die Karte nicht breiter
@@ -284,7 +294,7 @@ func _show_who() -> void:
 	h.add_child(t)
 	if Account.on():
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_sign(h, "abmelden", Account.logout, Vector2(96, 30))
+		_sign(h, "abmelden", Account.logout, Vector2(86, 28))
 
 func _character() -> void:
 	_cover(CharPanel.new())
@@ -308,7 +318,7 @@ func _line(v: Control, text: String, size: int, color := Style.INK) -> Label:
 	return l
 
 ## Holzschild als Knopf
-func _sign(v: Control, picture: String, f: Callable, size := Vector2(SIDE - 36, 96)) -> TextureButton:
+func _sign(v: Control, picture: String, f: Callable, size := Vector2(SIDE - 36, 76)) -> TextureButton:
 	var b := TextureButton.new()
 	b.name = picture
 	b.texture_normal = load("res://ui/schild_%s.png" % picture)

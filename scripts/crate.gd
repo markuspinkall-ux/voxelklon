@@ -77,7 +77,7 @@ static func move(inv: Inv, store: Array, op: String, i: int, type := "box") -> b
 			var rest: int = inv.add(store[i][0], store[i][1])
 			store[i] = [store[i][0], rest] if rest > 0 else null
 		"in":
-			if i < 0 or i >= Inv.PACK or inv.slots[i] == null:
+			if not inv.storage_slot(i) or inv.slots[i] == null:
 				return false
 			var item: String = inv.slots[i][0]
 			var left := put(store, item, inv.slots[i][1])
@@ -233,6 +233,7 @@ static func brine_model() -> Node3D:
 		brine_mesh.material=liquid
 	var water:=MeshInstance3D.new()
 	water.name="SaltBrine"
+	water.set_meta("cel_keep", true)
 	water.mesh=brine_mesh
 	water.position.y=.90
 	root.add_child(water)
@@ -300,7 +301,7 @@ static func stove_move(inv:Inv,slots:Array,op:String,i:int)->bool:
 		if not move(inv,one,"swap",0,BRINE if i==1 else "box"):return false
 		slots[i]=one[0]
 		return true
-	if op=="in" and target>=0 and i>=0 and i<Inv.PACK:
+	if op=="in" and target>=0 and inv.storage_slot(i):
 		var single:Array=[slots[target]]
 		var left:=put(single,item,inv.slots[i][1])
 		if left==inv.slots[i][1]:return false

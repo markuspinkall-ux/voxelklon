@@ -21,7 +21,7 @@ func _ready() -> void:
 		bg.self_modulate = Color(0.62, 0.6, 0.68)
 		add_child(bg)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Style.box(Color(Style.PANEL, 0.96), 10, 22))
+	p.add_theme_stylebox_override("panel", Style.forum_panel())
 	p.set_anchors_preset(Control.PRESET_FULL_RECT)
 	p.offset_left = 130
 	p.offset_right = -130

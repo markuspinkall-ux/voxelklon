@@ -68,7 +68,7 @@ var list: Array[Turtle] = []
 
 func _ready() -> void:
 	var sh := Shader.new()
-	sh.code = SHADER
+	sh.code = CelLook.shader_code(SHADER)
 	for i in COUNT:
 		var t := Turtle.new()
 		t.node = Catalog.scene("turtle")

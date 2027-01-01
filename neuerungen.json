@@ -1,5 +1,92 @@
 [
   {
+    "version": "0.21.17",
+    "titel": "Piraten-HUD und Cel-Shading",
+    "neu": [
+      "Goldanzeige mit dem gelieferten Piratenrahmen und dem aktuellen persönlichen Goldstand.",
+      "Vier separate Ausrüstungsslots zeigen die im Charakterfenster ausgerüsteten Waffen und Werkzeuge (1–4).",
+      "Holz- und Messingrahmen für Radar, Schnellleiste, Leben, Hunger, Durst und Weltchat.",
+      "Cel-Shading für Inseln, Schiffe, Gebäude, Figuren und Tiere; Meer und Wassereffekte bleiben unverändert.",
+      "Gezeichneter Himmel mit kräftigem Blau und plastischen weißen Wolken, weiterhin mit Tag, Nacht und Wetterwechsel."
+    ],
+    "verbessert": [
+      "Die bestehende Schnellleiste bleibt per Mausrad nutzbar. Aktiver Ausrüstungsslot wird hervorgehoben.",
+      "Kompassradar mit Norden oben, kleinere Zeit-/Tagesanzeige und getrennte HUD-Bereiche. Weltchat per T oder mit gedrückter Alt-Taste anklickbar.",
+      "Mausrad-Schnellleiste ohne irreführende Ziffern; 1–4 sind ausschließlich Ausrüstungstasten."
+    ]
+  },
+  {
+    "version": "0.21.16",
+    "titel": "Megalodonriff (Entwurf)",
+    "neu": [
+      "Zweite unabhängige Seemonster-Arena mit animiertem 42-Meter-Megalodon, Bissangriffen, Rumpfschaden und Kanonenbeschuss.",
+      "Schatz und gespeicherter Freischaltungsvermerk nach dem Sieg. Neue Schiffsblaupause noch nicht enthalten; Decklayout und Modell fehlen."
+    ],
+    "verbessert": [
+      "Eigenes Symbol auf der Seekarte und dem Radar."
+    ]
+  },
+  {
+    "version": "0.21.15",
+    "titel": "Krabbenfallen und flüssigere Komodowarane",
+    "neu": [
+      "Wiederverwendbare Krabbenfallen: 8 Holz, 4 Seile, 6 Gras. In flachem Küstenwasser auslegen, nach einem Spieltag mit 75 % Chance 1–6 rohe Krabben ernten.",
+      "Leuchtende Bojen und eigene Bündnis-Kartenmarker: Grün bedeutet fangbereit."
+    ],
+    "verbessert": [
+      "Komodowaran mit überarbeiteter Animation: alle 191 Zeitpunkte der gelieferten Vorlage, kompakt rekonstruiert.",
+      "Schiffsreparatur-Test prüft die volle Geschwindigkeit in ruhigem Wasser statt zwischen Brechern."
+    ]
+  },
+  {
+    "version": "0.21.14",
+    "titel": "Stachelfallen zur Basisverteidigung",
+    "neu": [
+      "Craftbare Stachelfalle aus 12 Holz, 4 Eisenerz und 3 Seilen mit eigenem 3D-Modell.",
+      "Gegner erhalten 20 Schaden beim Betreten und alle 3 Sekunden bei weiterem Kontakt; eigene Bündnismitglieder bleiben unverletzt."
+    ],
+    "verbessert": [
+      "Serverseitige Trefferprüfung, sichere Zonen, gespeicherte Fallen und Rückbau durch die Besitzer."
+    ]
+  },
+  {
+    "version": "0.21.13",
+    "titel": "Salzbrecher und Kampfwerte",
+    "neu": [
+      "Epischer Salzbrecher: seltene Beute des Salzriesen (10 %), zufälliger Schaden und kritische Treffer.",
+      "Waffenwerte und Seltenheit im Inventar; sichtbare Lebensbalken bei Land- und Meerestieren sowie Marinewachen."
+    ],
+    "verbessert": [
+      "Server berechnet Trefferschaden; stärkere Waffen besiegen Tiere schneller."
+    ]
+  },
+  {
+    "version": "0.21.12",
+    "titel": "Lederrucksack, Inselruinen und Admin-Korrekturen",
+    "neu": [
+      "Lederrucksack aus 8 Leder und 3 Seilen: eigener Ausrüstungsplatz, 10 zusätzliche Inventarplätze.",
+      "Je ungeschützter Insel eine abbaubare Holzruine; einmalig 24 Holz mit der Spitzhacke."
+    ],
+    "verbessert": [
+      "Admin-Modus schützt Leben, Hunger, Durst und Luft auch in Menschengestalt.",
+      "Dekorationsobjekte wie Wandfackeln und Kronleuchter mit F6 anwählen und entfernen."
+    ]
+  },
+  {
+    "version": "0.21.11",
+    "titel": "Skelette und Salzriesen",
+    "neu": [
+      "Animierte Skelette erscheinen zwischen 21 und 5 Uhr auf normalen Inseln, verfolgen Spieler und greifen sofort in Reichweite an.",
+      "100 Lebenspunkte mit sichtbarem Lebensbalken; besiegte Skelette hinterlassen 2–5 Goldmünzen und Erz oder Schwarzpulver.",
+      "Animierter Salzriese auf unbewohnten fremden Inseln, sobald dem Bündnis ein fertiges seetüchtiges Schiff gehört. 240 Lebenspunkte, 24 Schaden, Lebensbalken sowie Gold, Erz und Schwarzpulver als Beute."
+    ],
+    "verbessert": [
+      "Server synchronisiert Position und Lebenspunkte, Gold wird wie gewohnt im Bündnis aufgeteilt. Häuser, Schiffe, Marinebasen und der neutrale Hafen bleiben geschützt.",
+      "Einstellungen, Charakterauswahl und Lizenzen im einheitlichen braun-goldenen Forumfarbschema.",
+      "Kompakterer Titelbildschirm: Spielerinfo ohne Hintergrund, kleinere Holzschilder und Abstände, bei 1280 × 720 ohne Scrollen auch mit gespeichertem Solospiel."
+    ]
+  },
+  {
     "version": "0.21.10",
     "titel": "Kajütenofen und Verbesserungen an Bord",
     "neu": [

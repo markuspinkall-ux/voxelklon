@@ -175,7 +175,7 @@ static func trim(cloth: ShaderMaterial, reef: float, furl: float) -> void:
 static func _mat(code: String, set_: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
-	m.shader.code = code
+	m.shader.code = CelLook.shader_code(code)
 	for k in set_:
 		m.set_shader_parameter(k, set_[k] if not set_[k] is String else load("res://textures/ship_%s.jpg" % set_[k]))
 	return m

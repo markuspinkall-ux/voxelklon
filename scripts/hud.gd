@@ -29,7 +29,7 @@ var goal: Label
 var prompt: Label
 var bars := {}
 var hot: Array = []
-var bar_box: HBoxContainer
+var bar_box: Control
 var build_box: PanelContainer
 var build_cells: Array = []
 var build_info: Label
@@ -37,7 +37,10 @@ var log_box: VBoxContainer
 var chat_panel: PanelContainer
 var chat_log: RichTextLabel
 var chat_field: LineEdit
-var chat_hint: Label
+var chat_hint: Button
+var chat_badge: Label
+var status_panel: VBoxContainer
+var hud_cursor := false
 var chat_unread := 0
 var chat_sent_at := -1000
 var team: Label
@@ -75,11 +78,20 @@ var recipe_btns: Array = []
 var recipes: ScrollContainer
 var craft_column: VBoxContainer
 var equipment_column: VBoxContainer
+var extra_bag: VBoxContainer
 var equipment_stage: SubViewportContainer
 var equipment_mode := false
 var equipment_names: Array[Label] = []
 var active_gear: Label
 var gold_display: Label
+var gold_panel: Control
+var gear_panel: Control
+var gear_icons: Array[TextureRect] = []
+var gear_fallbacks: Array[Label] = []
+var gear_marks: Array[Panel] = []
+const PIRATE_HUD_PATH := "res://ui/pirate_hud.webp"
+const QUICK_ART := "res://ui/pirate_quickbar.webp"
+const STATUS_ART := "res://ui/pirate_status.webp"
 var equipment_look := {}
 var press_slot := -1
 var press_at := 0
@@ -95,6 +107,9 @@ class Slot extends PanelContainer:
 	var pic := TextureRect.new()
 	var num := Label.new()
 	var item := ""
+	var decorated := false
+	var marked := false
+	var mark_ready := false
 	static var plain: StyleBoxFlat
 	static var chosen: StyleBoxFlat
 
@@ -127,7 +142,18 @@ class Slot extends PanelContainer:
 		num.text = (Catalog.ITEMS.get(item, {}).get("name", item) if pic.texture == null else "") if s != null and s[1] == 1 else str(s[1]) if s != null and s[1] > 1 else ""
 
 	func mark(on: bool) -> void:
-		add_theme_stylebox_override("panel", chosen if on else plain)
+		if decorated:
+			if mark_ready and marked == on: return
+			mark_ready = true
+			marked = on
+			var border := StyleBoxFlat.new()
+			border.bg_color = Color(1.0, 0.75, 0.2, 0.10) if on else Color.TRANSPARENT
+			border.border_color = Style.GLOW if on else Color.TRANSPARENT
+			border.set_border_width_all(2)
+			border.set_corner_radius_all(3)
+			add_theme_stylebox_override("panel", border)
+		else:
+			add_theme_stylebox_override("panel", chosen if on else plain)
 
 class Overlay extends Control:
 	var hud: Hud
@@ -191,9 +217,9 @@ func _ready() -> void:
 	blur.material.shader = sh
 	root.add_child(blur)
 	root.move_child(blur, 0)
-	top = _text(20, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 14))
-	goal = _text(16, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 44))
-	team = _text(15, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
+	top = _text(14, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 102))
+	goal = _text(12, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 132))
+	team = _text(12, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
 	team.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	team.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	prompt = _text(18, Style.INK, Control.PRESET_CENTER, Vector2(0, 46))
@@ -206,23 +232,23 @@ func _ready() -> void:
 	radar = Chart.new()
 	radar.game = game
 	radar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	radar.offset_left = -238
-	radar.offset_top = -268
-	radar.offset_right = -22
-	radar.offset_bottom = -12
+	radar.offset_left = -231
+	radar.offset_top = -285
+	radar.offset_right = -13
+	radar.offset_bottom = -13
 	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	radar.visible = false
 	root.add_child(radar)
-	sail_text = _text(17, Style.INK, Control.PRESET_BOTTOM_RIGHT, Vector2(-250, -40))
+	sail_text = _text(12, Style.INK, Control.PRESET_BOTTOM_RIGHT, Vector2(-18, -299))
 	sail_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sail_text.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	sail_text.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hull_bar = ProgressBar.new()
 	hull_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hull_bar.offset_left = -440
-	hull_bar.offset_right = -250
-	hull_bar.offset_top = -34
-	hull_bar.offset_bottom = -18
+	hull_bar.offset_left = -213
+	hull_bar.offset_right = -18
+	hull_bar.offset_top = -296
+	hull_bar.offset_bottom = -286
 	hull_bar.max_value = Battle.HULL
 	hull_bar.show_percentage = false
 	hull_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -243,6 +269,8 @@ func _ready() -> void:
 	_bag()
 	_menus()
 	_make_chat()
+	root.resized.connect(_fit_hud)
+	_fit_hud()
 	poker_panel=PokerPanel.new()
 	poker_panel.hud=self
 	root.add_child(poker_panel)
@@ -272,77 +300,235 @@ func _text(size: int, c: Color, preset: int, at: Vector2) -> Label:
 	return l
 
 func _values() -> void:
-	var v := VBoxContainer.new()
+	status_panel = VBoxContainer.new()
+	var v := status_panel
 	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	v.offset_left = 22
-	v.offset_top = -166
+	v.offset_left = 14
+	v.offset_top = -268
+	v.offset_right = 214
+	v.offset_bottom = -10
 	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	v.alignment = BoxContainer.ALIGNMENT_END
-	v.offset_bottom = -18
+	v.add_theme_constant_override("separation", 3)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Der Hinweis teilt sich das Layout mit den Balken, auch wenn Luft erscheint.
-	chat_hint = Style.label("[T] Weltchat", 15, Style.INK)
-	chat_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	chat_hint.add_theme_constant_override("outline_size", 5)
-	chat_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_hint = Button.new()
+	chat_hint.name = "WeltchatKnopf"
+	chat_hint.mouse_entered.connect(func(): chat_hint.modulate = Color(1.13,1.08,1.0))
+	chat_hint.mouse_exited.connect(func(): chat_hint.modulate = Color.WHITE)
+	chat_hint.custom_minimum_size = Vector2(200, 61)
+	chat_hint.focus_mode = Control.FOCUS_NONE
+	chat_hint.tooltip_text = "Weltchat öffnen (T) · Alt halten für Mauszeiger"
+	chat_hint.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	chat_hint.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	chat_hint.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	chat_hint.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	chat_hint.pressed.connect(func(): _open_chat(not chat_panel.visible))
 	chat_hint.visible = Net.online
+	_hud_art(chat_hint, Rect2(26, 442, 231, 79), Rect2(0, 0, 200, 60), STATUS_ART)
+	chat_badge = Style.label("", 11, Color.WHITE)
+	chat_badge.position = Vector2(157, 2)
+	chat_badge.size = Vector2(39, 20)
+	chat_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chat_badge.add_theme_stylebox_override("normal", Style.box(Color(0.55,0.18,0.09,0.96),5,1))
+	chat_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_badge.hide()
+	chat_hint.add_child(chat_badge)
 	v.add_child(chat_hint)
-	for e in [["hp", "Leben", Color(0.8, 0.22, 0.18)], ["hunger", "Hunger", Color(0.85, 0.55, 0.2)], ["thirst", "Durst", Color(0.25, 0.6, 0.85)], ["air", "Luft", Color(0.8, 0.95, 1.0)]]:
-		var row := HBoxContainer.new()
-		var l := Style.label(e[1], 15)
-		l.custom_minimum_size.x = 62
-		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-		l.add_theme_constant_override("outline_size", 5)
-		row.add_child(l)
-		var b := ProgressBar.new()
-		b.custom_minimum_size = Vector2(190, 20)
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		b.show_percentage = false
-		b.add_theme_stylebox_override("background", Style.box(Color(0, 0, 0, 0.55), 4, 0))
-		b.add_theme_stylebox_override("fill", Style.box(e[2], 4, 0))
-		row.add_child(b)
+	for e in [["hp", 534, Color("#bb4436")], ["hunger", 601, Color("#d3a542")], ["thirst", 669, Color("#489ac1")]]:
+		var row := Control.new()
+		row.custom_minimum_size = Vector2(200, 56)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hud_art(row, Rect2(25,int(e[1]),231,66), Rect2(0,0,200,56), STATUS_ART)
+		var bar := ProgressBar.new()
+		bar.position = Vector2(55, 24)
+		bar.size = Vector2(130, 12)
+		bar.show_percentage = false
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
+		bar.add_theme_stylebox_override("fill", Style.box(e[2], 3, 0))
+		row.add_child(bar)
 		v.add_child(row)
-		bars[e[0]] = b
+		bars[e[0]] = bar
+	# Air is only visible when diving; it gets its own compact line.
+	var row := HBoxContainer.new()
+	row.custom_minimum_size = Vector2(200, 20)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(Style.label("Luft", 12))
+	var air := ProgressBar.new()
+	air.custom_minimum_size = Vector2(145, 12)
+	air.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	air.show_percentage = false
+	air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	air.add_theme_stylebox_override("background", Style.box(Color(0,0,0,0.65),3,0))
+	air.add_theme_stylebox_override("fill", Style.box(Color("#a7dcec"),3,0))
+	row.add_child(air)
+	v.add_child(row)
+	bars.air = air
+	row.hide()
 	root.add_child(v)
 
 func _hotbar() -> void:
-	bar_box = HBoxContainer.new()
+	bar_box = Control.new()
 	bar_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bar_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	bar_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bar_box.offset_bottom = -16
 	bar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in Inv.BAR:
-		var s := Slot.new()
-		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar_box.add_child(s)
-		hot.append(s)
+	bar_box.size = Vector2(570, 86)
 	root.add_child(bar_box)
-	active_gear = Style.label("",16,Style.GLOW)
+	_hud_art(bar_box, Rect2(66,550,1214,188), Rect2(0,0,570,86), QUICK_ART)
+	# The supplied first cell is pre-highlighted. Replace its interior by the
+	# neutral second cell, and hide baked number badges (1–4 belong to gear).
+	_hud_art(bar_box, Rect2(232,588,122,118),Rect2((106.0-66)*570/1214,(588.0-550)*86/188,122.0*570/1214,118.0*86/188),QUICK_ART)
+	for i in Inv.BAR:
+		var x := 165.0 + 126.5 * i
+		var cell := Slot.new(45)
+		cell.decorated = true
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.position = Vector2((x-66)*570/1214-24,24)
+		cell.size = Vector2(48,45)
+		cell.mark(false)
+		bar_box.add_child(cell)
+		hot.append(cell)
+		var badge := Panel.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.position = Vector2((120.0+126.5*i-66)*570/1214-8,16)
+		badge.size = Vector2(16,16)
+		var metal := StyleBoxFlat.new()
+		metal.bg_color = Color("#34241a")
+		metal.border_color = Color("#a98750")
+		metal.set_corner_radius_all(8)
+		metal.set_border_width_all(1)
+		badge.add_theme_stylebox_override("panel",metal)
+		bar_box.add_child(badge)
+	active_gear = Style.label("",12,Style.GLOW)
 	active_gear.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	active_gear.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	active_gear.grow_vertical=Control.GROW_DIRECTION_BEGIN
-	active_gear.offset_bottom=-80
+	active_gear.offset_bottom=-219
 	active_gear.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	active_gear.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	root.add_child(active_gear)
-	gold_display = _text(16, Style.GLOW, Control.PRESET_CENTER_BOTTOM, Vector2(0, -110))
-	gold_display.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	gold_display.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# The supplied artwork is kept intact; atlas regions isolate its two panels.
+	gold_panel = Control.new()
+	gold_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_panel.position = Vector2(17, 10)
+	gold_panel.size = Vector2(230, 88)
+	root.add_child(gold_panel)
+	_hud_art(gold_panel, Rect2(29, 29, 388, 150), Rect2(Vector2.ZERO, gold_panel.size))
+	gold_display = Label.new()
+	gold_display.position = Vector2(84, 28)
+	gold_display.size = Vector2(131, 39)
 	gold_display.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gold_display.text = "Gold: 0"
+	gold_display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	gold_display.add_theme_color_override("font_color", Color("#40281a"))
+	gold_display.add_theme_color_override("font_outline_color", Color.TRANSPARENT)
+	gold_display.add_theme_constant_override("outline_size", 0)
+	gold_display.add_theme_font_size_override("font_size", 23)
+	gold_display.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_display.text = "0"
+	gold_panel.add_child(gold_display)
+	gear_panel = Control.new()
+	gear_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gear_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	gear_panel.offset_left = -212
+	gear_panel.offset_right = 212
+	gear_panel.offset_top = -126
+	gear_panel.offset_bottom = -5
+	root.add_child(gear_panel)
+	_hud_art(gear_panel, Rect2(272, 502, 800, 244), Rect2(Vector2.ZERO, Vector2(424, 121)))
+	# Source-space slot centers, excluding the printed number badges.
+	for x in [380.0, 546.0, 797.0, 962.0]:
+		var center := Vector2((x - 272.0) * 424.0 / 800.0, 64.0)
+		var mark := Panel.new()
+		mark.position = center - Vector2(33, 30)
+		mark.size = Vector2(66, 60)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var border := StyleBoxFlat.new()
+		border.bg_color = Color(1.0, 0.72, 0.2, 0.10)
+		border.border_color = Style.GLOW
+		border.set_border_width_all(2)
+		border.set_corner_radius_all(4)
+		mark.add_theme_stylebox_override("panel", border)
+		mark.hide()
+		gear_panel.add_child(mark)
+		gear_marks.append(mark)
+		var pic := TextureRect.new()
+		pic.position = center - Vector2(29, 26)
+		pic.size = Vector2(58, 52)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gear_panel.add_child(pic)
+		gear_icons.append(pic)
+		var fallback := Style.label("", 10)
+		fallback.position = center - Vector2(29, 23)
+		fallback.size = Vector2(58, 46)
+		fallback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		fallback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		fallback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gear_panel.add_child(fallback)
+		gear_fallbacks.append(fallback)
+
+func _hud_art(parent: Control, region: Rect2, target: Rect2, path := PIRATE_HUD_PATH) -> void:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load(path)
+	atlas.region = region
+	atlas.filter_clip = true
+	var picture := TextureRect.new()
+	picture.texture = atlas
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_SCALE
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.position = target.position
+	picture.size = target.size
+	parent.add_child(picture)
+
+func _fit_hud() -> void:
+	var available := maxf(120.0, root.size.x - 476.0)
+	var factor := minf(1.0, available / 570.0)
+	var gear_factor := minf(1.0, available / 424.0)
+	var gear_height := 121.0 * gear_factor
+	gear_panel.scale = Vector2.ONE * gear_factor
+	gear_panel.offset_left = -212.0 * gear_factor
+	gear_panel.offset_right = gear_panel.offset_left + 424.0
+	gear_panel.offset_bottom = -5.0 + 121.0 - gear_height
+	gear_panel.offset_top = -5.0 - gear_height
+	var bottom := -15.0 - gear_height if gear_panel.visible else -10.0
+	bar_box.scale = Vector2.ONE * factor
+	bar_box.offset_left = -285.0 * factor
+	bar_box.offset_right = bar_box.offset_left + 570.0
+	bar_box.offset_top = bottom - 86.0 * factor
+	bar_box.offset_bottom = bar_box.offset_top + 86.0
+	active_gear.offset_bottom = bar_box.offset_top - 4.0
+	if chat_panel:
+		chat_panel.offset_top = -minf(498.0, maxf(287.0,root.size.y-165.0))
+		chat_panel.offset_bottom = -277.0
+		chat_panel.offset_right = minf(390.0,root.size.x-14.0)
+
+func _refresh_gear() -> void:
+	for i in Inv.GEAR_COUNT:
+		var item := game.bag.item_at(Inv.EQUIP + i)
+		gear_icons[i].texture = icon(item) if item != "" else null
+		gear_fallbacks[i].text = Catalog.ITEMS.get(item, {}).get("name", item) if item != "" and gear_icons[i].texture == null else ""
+	var amount := str(game.bag.gold)
+	gold_display.text = amount
+	gold_display.add_theme_font_size_override("font_size", mini(23, floori(155.0 / maxi(1, amount.length()))))
 
 func _build_bar() -> void:
 	build_box = PanelContainer.new()
 	build_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	build_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	build_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	build_box.offset_bottom = -92
+	build_box.offset_bottom = -105
 	build_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := VBoxContainer.new()
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
 	for t in Catalog.BUILD_BAR:
+		if build_cells.size() == 6:
+			h = HBoxContainer.new()
+			h.alignment = BoxContainer.ALIGNMENT_CENTER
+			v.add_child(h)
 		var s := Slot.new(68)
 		s.pic.texture = icon("h_floor" if t=="h_pier" else t)
 		if t in ["h_pier","h_palisade","h_palisade_gate"]:
@@ -354,8 +540,9 @@ func _build_bar() -> void:
 	tool.pic.texture = icon("abriss")
 	h.add_child(tool)
 	build_cells.append(tool)
-	v.add_child(h)
-	build_info = Style.label("", 16)
+	build_info = Style.label("", 13)
+	build_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_info.custom_minimum_size.x = 450
 	build_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(build_info)
 	build_box.add_child(v)
@@ -417,6 +604,11 @@ func _bag() -> void:
 	left.add_child(store_box)
 	left.add_child(Style.label("Rucksack", 20, Style.GLOW))
 	left.add_child(_grid(Inv.BAR, Inv.PACK - Inv.BAR, 9))
+	extra_bag=VBoxContainer.new()
+	extra_bag.add_child(Style.label("Lederrucksack (+10)",16,Style.GLOW))
+	extra_bag.add_child(_grid(Inv.EXTRA,Inv.EXTRA_COUNT,10,49.0))
+	left.add_child(extra_bag)
+	extra_bag.hide()
 	left.add_child(Style.label("Schnellleiste", 16, Style.MUTED))
 	left.add_child(_grid(0, Inv.BAR, 9))
 	tip = Style.label("", 15, Style.MUTED)
@@ -484,6 +676,11 @@ func _bag() -> void:
 		var l:=Style.label("Leer",15)
 		equipment_names.append(l)
 		col.add_child(l)
+	var backpack_row:=HBoxContainer.new()
+	backpack_row.alignment=BoxContainer.ALIGNMENT_CENTER
+	backpack_row.add_child(Style.label("Rucksack (+10 Plätze)",15,Style.GLOW))
+	backpack_row.add_child(_grid(Inv.BACKPACK,1,1))
+	equipment_column.add_child(backpack_row)
 	var info:=Style.label("Ein Item aus dem Rucksack auf den passenden Platz ziehen oder Umschalt + Klick zum Ausrüsten.
 1–2: Waffen · 3–4: Werkzeuge (auch Nummernblock).
 Mausrad: Schnellleiste.
@@ -548,11 +745,11 @@ func _pic(item: String, side: float) -> TextureRect:
 	t.custom_minimum_size = Vector2(side, side)
 	return t
 
-func _grid(from: int, n: int, columns: int) -> GridContainer:
+func _grid(from: int, n: int, columns: int, side := 58.0) -> GridContainer:
 	var g := GridContainer.new()
 	g.columns = columns
 	for i in range(from, from + n):
-		var s := Slot.new()
+		var s := Slot.new(side)
 		s.gui_input.connect(_slot_input.bind(i))
 		s.mouse_entered.connect(func(): _tip(s.item))
 		s.mouse_exited.connect(func(): _tip(""))
@@ -562,10 +759,21 @@ func _grid(from: int, n: int, columns: int) -> GridContainer:
 
 func _tip(item: String) -> void:
 	if item == "":
+		tip.add_theme_color_override("font_color",Style.MUTED)
 		tip.text = "Links: nehmen und ablegen, Rechts: Hälfte oder ein Stück, Umschalt: verschieben"
 		return
 	var d: Dictionary = Catalog.ITEMS[item]
 	tip.text = d.name
+	if Catalog.WEAPON_STATS.has(item):
+		var w:Dictionary=Catalog.WEAPON_STATS[item]
+		tip.text += " · %s · Schaden %d–%d · Krit. %d%% (+%d%%)" % [w.rarity,int(w.min),int(w.max),roundi(w.crit*100),roundi(w.bonus*100)]
+		if item in ["spear","saber","crystal_sword"]:tip.text += " · %.1f Angriffe/s" % (1.0/float(w.cooldown))
+		else:tip.text += " · Nachladen"
+		tip.add_theme_color_override("font_color",w.color)
+	else:tip.add_theme_color_override("font_color",Style.MUTED)
+	if item == "crab_pot":tip.text += ": im Flachwasser auslegen; nach einem Spieltag 75 % Fangchance (1–6 Krabben)."
+	if item == "spike_trap":tip.text += ": 20 Schaden alle 3 s. Eigene Crew ist sicher. Auf Land platzieren."
+	if item == "leather_backpack":tip.text += ": im Charakterfenster ausrüsten (+10 Plätze). Vor dem Ablegen Zusatzplätze leeren."
 	if d.has("food"):
 		tip.text += ", Hunger +%d, Durst +%d (in der Hand: Rechtsklick)" % [d.food[0], d.food[1]]
 	if item == "clay":
@@ -657,6 +865,9 @@ func _slot_at(p: Vector2) -> int:
 
 func refresh() -> void:
 	var b := game.bag
+	_refresh_gear()
+	if is_instance_valid(extra_bag):extra_bag.visible=b.has_backpack()
+	if is_instance_valid(equipment_stage):Figure.set_backpack(equipment_stage.get_meta("figure"),equipment_look,b.has_backpack())
 	for i in hot.size():
 		hot[i].put(b.slots[i])
 	for i in cells:
@@ -708,14 +919,14 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
-	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible)
+	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible) or hud_cursor
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 
 # --- Pause und Hilfe -----------------------------------------------------------------
 
 const HELP := """Pirates Bar: E am Tresen öffnet den Getränkedialog bei Martha. E am Tisch setzt dich hin, E steht wieder auf. Am Pokertisch wählst du einen Goldeinsatz und lädst 2–4 Mitspieler ein. Mit Aufgeben verfällt der Einsatz.
 
-T   Weltchat öffnen (Enter sendet, Esc schließt)
+T   Weltchat öffnen (Enter sendet, Esc schließt); Alt halten für Mauszeiger und Chat-Schaltfläche
 
 Ihr seid auf einer einsamen Insel gestrandet. Baut den Einmaster aus der Blaupause und segelt zu den 30 unbewohnten Inseln ringsum.
 
@@ -830,7 +1041,7 @@ Zum Bestätigen SERVER RESET eingeben."
 	admin_panel=AdminPanel.new()
 	admin_panel.hud=self
 	root.add_child(admin_panel)
-	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,70))
+	admin_status=_text(16,Style.GLOW,Control.PRESET_TOP_LEFT,Vector2(22,157))
 	admin_status.visible=false
 	v.add_child(Style.button("Steuerung", func(): _show_pause(false); help.visible = true))
 	var fresh := Style.button("", func(): main.leave(); main.updater.start(), true)
@@ -1006,7 +1217,7 @@ func _open_chat(on: bool) -> void:
 	chat_panel.visible = on
 	if on:
 		chat_unread = 0
-		chat_hint.text = "[T] Weltchat"
+		chat_badge.hide()
 		chat_field.grab_focus()
 	else:
 		chat_field.release_focus()
@@ -1038,9 +1249,14 @@ func _refresh_chat() -> void:
 		chat_log.add_text(str(entry.text) + "\n")
 	if not chat_panel.visible and not game.chat_history.is_empty():
 		chat_unread = mini(chat_unread + 1, Game.CHAT_HISTORY)
-		chat_hint.text = "[T] Weltchat (%d)" % chat_unread
+		chat_badge.text = str(chat_unread)
+		chat_badge.show()
 
 func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.physical_keycode == KEY_ALT and not e.echo:
+		hud_cursor = e.pressed and Net.online and not pause.visible and not bag.visible
+		_mouse()
+		return
 	if admin_panel and game.can_edit_harbor() and admin_panel.hotbar and admin_panel.hotbar.visible and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and e is InputEventMouseButton and e.pressed:
 		var p:=_me()
 		match e.button_index:
@@ -1176,7 +1392,7 @@ func _input(e: InputEvent) -> void:
 				return
 			open_bag(false)
 		KEY_M:
-			if (has_chart() or game.base != Vector3.INF) and not pause.visible:
+			if (has_chart() or game.base != Vector3.INF or not game.crab_pot_markers.is_empty()) and not pause.visible:
 				map.visible = not map.visible
 		KEY_J, KEY_N:
 			var ask := game.zones.asking()
@@ -1228,9 +1444,13 @@ func _me() -> Player:
 func _process(_dt: float) -> void:
 	var p := _me()
 	over.queue_redraw()
+	if hud_cursor and not Input.is_physical_key_pressed(KEY_ALT):
+		hud_cursor = false
+		_mouse()
 	if p == null or game.terrain == null:
+		top.visible = true
 		top.text = "Verbinde mit dem Server …"
-		for c in [prompt, goal, bar_box, gold_display, build_box, ship_box, radar, map, sail_text, hull_bar]:
+		for c in [status_panel, prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
 	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
@@ -1251,13 +1471,18 @@ func _process(_dt: float) -> void:
 	if crews.visible and crew_was != game.crew_of(game.me):   # aufgenommen
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
-	radar.visible = has_chart() and p.alive()
+	var modal := pause.visible or bag.visible or map.visible or sheet.visible or help.visible or crews.visible or flag.visible or board != null or poker_panel.visible or tavern_panel.visible or admin_panel.visible
+	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive() and not modal
+	top.visible = not modal
+	team.visible = not modal
+	log_box.visible = not modal and not chat_panel.visible
+	if admin_status and modal: admin_status.hide()
 	map.visible = map.visible and p.alive()
 	sheet.visible = sheet.visible and p.item() == "map" and p.alive() and not bag.visible and not map.visible and not pause.visible
 	if flag.visible and not p.alive():
 		show_flag(false)
 	var steering := game.aboard(p.peer) and game.helmsman() == p.peer
-	sail_text.visible = game.aboard(p.peer)
+	sail_text.visible = game.aboard(p.peer) and not modal
 	sail_text.text = "%d Knoten%s" % [roundi(absf(game.big.net_speed) * 1.94), ("\nSegel %d %%" % roundi(p.sail * 100) if steering else "") + ("\nAnker unten" if game.big.data.get("anchor", false) else "") + ("" if game.big.data.get("sails", true) else "\nSegel eingeholt") + ("\nWasser im Schiff: %d %%, Lecks: %d" % [roundi(game.big.data.get("water", 0.0) * 100), game.big.data.get("leaks", []).size()] if game.big.data.get("water", 0.0) > 0.005 or not game.big.data.get("leaks", []).is_empty() else "")] if sail_text.visible else ""
 	hull_bar.visible = sail_text.visible
 	if sail_text.visible:
@@ -1272,12 +1497,14 @@ func _process(_dt: float) -> void:
 	bars.hunger.value = p.hunger
 	bars.thirst.value = p.thirst
 	bars.air.value = p.air
+	status_panel.visible = not modal
+	chat_hint.visible = Net.online and p.alive()
 	bars.air.get_parent().visible = p.air < 99.0
 	for k in ["hunger", "thirst", "air"]:
 		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
 	for i in hot.size():
 		hot[i].mark(i == p.sel and not p.building)
-	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering
+	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and not chat_panel.visible and p.alive() and not modal
 	active_gear.text=("%d · %s"%[p.sel-Inv.EQUIP+1,Catalog.ITEMS[p.item()].name]) if active_gear.visible else ""
 	var names := []
 	for id in game.roster:
@@ -1290,12 +1517,17 @@ func _process(_dt: float) -> void:
 	if own.get("count", 1) > 1:
 		names.push_front("„%s“" % own.name)
 	team.text = "\n".join(names)
-	goal.visible = not poker_panel.visible
+	goal.visible = not modal
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering and not poker_panel.visible and not game.admin_mode
-	gold_display.visible = bar_box.visible and not p.building and not bag.visible
-	gold_display.text = "Gold: %d" % game.bag.gold
-	build_box.visible = p.building and p.alive() and not game.admin_mode
+	bar_box.visible = not steering and not modal and not game.admin_mode and not chat_panel.visible and p.alive()
+	gear_panel.visible = bar_box.visible and not p.building and not bag.visible and p.alive()
+	_fit_hud()
+	gold_panel.visible = p.alive() and not modal
+	if gold_display.text != str(game.bag.gold):
+		_refresh_gear()
+	for i in gear_marks.size():
+		gear_marks[i].visible = p.sel == Inv.EQUIP + i and game.bag.item_at(Inv.EQUIP + i) != ""
+	build_box.visible = p.building and p.alive() and not game.admin_mode and not chat_panel.visible and not modal
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
@@ -1306,11 +1538,12 @@ func _process(_dt: float) -> void:
 		build_info.text = _tear_text(p) if type == "" else "%s%s, %s (du hast %d)%s" % [d.name, " als Passstück" if fits else "", Catalog.cost_text(p.spot.get("cost", d.cost)), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else ("\nLinks: Lücke schließen, B: fertig" if fits else "\nLinks: bauen, %sX: abreißen, B: fertig" % ("" if type in Catalog.STONES else "R: drehen, "))]
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
+	if modal or radar.visible: ship_box.hide()
 	blur.visible = p.drunk > 0.0
 	if blur.visible:
 		blur.material.set_shader_parameter("amount", minf(minf(p.drunk, p.drunk_total - p.drunk) / 0.4, 1.0) * (p.drunk_total / Catalog.DRUNK))
 	prompt.text = _prompt(p) if not bag.visible and not map.visible and not sheet.visible else ""
-	prompt.visible = true
+	prompt.visible = not modal and not chat_panel.visible
 	if store_box.visible:
 		var store = _store_slots(p)
 		if store == null:
@@ -1494,6 +1727,8 @@ func _hint(p: Player) -> String:
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Flagge hier aufstellen, R: drehen, rechts klicken: doch nicht"
 	if p.at_flag():
 		return "E  Flagge versetzen"
+	if p.ghost_type=="crab_pot":
+		return p.spot.why if p.spot.get("why","")!="" else "Links klicken: Krabbenfalle auslegen"
 	if p.ghost_type == "boat":
 		return p.spot.why if p.spot.get("why", "") != "" else "Links klicken: Boot ins Wasser setzen, R: drehen"
 	if p.ghost_type == "hammock":
@@ -1506,6 +1741,10 @@ func _hint(p: Player) -> String:
 	if is_instance_valid(p.look) and p.look is Thing:
 		var t: Thing = p.look
 		if t.def.kind=="navy_build":return (t.def.name+" · F6 entfernen") if game.admin_mode else ""
+		if t.type=="crab_pot":
+			if t.crew!=game.crew_of(game.me):return "Fremde Krabbenfalle"
+			var left:=maxf(0.0,float(t.data.get("laid",game.clock))+Catalog.DAY-game.clock)
+			return "E  Krabbenfalle einholen" if left<=0.0 else "Krabbenfalle · noch %d Ingame-Stunden"%ceili(left*24.0/Catalog.DAY)
 		if t.type=="admin_chest":return "Bereits geplündert" if t.data.get("opened",false) else "E  Schatztruhe öffnen"
 		if game.foreign(t) and t.def.kind == "build":
 			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke geht es am schnellsten")

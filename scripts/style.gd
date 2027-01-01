@@ -8,6 +8,9 @@ const INK := Color(0.96, 0.92, 0.82)
 const MUTED := Color(0.76, 0.69, 0.58)
 const SEA := Color(0.02, 0.07, 0.1, 0.72)   # Flächen im Startbildschirm
 const PANEL := Color(0.1, 0.066, 0.04, 0.9)
+const WOOD := Color(0.23, 0.155, 0.09)
+const WOOD_HOVER := Color(0.32, 0.22, 0.12)
+const WOOD_EDGE := Color(0.5, 0.36, 0.2)
 
 static func box(c: Color, r := 6, pad := 10) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -28,8 +31,8 @@ static func theme() -> Theme:
 	t.default_font_size = 17
 	t.set_color("font_color", "Label", INK)
 	t.set_stylebox("panel", "PanelContainer", box(PANEL, 8, 16))
-	for e in [["normal", Color(0.23, 0.155, 0.09)], ["hover", Color(0.32, 0.22, 0.12)], ["pressed", Color(0.16, 0.11, 0.07)], ["disabled", Color(0.15, 0.12, 0.09)]]:
-		t.set_stylebox(e[0], "Button", edged(e[1], ACCENT if e[0] == "hover" else Color(0.5, 0.36, 0.2)))
+	for e in [["normal", WOOD], ["hover", WOOD_HOVER], ["pressed", Color(0.16, 0.11, 0.07)], ["disabled", Color(0.15, 0.12, 0.09)]]:
+		t.set_stylebox(e[0], "Button", edged(e[1], ACCENT if e[0] == "hover" else WOOD_EDGE))
 	var f := box(Color(0, 0, 0, 0))
 	f.draw_center = false
 	f.border_color = ACCENT
@@ -38,6 +41,39 @@ static func theme() -> Theme:
 	t.set_stylebox("focus", "LineEdit", f)
 	t.set_stylebox("normal", "LineEdit", box(Color(0.06, 0.04, 0.025)))
 	t.set_color("font_color", "Button", INK)
+	return t
+
+## Das Forum und die braunen Unterseiten verwenden denselben Hintergrund.
+static func forum_panel(pad := 22) -> StyleBoxFlat:
+	return box(Color(PANEL, .96), 10, pad)
+
+static func forum_theme() -> Theme:
+	var t := theme()
+	t.set_stylebox("panel", "PanelContainer", forum_panel(16))
+	for control in ["Button", "OptionButton", "CheckButton"]:
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var skin := t.get_stylebox(state, "Button").duplicate() as StyleBoxFlat
+			if state == "hover":
+				skin.border_color = GLOW
+			t.set_stylebox(state, control, skin)
+		var focus := t.get_stylebox("focus", "Button").duplicate() as StyleBoxFlat
+		focus.border_color = GLOW
+		t.set_stylebox("focus", control, focus)
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			t.set_color(state, control, INK)
+	var input_focus := t.get_stylebox("focus", "LineEdit").duplicate() as StyleBoxFlat
+	input_focus.border_color = GLOW
+	t.set_stylebox("focus", "LineEdit", input_focus)
+	var track := box(Color(.06, .04, .025), 6, 4)
+	track.set_content_margin(SIDE_TOP, 3)
+	track.set_content_margin(SIDE_BOTTOM, 3)
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", box(WOOD_EDGE, 6, 3))
+	t.set_stylebox("grabber_area_highlight", "HSlider", box(GLOW, 6, 3))
+	t.set_stylebox("panel", "PopupMenu", forum_panel(8))
+	t.set_stylebox("hover", "PopupMenu", box(WOOD_HOVER, 4, 5))
+	t.set_color("font_color", "PopupMenu", INK)
+	t.set_color("font_hover_color", "PopupMenu", INK)
 	return t
 
 ## Startbildschirm: kein Holzton hinter den Schildern, Schrift mit Rand direkt auf dem Bild

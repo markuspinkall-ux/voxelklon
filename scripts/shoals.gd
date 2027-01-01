@@ -71,7 +71,7 @@ func _ready() -> void:
 		set_process(false)
 		return
 	var sh := Shader.new()
-	sh.code = SHADER
+	sh.code = CelLook.shader_code(SHADER)
 	var looks := {}
 	for k in have:
 		var src := Catalog.scene(k)

@@ -357,7 +357,7 @@ func remove()->void:
 	if not hud.game.admin_mode:return
 	var p:=hud._me()
 	if p==null:return
-	var hit:=p._ray(95.0,Catalog.SOLID|Catalog.L_CRAB|Catalog.L_PICKUP)
+	var hit:=p._ray(95.0,Catalog.SOLID|Catalog.L_CRAB|Catalog.L_PICKUP|Catalog.L_ADMIN_PICK,true)
 	var from:=p.cam.global_position
 	var dir:Vector3=-p.cam.global_basis.z
 	var best:Raider=null

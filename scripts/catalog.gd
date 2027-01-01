@@ -8,6 +8,7 @@ const L_PLAYER := 4
 const L_CRAB := 8
 const L_PICKUP := 16
 const L_TERRAIN := 32
+const L_ADMIN_PICK := 64
 const SOLID := L_PROP | L_STRUCT | L_TERRAIN
 
 const WALL_H := 2.7   # Stockwerkhöhe
@@ -18,12 +19,19 @@ const DAY := 1200.0   # Sekunden für Tag und Nacht
 
 ## "hold": Lage in der Hand als Anteil vom halben Bildschirm (rechts, unten) und Abstand, dazu Drehung und Grösse.
 ## Der Griff liegt immer am oder unter dem Bildrand, damit keine Hand fehlt.
-const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel"}   # Gegenstand in der Hand → Ding auf der Insel
+const PLACE := {"campfire": "fire", "desk": "desk", "hammock": "hammock", "boat": "boat", "furnace": "furnace", "box": "box", "brine_barrel": "brine_barrel", "spike_trap":"spike_trap","crab_pot":"crab_pot"}   # Gegenstand in der Hand → Ding auf der Insel
 const HOLD := [Vector3(0.52, 0.95, 0.4), Vector3(8, 25, 0), 0.8]
+const POT_CHANCE := .75
+const POT_MAX := 6
+const TRAP_DAMAGE := 20.0
+const TRAP_COOLDOWN := 3.0
 const ITEMS := {
+	"crab_pot":{"name":"Krabbenfalle","max":6,"model":"crab_pot","zoom":.52},
+	"spike_trap":{"name":"Stachelfalle","max":4,"model":"spike_trap","zoom":.32},
 	"pistol": {"name": "Pistole", "max": 1, "model": "pistol", "hold": [Vector3(0.4, 1.1, 0.3), Vector3(9, 6, 0), 0.8]},
 	"blueprint": {"name": "Blaupause Einmaster", "max": 1, "model": "scroll", "hold": [Vector3(0.5, 0.95, 0.5), Vector3(12, 25, 62), 0.8]},
 	"spear": {"name": "Speer", "max": 1, "model": "spear", "dmg": 25.0, "reach": 3.8, "hold": [Vector3(0.62, 1.5, 0.3), Vector3(-66, 10, 0), 0.8]},
+	"crystal_sword":{"name":"Salzbrecher","max":1,"model":"crystal_sword","dmg":42.0,"reach":3.2,"hold":[Vector3(.66,1.18,.5),Vector3(-34,62,6),.8]},
 	"saber": {"name": "Säbel", "max": 1, "model": "saber", "dmg": 40.0, "hold": [Vector3(0.66, 1.18, 0.5), Vector3(-34, 62, 6), 0.8]},
 	"grapple": {"name": "Enterhaken", "max": 1, "model": "grapple", "hold": [Vector3(.51,1.0,.4),Vector3(15,35,20),.55]},
 	"harpoon": {"name": "Harpune", "max": 1, "model": "harpoon", "hold": [Vector3(0.44, 0.95, 0.42), Vector3(3, 5, 0), 0.8]},
@@ -44,6 +52,7 @@ const ITEMS := {
 	"tuna_cooked": {"name": "Gebratener Thunfisch", "max": 8, "model": "tuna", "zoom": 0.6, "tint": Color(0.8, 0.5, 0.3), "food": [80.0, 30.0]},
 	"goat_raw":{"name":"Rohes Ziegenfleisch","max":16,"model":"steak","cooks":"goat_cooked"},
 	"goat_cooked":{"name":"Gebratenes Ziegenfleisch","max":16,"model":"steak_cooked","food":[48.0,8.0]},
+	"leather_backpack":{"name":"Lederrucksack","max":1,"model":"leather_backpack"},
 	"leather":{"name":"Leder","max":32,"model":"leather"},
 	"shark_raw": {"name": "Rohes Haifischsteak", "max": 8, "model": "steak", "cooks": "shark_cooked", "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
 	"shark_cooked": {"name": "Gebratenes Haifischsteak", "max": 8, "model": "steak_cooked", "food": [40.0, 40.0], "hold": [Vector3(0.52, 0.8, 0.45), Vector3(48, 20, -8), 0.8]},
@@ -104,7 +113,10 @@ const RECIPES := [
 	{"out": "cartridge", "need": {"bullet": 1, "powder": 2, "paper": 1}},
 	{"out": "map", "need": {"ink": 1, "paper": 1}},
 	{"out":"cabin_stove","need":{"wood":10,"ore":20,"powder":5}},
+	{"out":"leather_backpack","need":{"leather":8,"rope":3}},
 	{"out":"brine_barrel","need":{"wood":12,"ore":3,"rope":2,"bucket_salt":1},"back":"bucket"},
+	{"out":"spike_trap","need":{"wood":12,"ore":4,"rope":3}},
+	{"out":"crab_pot","need":{"wood":8,"rope":4,"grass":6}},
 ]
 
 ## Bauabschnitte des Schiffs: Name, Teile aus ship.glb, Material
@@ -120,11 +132,14 @@ const HALF := [[Vector3(-1.09, 1.3, 0), Vector3(0.82, 2.6, 0.2)], [Vector3(1.09,
 const STONE_HALF := [[Vector3(-1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(1.14, 1.35, 0.2), Vector3(0.84, 2.7, 0.22)], [Vector3(0, 2.43, 0.2), Vector3(1.44, 0.54, 0.22)]]
 const CLAY_HALF := [[Vector3(-1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(1.14, 1.35, 0.1), Vector3(0.84, 2.7, 0.12)], [Vector3(0, 2.43, 0.1), Vector3(1.44, 0.54, 0.12)]]
 const THINGS := {
+	"crab_pot":{"kind":"crab_pot","name":"Krabbenfalle","model":"crab_pot","col":[[Vector3(0,.25,0),Vector3(.86,.5,.60)]]},
+	"spike_trap":{"kind":"trap","name":"Stachelfalle","model":"spike_trap","col":[[Vector3(0,.8,0),Vector3(1.8,1.62,1.65)]]},
 	"admin_chest":{"kind":"chest","name":"Schatztruhe","model":"chest","col":[[Vector3(0,.4,0),Vector3(.9,.8,.66)]]},
 	"admin_fern":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Farn","model":"fern","soft":true},
 	"admin_bush":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Busch","model":"bush","soft":true},
 	"admin_grass":{"col":[[Vector3(0,.3,0),Vector3(.4,.6,.4)]],"kind":"deco","name":"Wildgras","model":"wildgrass","soft":true},
 	"admin_parrot":{"kind":"deco","name":"Papagei","model":"parrot","col":[[Vector3(0,.2,0),Vector3(.3,.4,.3)]]},
+	"abandoned_house":{"kind":"node","name":"Verlassene Ruine","model":"abandoned_house","hp":8,"col":[[Vector3(0,1.18,0),Vector3(6.7,2.38,6.35)]]},
 	# Zum Ernten
 	"palm": {"kind": "node", "name": "Palme", "model": "palm", "hp": 5, "regrow": 420.0, "col": [[Vector3(0, 2, 0), Vector3(0.55, 4, 0.55)]]},
 	"bamboo": {"kind": "node", "name": "Bambus", "model": "bamboo", "far": "bamboo_far", "hp": 3, "regrow": 240.0, "col": [[Vector3(0, 1.1, 0), Vector3(0.6, 2.2, 0.6)]]},
@@ -235,8 +250,25 @@ const CRAB_HP := 40.0
 const FLOTSAM := [["wood", 1, 4], ["rope", 1, 2], ["leaf", 2, 5], ["bamboo", 1, 3], ["flint", 1, 2], ["stone", 2, 5], ["coconut", 1, 2], ["gold", 1, 4]]
 const FLOTSAM_POWDER := 0.2
 
+# Weapon profiles are authoritative. Damage rolls are made by the server.
+const WEAPON_STATS := {
+	"spear":{"rarity":"Gewöhnlich","color":Color("#c1c1c1"),"min":25.0,"max":25.0,"crit":0.0,"bonus":.5,"cooldown":.3},
+	"saber":{"rarity":"Ungewöhnlich","color":Color("#62c76a"),"min":40.0,"max":40.0,"crit":0.0,"bonus":.5,"cooldown":.3},
+	"crystal_sword":{"rarity":"Episch","color":Color("#b66cfa"),"min":35.0,"max":48.0,"crit":.12,"bonus":.75,"cooldown":.25},
+	"pistol":{"rarity":"Selten","color":Color("#69aaf5"),"min":200.0,"max":200.0,"crit":0.0,"bonus":.5,"cooldown":.6},
+	"harpoon":{"rarity":"Ungewöhnlich","color":Color("#62c76a"),"min":45.0,"max":45.0,"crit":0.0,"bonus":.5,"cooldown":.6},
+}
+const CRYSTAL_DROP_CHANCE:=.10
+
+static func weapon_damage(item:String,rng:RandomNumberGenerator, fallback:=5.0)->float:
+	var w:Dictionary=WEAPON_STATS.get(item,{})
+	if w.is_empty():return fallback
+	var damage:float=w.min if w.min==w.max else rng.randf_range(w.min,w.max)
+	if w.crit>0.0 and rng.randf()<w.crit:damage*=1.0+w.bonus
+	return damage
+
 ## Langes liegt am Boden, statt aufrecht zu stehen: Länge des Modells
-const LONG := {"spear": 2.02, "saber": 0.9, "harpoon": 1.15, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
+const LONG := {"spear": 2.02, "saber": 0.9, "crystal_sword":1.09, "harpoon": 1.15, "shovel": 1.35, "bamboo": 1.2, "pick": 0.85}
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
@@ -248,14 +280,14 @@ static func thing(type: String) -> Dictionary:
 	return THINGS[type]
 
 ## Tiere mit Skelett: Maßstab und Drehung, damit sie nach +z schauen
-const FIT := {"crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)], "kraken": [0.36, PI], "komodo":[1.0,0.0,Vector3(0,-.11,0)]}
+const FIT := {"salt_giant":[1.65, 0.0], "skeleton_animated":[0.28, 0.0], "crab": [0.0062, 0.0], "snake": [0.55, 0.0, Vector3(-0.28, 0, 0.15)], "crocodile": [4.0, 0.0], "shark": [1.27, 0.0, Vector3(0.36, 0.1, 93.8)], "parrot": [0.0021, 0.0, Vector3(0, 0.09, 0)], "kraken": [0.36, PI], "komodo":[1.0,0.0,Vector3(0,-.11,0)]}
 
 static func has_model(model: String) -> bool:
 	return ResourceLoader.exists("res://models/%s.glb" % model.split("#")[0])
 
 static func scene(model: String) -> Node3D:
 	var parts := model.split("#")
-	var path := "res://models/%s.glb" % parts[0]
+	var path := "res://models/%s.glb" % ("komodo_v2" if parts[0]=="komodo" else parts[0])
 	var root: Node3D = load(path).instantiate()
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
@@ -265,6 +297,22 @@ static func scene(model: String) -> Node3D:
 			# Modelle ohne Textur tragen ihre Farben in den Eckpunkten
 			if mat and mat.albedo_texture == null and mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				mat.vertex_color_use_as_albedo = true
+	if model in ["leather_backpack","abandoned_house","crystal_sword","spike_trap"]:
+		var wrapper:=Node3D.new()
+		if model=="leather_backpack":
+			root.scale=Vector3.ONE*.1261
+			root.position=Vector3(.0767,.0811,.0449)
+		elif model=="crystal_sword":
+			root.scale=Vector3.ONE*.28
+			root.position=Vector3(.005,.219,-.014)
+		elif model=="spike_trap":
+			root.scale=Vector3.ONE*.0188
+			root.position=Vector3(-.0547,.2012,-.0317)
+		else:
+			root.scale=Vector3.ONE*.38
+			root.position=Vector3(.136,.07,-.393)
+		wrapper.add_child(root)
+		return wrapper
 	if FIT.has(model):
 		var turn := Node3D.new()
 		root.scale = Vector3.ONE * FIT[model][0]
@@ -356,6 +404,7 @@ static func item_model(item: String) -> Node3D:
 ## Wasser im Eimer
 static func _puddle() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
+	mi.set_meta("cel_keep", true)
 	var c := CylinderMesh.new()
 	c.top_radius = 0.148
 	c.bottom_radius = 0.12

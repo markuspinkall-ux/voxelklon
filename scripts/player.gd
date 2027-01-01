@@ -158,6 +158,10 @@ func _animal_visual(dt:float,travel_speed:float)->void:
 	if admin_bird_anim:
 		if animal_swing>.0 and admin_bird_anim.current_animation in ["bite","attack"]:return
 		var moving:=travel_speed>.2
+		if admin_animal=="komodo" and admin_bird_anim.has_animation("walk"):
+			if admin_bird_anim.current_animation!="walk":admin_bird_anim.play("walk")
+			admin_bird_anim.speed_scale=clampf(travel_speed/1.7,.35,1.8) if moving else 0.0
+			return
 		var keys:=["swim","move","run","walk","idle"] if AdminAnimals.sea(admin_animal) or position.y<game.water(position)-.4 else (["run","walk","move","idle"] if moving else ["idle","iddle","move"])
 		for key in keys:
 			for n in admin_bird_anim.get_animation_list():
@@ -343,7 +347,7 @@ func select(i: int) -> void:
 
 func select_shortcut(i:int) -> void:
 	# Number keys are exclusively for equipment; empty/unassigned keys do nothing.
-	if i>=0 and i<Inv.SIZE-Inv.EQUIP and game.bag.item_at(Inv.EQUIP+i)!="":
+	if i>=0 and i<Inv.GEAR_COUNT and game.bag.item_at(Inv.EQUIP+i)!="":
 		select(Inv.EQUIP+i)
 
 func set_building(v: bool) -> void:
@@ -545,6 +549,9 @@ func use() -> void:
 			game.srv_use.rpc_id(1, look.id, sel)
 		elif climb < 0.0:
 			_use_deck()
+		return
+	if is_instance_valid(look) and look is Thing and look.type=="crab_pot" and alive():
+		game.srv_use.rpc_id(1,look.id,sel)
 		return
 	if game.boat_of(peer) and alive() and not (is_instance_valid(look) and look is Thing and look.def.kind == "pickup"):
 		game.srv_leave.rpc_id(1)
@@ -1025,9 +1032,10 @@ func _move(dt: float, wish: Vector3, active: bool) -> void:
 	if position.y < -30.0:
 		position = game.spawn_point(peer)
 
-func _ray(length: float, mask: int) -> Dictionary:
+func _ray(length: float, mask: int, areas := false) -> Dictionary:
 	var from := cam.global_position
 	var q := PhysicsRayQueryParameters3D.create(from, from - cam.global_basis.z * length, mask)
+	q.collide_with_areas = areas
 	q.exclude = [get_rid()]
 	var b := game.boat_of(peer)
 	if b:
@@ -1297,6 +1305,12 @@ func find_spot(type: String) -> Dictionary:
 	var dir := -cam.global_basis.z
 	var h := _ray(6.5, Catalog.SOLID)
 	var p: Vector3 = h.position if not h.is_empty() else from + dir * 4.5
+	if type=="crab_pot":
+		# Aim at the bottom, or project a surface point onto the seabed.
+		if h.is_empty():
+			var far:=clampf((Terrain.WATER-from.y)/dir.y,.6,4.5) if dir.y<-.02 else 3.0
+			p=from+dir*far
+		return {"pos":game.at(p.x,p.z),"yaw":rotation.y+turn,"parent":0}
 	if type == "boat":   # dort, wo der Blick das Wasser trifft
 		var far := clampf((Terrain.WATER - from.y) / dir.y, 1.0, 5.0) if dir.y < -0.02 else 5.0
 		var at := from + dir * far
@@ -1304,7 +1318,7 @@ func find_spot(type: String) -> Dictionary:
 	if type == "hammock":
 		return Building.hang(game, h.position if not h.is_empty() else from + dir * 2.5, rotation.y)
 	if type in Game.PLACED:
-		if h.is_empty() or h.normal.y < 0.6:
+		if type=="spike_trap" or h.is_empty() or h.normal.y < 0.6:
 			p = game.at(p.x, p.z)
 		return {"pos": p, "yaw": rotation.y + turn, "parent": 0}
 	if h.is_empty() and type == "h_floor":
@@ -1424,7 +1438,7 @@ func _show_held(dt: float) -> void:
 	var pos := Vector3(o.x * w, -o.y * h, -o.z)
 	if held == "spear":
 		pos += Vector3(-0.05, 0.03, -0.55) * s
-	elif held == "saber":   # Hieb von rechts oben nach links unten
+	elif held in ["saber","crystal_sword"]:   # Hieb von rechts oben nach links unten
 		r += Vector3(-34.0, -14.0, 0.0) * s
 		pos += Vector3(-0.1, 0.03, -0.1) * s
 	elif held == "pick":

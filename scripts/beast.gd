@@ -2,18 +2,18 @@ class_name Beast
 extends Crab
 ## Schlangen und Krokodile. Wer ihnen zu nahe kommt oder sie angreift, wird gejagt. In Häuser kommen sie nicht.
 
-const KINDS := ["snake", "crocodile", "goat", "komodo", "doberman"]
-const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "goat":"Ziege", "komodo":"Komodowaran", "doberman":"Marine-Wachhund"}
+const KINDS := ["snake", "crocodile", "goat", "komodo", "doberman", "skeleton", "salt_giant"]
+const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "goat":"Ziege", "komodo":"Komodowaran", "doberman":"Marine-Wachhund", "skeleton":"Skelett", "salt_giant":"Salzriese"}
 const SNAKES := 4                # auf jeder Insel
 const CROC := 45                 # Prozent: so oft hat eine Insel an einem Spieltag ein Krokodil
 const FAR := 80.0                # ab hier sieht es niemand mehr, gezeichnet wird es bis 75 m
 const SHY := 30.0                # so weit weg von allen Spielern taucht es aus dem Meer auf oder darin unter
 const DEEP := -2.6               # hier ist es ganz unter Wasser
-const HITS := {"snake": 2, "crocodile": 7, "goat":3, "komodo":5, "doberman":4}      # Hiebe mit dem Speer
+const HITS := {"snake": 2, "crocodile": 7, "goat":3, "komodo":5, "doberman":4, "skeleton":100, "salt_giant":240}      # Hiebe mit dem Speer
 const SEES := {"snake": 3.6, "crocodile": 8.0, "goat":5.5, "komodo":6.0, "doberman":9.0}
 const SPEED := {"snake": 2.7, "crocodile": 4.3, "goat":3.3, "komodo":2.7, "doberman":4.0}
 const REACH := {"snake": 1.3, "crocodile": 2.3, "goat":0.0, "komodo":1.5, "doberman":1.3}
-const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "goat":0.0, "komodo":21.0, "doberman":16.0}
+const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "goat":0.0, "komodo":21.0, "doberman":16.0, "skeleton":14.0, "salt_giant":24.0}
 const PAUSE := {"snake": 2.4, "crocodile": 2.2, "goat":2.0, "komodo":2.5, "doberman":2.0}
 const LEASH := {"snake": 16.0, "crocodile": 34.0, "goat":22.0, "komodo":25.0, "doberman":24.0}
 
@@ -32,6 +32,8 @@ var bite_t := 0.0      # Biss läuft, dann steht es
 var dead := false
 var leaving := false  # heute lebt hier keins: Es geht ins Meer und verschwindet dort
 
+func max_hp()->float:return float(HITS[kind])
+
 func _shape() -> Vector3:
 	if kind=="goat":return Vector3(.65,.95,1.35)
 	if kind=="komodo":return Vector3(.75,.65,2.7)
@@ -42,6 +44,10 @@ func _ready() -> void:
 	super()
 	home = position
 	hp = HITS[kind]
+	if kind=="komodo" and anim and anim.has_animation("walk"):
+		anim.get_animation("walk").loop_mode=Animation.LOOP_LINEAR
+		anim.play("walk")
+		anim.speed_scale=0.0
 
 func _model() -> String:
 	return kind
@@ -50,8 +56,12 @@ func _animate(moved: float, dt: float) -> void:
 	bite_t = maxf(0.0, bite_t - dt)
 	if anim == null or dead:
 		return
-	if kind in ["goat","komodo","doberman"]:
-		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.25 else (.0 if kind=="komodo" else .45)
+	if kind=="komodo":
+		if anim.current_animation!="walk" and anim.has_animation("walk"):anim.play("walk")
+		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.15 else 0.0
+		return
+	if kind in ["goat","doberman"]:
+		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.25 else .45
 		return
 	if kind == "snake":
 		anim.speed_scale = 0.35 + moved * 1.6
@@ -95,9 +105,9 @@ func die() -> void:
 	t.tween_property(model, "position:y", -1.2, 1.5)
 	t.tween_callback(queue_free)
 
-## dmg: ein Speerhieb zählt als einer, die Faust weniger. Bei Schlangen reicht jeder Schlag.
+## Damage from the equipped weapon determines the number of hits.
 func hurt(dmg: float, by: Vector3) -> void:
-	hp -= 1.0 if kind == "snake" and dmg < 100.0 else dmg / float(Catalog.ITEMS.spear.dmg)
+	hp -= dmg / float(Catalog.ITEMS.spear.dmg)
 	angry = 12.0
 	wait = 0.0
 	if kind=="goat":
