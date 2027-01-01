@@ -507,10 +507,32 @@ func _fit_hud() -> void:
 	gear_panel.offset_top = gear_bottom - gear_height
 	gear_panel.offset_bottom = gear_panel.offset_top + 121.0
 	active_gear.offset_bottom = (gear_panel.offset_top if gear_panel.visible else quick_top) - 4.0
-	if chat_panel:
-		chat_panel.offset_top = -minf(498.0, maxf(287.0,root.size.y-165.0))
-		chat_panel.offset_bottom = -277.0
-		chat_panel.offset_right = minf(390.0,root.size.x-14.0)
+	# At exceptionally small logical viewports keep the status column usable.
+	var status_scale := minf(1.0, root.size.y / 576.0)
+	status_panel.scale = Vector2.ONE * status_scale
+	status_panel.offset_top = -10.0 - 258.0 * status_scale
+	status_panel.offset_bottom = status_panel.offset_top + 258.0
+	_fit_chat()
+
+func _fit_chat() -> void:
+	if not is_instance_valid(chat_panel) or not is_instance_valid(chat_hint):
+		return
+	# The VBox moves its button when the underwater air row appears.
+	# Follow the actual button rectangle, rather than a fixed HUD offset.
+	var origin := root.get_global_rect().position
+	var button := chat_hint.get_global_rect()
+	var left := button.position.x - origin.x
+	var bottom := button.position.y - origin.y - 4.0
+	var ceiling := 8.0
+	for control in [gold_panel, top, goal, admin_status]:
+		if is_instance_valid(control) and control.visible:
+			ceiling = maxf(ceiling, control.get_global_rect().end.y - origin.y + 6.0)
+	var room := maxf(1.0, bottom - ceiling)
+	var width := minf(350.0, root.size.x - left - 12.0)
+	chat_panel.size = Vector2(width, maxf(145.0, minf(258.0, room)))
+	var fit := minf(1.0, minf(room / chat_panel.size.y, width / chat_panel.size.x))
+	chat_panel.scale = Vector2.ONE * fit
+	chat_panel.position = Vector2(left, bottom - chat_panel.size.y * fit)
 
 func _refresh_gear() -> void:
 	for i in Inv.GEAR_COUNT:
@@ -1183,12 +1205,8 @@ func _show_pause(v: bool) -> void:
 func _make_chat() -> void:
 	chat_panel = PanelContainer.new()
 	chat_panel.name = "Weltchat"
-	chat_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_panel.offset_left = 22
-	chat_panel.offset_right = 470
-	chat_panel.offset_top = -452
-	chat_panel.offset_bottom = -172
-	chat_panel.add_theme_stylebox_override("panel", Style.box(Color(0.055, 0.085, 0.10, 0.94), 8, 12))
+	chat_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	chat_panel.add_theme_stylebox_override("panel", Style.box(Color(0.10, 0.066, 0.04, 0.94), 8, 8))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	var header := HBoxContainer.new()
@@ -1217,6 +1235,7 @@ func _make_chat() -> void:
 	chat_panel.add_child(column)
 	root.add_child(chat_panel)
 	chat_panel.visible = false
+	chat_hint.item_rect_changed.connect(func(): _fit_chat.call_deferred())
 	_refresh_chat()
 
 func _open_chat(on: bool) -> void:
@@ -1224,6 +1243,8 @@ func _open_chat(on: bool) -> void:
 		return
 	chat_panel.visible = on
 	if on:
+		_fit_chat()
+		_fit_chat.call_deferred()
 		chat_unread = 0
 		chat_badge.hide()
 		chat_field.grab_focus()
@@ -1480,6 +1501,8 @@ func _process(_dt: float) -> void:
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
 	var modal := pause.visible or bag.visible or map.visible or sheet.visible or help.visible or crews.visible or flag.visible or board != null or poker_panel.visible or tavern_panel.visible or admin_panel.visible
+	if chat_panel.visible and (modal or not p.alive() or not Net.online):
+		_open_chat(false)
 	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive() and not modal
 	top.visible = not modal
 	team.visible = not modal
@@ -1512,7 +1535,7 @@ func _process(_dt: float) -> void:
 		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
 	for i in hot.size():
 		hot[i].mark(i == p.sel and not p.building)
-	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and not chat_panel.visible and p.alive() and not modal
+	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and p.alive() and not modal
 	active_gear.text=("%d · %s"%[p.sel-Inv.EQUIP+1,Catalog.ITEMS[p.item()].name]) if active_gear.visible else ""
 	var names := []
 	for id in game.roster:
@@ -1527,7 +1550,7 @@ func _process(_dt: float) -> void:
 	team.text = "\n".join(names)
 	goal.visible = not modal
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering and not modal and not game.admin_mode and not chat_panel.visible and p.alive()
+	bar_box.visible = not steering and not modal and not game.admin_mode and p.alive()
 	gear_panel.visible = bar_box.visible and not p.building and not bag.visible and p.alive()
 	_fit_hud()
 	gold_panel.visible = p.alive() and not modal
