@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.21.15",
+    "titel": "Krabbenfallen und flüssigere Komodowarane",
+    "neu": [
+      "Wiederverwendbare Krabbenfallen: 8 Holz, 4 Seile, 6 Gras. In flachem Küstenwasser auslegen, nach einem Spieltag mit 75 % Chance 1–6 rohe Krabben ernten.",
+      "Leuchtende Bojen und eigene Bündnis-Kartenmarker: Grün bedeutet fangbereit."
+    ],
+    "verbessert": [
+      "Komodowaran mit überarbeiteter Animation: alle 191 Zeitpunkte der gelieferten Vorlage, kompakt rekonstruiert.",
+      "Schiffsreparatur-Test prüft die volle Geschwindigkeit in ruhigem Wasser statt zwischen Brechern."
+    ]
+  },
+  {
     "version": "0.21.14",
     "titel": "Stachelfallen zur Basisverteidigung",
     "neu": [

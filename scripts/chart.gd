@@ -9,6 +9,8 @@ const LAND := Color(0.76, 0.64, 0.4)
 const GREEN := Color(0.42, 0.5, 0.24)
 const FOE := Color(1.0, 0.36, 0.26)
 const HOME := Color(0.55, 1.0, 0.6)
+const POT := Color(.38,.9,.95)
+const POT_READY := Color(.55,1.0,.48)
 const HARBOR := Color(0.35, 1.0, 0.88)
 const NEW := Color(1.0, 0.8, 0.35)
 
@@ -118,6 +120,26 @@ func _zone_near(at: Vector2, r: float, c: Vector2, most: float) -> void:
 	if at.length() < most - 8.0:
 		_beast(c + at, 9.0)
 
+func _pot_icon(at:Vector2,ready:bool,count:int=1)->void:
+	var col:=POT_READY if ready else POT
+	draw_circle(at,7.5,Color(.03,.13,.16,.95))
+	draw_arc(at,6.0,0,TAU,24,col,1.6,true)
+	draw_line(at+Vector2(-3,2),at+Vector2(3,2),col,1.5,true)
+	draw_line(at+Vector2(-3,2),at+Vector2(-2,-2),col,1.5,true)
+	draw_line(at+Vector2(3,2),at+Vector2(2,-2),col,1.5,true)
+	if count>1:_write(at+Vector2(10,-6),str(count),12,col)
+
+func _pots(signals:Array)->void:
+	# Cluster close markers at chart scale; individual bearings remain on the radar.
+	var clusters:Array=[]
+	for e in signals:
+		var index:=clusters.find_custom(func(c):return c[0].distance_to(e[0])<13.0)
+		if index<0:clusters.append([e[0],e[1],1])
+		else:
+			clusters[index][1]=clusters[index][1] or e[1]
+			clusters[index][2]+=1
+	for e in clusters:_pot_icon(e[0],e[1],e[2])
+
 func _radar(p: Player) -> void:
 	var c := Vector2(size.x / 2, size.x / 2)
 	var r := size.x / 2 - 4.0
@@ -188,6 +210,15 @@ func _radar(p: Player) -> void:
 		if t.form.has("harbor"):
 			var d := (t.mid-me).rotated(spin)*k
 			_harbor(c+d.limit_length(r-13.0),false)
+	var pots:Array=[]
+	var nearest:=INF
+	for e in game.crab_pot_markers:
+		var at:=Vector2(e[1].x,e[1].z)
+		var d:Vector2=(at-me).rotated(spin)*k
+		pots.append([c+d.limit_length(r-14.0),game.clock>=float(e[2])+Catalog.DAY])
+		nearest=minf(nearest,at.distance_to(me))
+	_pots(pots)
+	if is_finite(nearest):_write(Vector2(c.x,size.x+49),"Krabbenfalle: %d m"%roundi(nearest),13,POT)
 	_arrow(c, -PI / 2, 9.0, Color.WHITE)
 
 ## Flagge eines Bündnisses, klein und mit seinem eigenen Bild
@@ -309,6 +340,11 @@ func _map(p: Player) -> void:
 	for t in game.isles:
 		if t.form.has("harbor"):
 			_harbor(c+t.mid*k,true)
+	var pots:Array=[]
+	for e in game.crab_pot_markers:
+		pots.append([c+Vector2(e[1].x,e[1].z)*k,game.clock>=float(e[2])+Catalog.DAY])
+	_pots(pots)
+	if not pots.is_empty():_write(Vector2(c.x,size.y-29),"Krabbenfallen: %d · Türkis wartet, Grün fangbereit"%pots.size(),13,POT)
 	var yaw := game.big.rotation.y if game.aboard(p.peer) else p.rotation.y + PI
 	_arrow(c + Vector2(p.position.x, p.position.z) * k, Vector2(sin(yaw), cos(yaw)).angle(), 11.0, Color.WHITE)
 	_write(Vector2(c.x, 24), "Seekarte: %d von %d Inseln entdeckt" % [n, Isles.COUNT], 19, Style.GLOW)

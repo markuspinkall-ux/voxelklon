@@ -6,7 +6,7 @@ extends Node3D
 const SAVE_FORMAT := 1
 const HIT := {"palm": "hack", "bamboo": "bamboo", "pile": "stone", "powder": "stone", "ore_pile": "stone"}
 const BREAK := {"palm": "timber", "bamboo": "bamboo_break", "tuft": "grass", "pile": "crumble", "powder": "crumble", "ore_pile": "crumble"}
-const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel", "spike_trap"]   # wird aus der Hand aufgestellt
+const PLACED := ["fire", "desk", "furnace", "hammock", "boat", "box", "brine_barrel", "spike_trap","crab_pot"]   # wird aus der Hand aufgestellt
 
 signal message(text: String, color: Color)
 signal got(item: String, n: int)
@@ -38,7 +38,7 @@ var zones: Zones
 const CREW_MAX := 6
 const PATIENCE := 120.0   # so lange gilt eine Einladung
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
-const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "spike_trap":8, "barrel": 4, "crate": 4}
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "spike_trap":8,"crab_pot":6, "barrel": 4, "crate": 4}
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
 const HARD := ["clay", "stone", "furnace", "spike_trap"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
@@ -48,6 +48,8 @@ var my_pid := ""    # unter dieser Kennung kennt einen der Server
 var sent := []      # wen das eigene Bündnis gerade eingeladen hat, Peer-Nummern
 var things := {}
 var traps := {}
+var crab_pot_markers:Array=[] # authoritative own-crew map positions, including sleeping islands
+var _pot_sent:Dictionary={}
 var trap_t := 0.0
 var bar_tables:={}
 var bar_counters:={}
@@ -481,6 +483,8 @@ func _clear() -> void:
 	dead_crabs.clear()
 	slain.clear()
 	waiting.clear()
+	crab_pot_markers.clear()
+	_pot_sent.clear()
 	battle.clear()
 	for f in flags.values():
 		f.queue_free()
@@ -1695,6 +1699,7 @@ func _kit() -> Dictionary:
 
 ## look: gewünschtes Aussehen. Ist es leer, gilt das gespeicherte, bis 0.5.1 nur die Nummer der Figur
 func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> void:
+	_pot_sent.erase(id)
 	pname = _clean(pname, 16, "Spieler")
 	for s in stats.values():
 		if s.pid == pid and not pid.begins_with("konto:"):   # dieselbe Kennung zweimal, zum Beispiel zwei Fenster auf einem Rechner
@@ -2523,6 +2528,7 @@ func _physics_process(dt: float) -> void:
 			_grow()
 			_dismiss()
 			_watch()
+			_send_crab_pots()
 			_night_skeletons()
 			_salt_giants()
 			_discover()
@@ -2549,6 +2555,63 @@ func _physics_process(dt: float) -> void:
 	if sync_t <= 0.0:
 		sync_t = 0.05
 		_send_state()
+
+# Map records include sleeping islands; clients only receive their crew's markers.
+func _send_crab_pots()->void:
+	if not is_server:return
+	var by_crew:Dictionary={}
+	for t:Thing in things.values():
+		if t.type=="crab_pot":
+			by_crew.get_or_add(t.crew,[]).append([t.id,t.position,float(t.data.get("laid",clock))])
+	var records:Array=waiting.values()
+	for island in isles:records.append_array(island.stored)
+	for d in records:
+		if d[1]=="crab_pot" and not things.has(d[0]):
+			var list:Array=by_crew.get_or_add(d[7],[])
+			if not list.any(func(e):return e[0]==d[0]):list.append([d[0],d[2],float(d[6].get("laid",clock))])
+	for id in _pot_sent.keys():
+		if not stats.has(id):_pot_sent.erase(id)
+	for id in stats:
+		var list:Array=by_crew.get(stats[id].crew,[])
+		if not _pot_sent.has(id) or _pot_sent[id]!=list:
+			_pot_sent[id]=list.duplicate(true)
+			_one(id,"cl_crab_pots",[list])
+
+@rpc("authority","reliable")
+func cl_crab_pots(list:Array)->void:
+	crab_pot_markers=list
+
+static func pot_roll(random:RandomNumberGenerator)->int:
+	return random.randi_range(1,Catalog.POT_MAX) if random.randf()<Catalog.POT_CHANCE else 0
+
+func _collect_pot(id:int,t:Thing)->void:
+	if t.crew!=stats[id].crew:
+		_tell(id,"Diese Krabbenfalle gehört einem anderen Bündnis.")
+		return
+	if clock<float(t.data.get("laid",clock))+Catalog.DAY:
+		_tell(id,"Die Krabbenfalle ist noch nicht bereit. Warte einen Spieltag.")
+		return
+	# Roll just once, even if the player needs to free inventory space.
+	var count:int=int(t.data.get("catch",-1))
+	if count<0:
+		count=pot_roll(rng)
+		var state:Dictionary=t.data.duplicate()
+		state["catch"]=count
+		_set_data(t.id,state)
+		save()
+	var inv:Inv=stats[id].inv
+	var before:=inv.slots.duplicate(true)
+	if inv.add("crab_pot",1)>0 or (count>0 and inv.add("crab_raw",count)>0):
+		inv.slots=before
+		_tell(id,"Mach Platz für Falle und Fang im Rucksack.")
+		return
+	_all("cl_gone",[t.id,false])
+	_send_inv(id)
+	_one(id,"cl_got",["crab_pot",1])
+	if count>0:_one(id,"cl_got",["crab_raw",count])
+	_tell(id,"Krabbenfalle eingeholt: %d Krabben. Du kannst sie erneut auslegen."%count)
+	_send_crab_pots()
+	save()
 
 func _trap_tick()->void:
 	if not is_server:return
@@ -3748,7 +3811,8 @@ func _raid(id: int, t: Thing, sel: int) -> void:
 			if e != item:   # was über dem Feuer hing
 				_give(id, e, 1)
 	_loot(id, back)
-	if t.type=="spike_trap":save()
+	if t.type=="crab_pot":_send_crab_pots()
+	if t.type in ["spike_trap","crab_pot"]:save()
 
 func _cost(item: String) -> Dictionary:
 	for r in Catalog.RECIPES:
@@ -4216,6 +4280,8 @@ func srv_use(tid: int, sel: int) -> void:
 	var s: Dictionary = stats[id]
 	var item := _held(id, sel)
 	match t.def.kind:
+		"crab_pot":
+			_collect_pot(id,t)
 		"pickup":
 			_all("cl_gone", [tid, false])
 			_give(id, t.def.item, int(t.hp))
@@ -4392,7 +4458,7 @@ func ship_spot(p: Vector3) -> Dictionary:
 	return {"pos": Vector3(d.x, Terrain.WATER + Catalog.SHIP_LAND, d.z), "yaw": PI / 2 - a, "parent": 0}
 
 func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vector3, crew := 0, fit := PackedVector2Array(), actor:=0) -> String:
-	if type=="spike_trap" and (navy_at(pos) or navy_at(who) or neutral_at(pos) or neutral_at(who)):
+	if type in ["spike_trap","crab_pot"] and (navy_at(pos) or navy_at(who) or neutral_at(pos) or neutral_at(who)):
 		return "In geschützten Gebieten sind Fallen nicht erlaubt."
 	if (navy_at(pos) or navy_at(who)) and not (navy_at(pos) and navy_at(who) and can_edit_harbor(actor)):
 		return "Nur Administratoren dürfen Marineinseln umbauen."
@@ -4404,6 +4470,25 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 	# verlangt weiterhin festen, trockenen Boden an der Oberfläche.
 	if type not in Palisade.TYPES and (isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x, pos.z, 0.0 if type in PLACED else 1.5)):
 		return "Der Eingang zum Stollen muss frei bleiben."
+	if type=="crab_pot":
+		if pos.distance_to(who)>6.0:return "Zu weit weg."
+		var bottom:=height(pos.x,pos.z)
+		var depth:=Terrain.WATER-bottom
+		if depth<.65 or depth>2.8 or absf(pos.y-bottom)>.3:return "Krabbenfallen brauchen 0,65 bis 2,8 m tiefes Küstenwasser."
+		for x in [-.42,.42]:
+			for z in [-.28,.28]:
+				var q:=pos+Vector3(x,0,z).rotated(Vector3.UP,yaw)
+				if absf(height(q.x,q.z)-bottom)>.25:return "Der Meeresboden ist zu steil."
+		for t:Thing in things.values():
+			if t.type=="crab_pot" and Vector2(t.position.x-pos.x,t.position.z-pos.z).length()<1.25:return "Hier steht schon eine Krabbenfalle."
+		var shape:=BoxShape3D.new()
+		shape.size=Vector3(.9,.5,.66)
+		var query:=PhysicsShapeQueryParameters3D.new()
+		query.shape=shape
+		query.transform=Transform3D(Basis(Vector3.UP,yaw),pos+Vector3.UP*.3)
+		query.collision_mask=Catalog.L_PROP|Catalog.L_STRUCT
+		if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():return "Hier steht etwas im Weg."
+		return ""
 	if type=="spike_trap":
 		if pos.distance_to(who)>6.0:return "Zu weit weg."
 		var ground:=height(pos.x,pos.z)
@@ -4461,6 +4546,9 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 	var id := _acting()
 	if id == 0 or not pos.is_finite() or not is_finite(yaw) or not (type in Catalog.BUILD_BAR or type in Catalog.STONES + Catalog.CLAYS or type in PLACED + ["ship"]):
 		return
+	if type=="crab_pot":
+		if aboard(id) or not crews.has(stats[id].crew):return
+		parent=0
 	if type=="spike_trap":
 		if aboard(id) or boat_of(id)!=null or not crews.has(stats[id].crew):return
 		parent=0
@@ -4512,6 +4600,9 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		pos.y=Palisade.ground(self,pos,yaw).y
 		var faces:=Palisade.foundation(self,pos,yaw,type)
 		if not faces.is_empty():data={"earth_fill":faces}
+	if type=="crab_pot":
+		pos.y=height(pos.x,pos.z)
+		data={"laid":clock}
 	if type=="spike_trap":pos.y=height(pos.x,pos.z)
 	if type == "boat":
 		pos.y = Catalog.BOAT_Y
@@ -4527,7 +4618,8 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and ShipDeck.gap(pos, yaw, t.position) < 1.0):
 			_all("cl_gone", [t.id, false])
 	_spawn(type, pos, yaw, parent, 1.0, data, 0 if neutral_at(pos) else stats[id].crew)
-	if neutral_at(pos) or type in Palisade.TYPES or type=="spike_trap":save()
+	if type=="crab_pot":_send_crab_pots()
+	if neutral_at(pos) or type in Palisade.TYPES or type in ["spike_trap","crab_pot"]:save()
 	if type == "h_floor":
 		_unearth()
 	if type == "ship":
@@ -4557,6 +4649,9 @@ func srv_demolish(tid: int) -> void:
 		save()
 		return
 	if t.def.kind=="node":return
+	if t.type=="crab_pot":
+		_collect_pot(id,t)
+		return
 	if t.type=="spike_trap" and t.crew!=stats[id].crew and not can_edit_harbor(id):
 		_tell(id,"Fremde Fallen schlägst du mit der Spitzhacke ein.")
 		return
@@ -4852,7 +4947,7 @@ func srv_admin_remove(kind:String,tid:int)->void:
 				_all("cl_gone",[tid,false])
 			elif o.def.kind=="navy_build":srv_navy_remove(tid)
 			elif o.def.kind=="build":_tear(tid)
-			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat","trap"]:
+			elif o.def.kind in ["node","chest","deco","spring","fire","desk","furnace","box","pickup","boat","trap","crab_pot"]:
 				if o.type=="boat" and not o.data.is_empty():return
 				_all("cl_gone",[tid,false])
 			save()

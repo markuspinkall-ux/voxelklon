@@ -44,6 +44,10 @@ func _ready() -> void:
 	super()
 	home = position
 	hp = HITS[kind]
+	if kind=="komodo" and anim and anim.has_animation("walk"):
+		anim.get_animation("walk").loop_mode=Animation.LOOP_LINEAR
+		anim.play("walk")
+		anim.speed_scale=0.0
 
 func _model() -> String:
 	return kind
@@ -52,8 +56,12 @@ func _animate(moved: float, dt: float) -> void:
 	bite_t = maxf(0.0, bite_t - dt)
 	if anim == null or dead:
 		return
-	if kind in ["goat","komodo","doberman"]:
-		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.25 else (.0 if kind=="komodo" else .45)
+	if kind=="komodo":
+		if anim.current_animation!="walk" and anim.has_animation("walk"):anim.play("walk")
+		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.15 else 0.0
+		return
+	if kind in ["goat","doberman"]:
+		anim.speed_scale=clampf(moved/1.7,.35,1.8) if moved>.25 else .45
 		return
 	if kind == "snake":
 		anim.speed_scale = 0.35 + moved * 1.6

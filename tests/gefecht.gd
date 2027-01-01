@@ -211,10 +211,28 @@ func _fight() -> void:
 		p._use_deck()
 	check(s.data.leaks.is_empty() and Battle.supplies(s,"wood") == wood_stock - leaks * Battle.PATCH, "Alle Lecks mit Holz geflickt")
 	check(Battle.hull(s) == Battle.HULL and s.net_speed > 3.0, "Rumpf während der Fahrt repariert")
+	# Drain in sheltered water: open-sea breakers can legitimately refill a
+	# repaired ship (tested in wellen.gd), so the maximum-speed assertion
+	# needs a deterministic, calm anchorage rather than disabling waves.
+	var calm_pos:=Vector3.INF
+	var calm_yaw:=0.0
+	for coast_offset in range(15,51,5):
+		for step in 36:
+			var a:=step*TAU/36.0
+			var q:Vector2=g.home.mid+Vector2.from_angle(a)*(float(g.home.form.get("radius",70.0))+coast_offset)
+			var pos:=Vector3(q.x,Catalog.SHIP_Y,q.y)
+			var yaw:=PI/2-a
+			if Waves.open(pos.x,pos.z)==0.0 and g.ship_room(pos,yaw,s)>.2 and not g.zones.inside(pos):
+				calm_pos=pos
+				calm_yaw=yaw
+				break
+		if calm_pos.is_finite():break
+	check(calm_pos.is_finite(),"Ruhiger, tiefer Ankerplatz zum Abpumpen gefunden")
+	if calm_pos.is_finite():g.cl_halt(s.id,calm_pos,calm_yaw)
 	w = s.data.water
 	await wait(5.0)
 	check(s.data.water < w, "Das Wasser läuft ab")
-	await wait(45.0)
+	await wait(46.0)
 	check(s.data.water == 0.0 and g.ship_limit(s) == Catalog.SHIP_SPEED, "Trocken und wieder schnell")
 	# Niemand flickt: Das Schiff sinkt
 	g._halt(s)
