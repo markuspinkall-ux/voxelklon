@@ -56,7 +56,7 @@ static func supplies(s: Thing,item: String) -> int:
 	var n:=0
 	var stores:Array=[s.data.get("store",[])]
 	for box in s.data.get("boxes",[]):
-		if Crate.kind(box)!="brine_barrel":stores.append(box[3])
+		if Crate.kind(box)=="box":stores.append(box[3])
 	for store in stores:
 		for e in store:
 			if e!=null and e[0]==item:
@@ -70,7 +70,7 @@ static func spend_supply(s:Thing,item:String,n:int) -> Dictionary:
 	var boxes:Array=s.data.get("boxes",[]).duplicate(true)
 	var stores:Array=[store]
 	for box in boxes:
-		if Crate.kind(box)!="brine_barrel":stores.append(box[3])
+		if Crate.kind(box)=="box":stores.append(box[3])
 	for cells in stores:
 		for i in cells.size():
 			if n<=0:

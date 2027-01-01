@@ -92,12 +92,71 @@ static func model(type:String)->Node3D:
 static func ground(game:Game,p:Vector3,yaw:float)->Vector2:
 	var high:float=-INF
 	var low:float=INF
-	for x in [-1.42,-.75,0,.75,1.42]:
-		var q:=p+Vector3(x,0,0).rotated(Vector3.UP,yaw)
-		var h:=game.height(q.x,q.z)
-		high=maxf(high,h)
-		low=minf(low,h)
+	for x in range(-6,7):
+		for z in [-.25,0.0,.25]:
+			var q:=p+Vector3(x*.25,0,z).rotated(Vector3.UP,yaw)
+			var h:=game.height(q.x,q.z)
+			high=maxf(high,h)
+			low=minf(low,h)
 	return Vector2(low,high)
+
+## Build a local, walkable earth fill beneath the level panel. It is stored with
+## the fence, not carved into the mine roof or neighbouring foundations.
+## End faces meet adjacent modules, while the sides taper into the existing ground.
+static func foundation(game:Game,p:Vector3,yaw:float,type:String)->PackedVector3Array:
+	var heights:=ground(game,p,yaw)
+	if heights.y-heights.x<.06:return PackedVector3Array()
+	var apron:=clampf((heights.y-heights.x)/.65+.45,.75,3.5) if type=="h_palisade_gate" else .85
+	var rows:=ceili(apron/.25)
+	var cols:=12
+	var pts:=PackedVector3Array()
+	var fill:=PackedByteArray()
+	for iz in range(-rows,rows+1):
+		var z:=float(iz)*apron/rows
+		for ix in range(cols+1):
+			var x:=-1.5+float(ix)*3.0/cols
+			var q:=p+Vector3(x,0,z).rotated(Vector3.UP,yaw)
+			var h:=game.height(q.x,q.z)-p.y
+			var level:=0.0 if absf(z)<=.30 else lerpf(0.0,minf(h,-.025),clampf((absf(z)-.30)/(apron-.30),0.0,1.0))
+			var added:bool=level>h+.025 and absi(iz)<rows
+			pts.append(Vector3(x,maxf(h-.025,level) if added else h-.025,z))
+			fill.append(int(added))
+	var faces:=PackedVector3Array()
+	var stride:=cols+1
+	for z in rows*2:
+		for x in cols:
+			var a:=z*stride+x
+			var b:=a+1
+			var c:=a+stride
+			var d:=c+1
+			if fill[a] or fill[b] or fill[c]:
+				faces.append_array([pts[a],pts[b],pts[c]])
+			if fill[b] or fill[c] or fill[d]:
+				faces.append_array([pts[b],pts[d],pts[c]])
+	return faces
+
+static var earth:StandardMaterial3D
+static func foundation_model(faces:PackedVector3Array)->MeshInstance3D:
+	if earth==null:
+		earth=StandardMaterial3D.new()
+		earth.albedo_texture=load("res://textures/sand.jpg")
+		earth.albedo_color=Color(.45,.34,.23)
+		earth.normal_enabled=true
+		earth.normal_texture=load("res://textures/sand_n.jpg")
+		earth.normal_scale=.7
+		earth.roughness=1.0
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v in faces:
+		st.set_uv(Vector2(v.x,v.z)*.65+Vector2(0,v.y*.25))
+		st.add_vertex(v)
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh:=MeshInstance3D.new()
+	mesh.name="LeveledEarth"
+	mesh.mesh=st.commit()
+	mesh.material_override=earth
+	return mesh
 
 static func aim(game:Game,type:String,from:Vector3,dir:Vector3,hit:Vector3,yaw:float)->Dictionary:
 	# Snap to either end of a neighbouring panel, both straight and around corners.
@@ -133,7 +192,8 @@ static func _poly(p:Vector3,yaw:float)->PackedVector2Array:
 static func check(game:Game,p:Vector3,yaw:float)->String:
 	var g:=ground(game,p,yaw)
 	if g.x<Terrain.WATER+.2:return "Die Palisade braucht trockenes Land."
-	if g.y-g.x>.40 or absf(p.y-g.y)>.16:return "Hier ist das Gelände zu uneben."
+	if absf(p.y-g.y)>.16:return "Die Palisade muss auf dem Gelände stehen."
+	if game.isle_of(p).inside_mine(p):return "Im Stollen kann keine Palisade gebaut werden."
 	for t in game.things.values():
 		if absf(t.position.y-p.y)>3.0 or t.position.distance_to(p)>5.0:continue
 		if t.type in TYPES:

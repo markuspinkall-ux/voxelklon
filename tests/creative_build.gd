@@ -31,10 +31,10 @@ func _ready()->void:
 	check(gate.door_shape!=null and not gate.door_shape.disabled,"Geschlossenes Tor blockiert Durchgang")
 	g.srv_use(gate.id,0)
 	await wait(.2)
-	check(gate.data==true and gate.door_shape.disabled,"E öffnet Tor und Durchgang")
+	check(gate.door_open() and gate.door_shape.disabled,"E öffnet Tor und Durchgang")
 	g.srv_use(gate.id,0)
 	await wait(.2)
-	check(gate.data==false and not gate.door_shape.disabled,"E schließt Tor")
+	check(not gate.door_open() and not gate.door_shape.disabled,"E schließt Tor")
 	g.srv_admin_mode(true)
 	var panel:AdminPanel=main.hud.admin_panel
 	panel.open(false)
@@ -62,6 +62,7 @@ func _ready()->void:
 	await wait(.2)
 	check(not panel.hotbar.visible and inv().slots==original,"Normales Inventar unverändert zurück")
 	_mine_fence()
+	_slope_fence()
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(1,fails))
 
@@ -87,3 +88,31 @@ func _mine_fence() -> void:
 	check(g.check_place("h_palisade",inside,yaw,0,inside)!="","Im unterirdischen Gang weiterhin kein Zaun")
 	var mouth:=t.mine_spot(Vector3(0,0,4.5))
 	check(g.check_place("h_floor",mouth,yaw,0,mouth)!="","Andere Gebäude am Mineneingang weiterhin gesperrt")
+
+
+func _slope_fence() -> void:
+	var pos:=Vector3.ZERO
+	for i in 2000:
+		var q:=g.terrain.coast_at(i*.37,-12.0-(i%24))
+		var h:=Palisade.ground(g,q,0)
+		q.y=h.y
+		if h.y-h.x>.45 and h.y-h.x<2.0 and g.check_place("h_palisade",q,0,0,q)=="":
+			pos=q
+			break
+	check(pos!=Vector3.ZERO,"Unebener Bauplatz mit über 45 cm Höhenunterschied")
+	if pos==Vector3.ZERO:return
+	have({"wood":32,"rope":8,"ore":4})
+	put(pos+Vector3.UP)
+	g.srv_place("h_palisade_gate",pos,0,0,0)
+	var gates:=only("h_palisade_gate").filter(func(t):return t.position.distance_to(pos)<.1)
+	check(gates.size()==1,"Tor auch am Hang baubar")
+	if gates.is_empty():return
+	var gate:Thing=gates[0]
+	check(gate.data is Dictionary and not gate.data.get("earth_fill",PackedVector3Array()).is_empty(),"Lokaler Erdausgleich gespeichert")
+	if not gate.data is Dictionary:return
+	var faces:PackedVector3Array=gate.data.earth_fill
+	check(faces.size()%3==0 and gate.find_children("*","CollisionShape3D",true,false).any(func(c):return c.shape is ConcavePolygonShape3D),"Erdfundament mit Kollision")
+	g.srv_use(gate.id,0)
+	check(gate.door_open() and gate.data.earth_fill==faces,"Tor öffnet ohne Verlust des Erdfundaments")
+	g.srv_use(gate.id,0)
+	check(not gate.door_open() and bytes_to_var(var_to_bytes(gate.data))==gate.data,"Tor schließt und Fundament bleibt serialisierbar")

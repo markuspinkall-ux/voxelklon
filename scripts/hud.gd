@@ -574,6 +574,7 @@ func _tip(item: String) -> void:
 var store_box: VBoxContainer
 var store_title: Label
 var store_grid: GridContainer
+var store_type:="box"
 var store_nr := 0        # welche Kiste offen ist, siehe Player.opened
 
 ## Etwas in die offene Kiste legen oder herausnehmen
@@ -617,9 +618,10 @@ func open_store(nr := 0) -> void:
 	elif nr<0 and game.big:
 		var k:=Crate.find(game.big,-nr)
 		if k>=0:type=Crate.kind(game.big.data.boxes[k])
+	store_type=type
 	var brine:=type==Crate.BRINE
-	store_title.text = "Salzlakefass – 20 Plätze, nur Lebensmittel" if brine else ("Vorratskiste" if nr==0 else "Holzkiste")
-	store_grid.columns=10 if brine else 9
+	store_title.text = "Kajütenofen – Holz | Rohkost | Gebraten" if type==Crate.STOVE else "Salzlakefass – 20 Plätze, nur Lebensmittel" if brine else ("Vorratskiste" if nr==0 else "Holzkiste")
+	store_grid.columns=3 if type==Crate.STOVE else 10 if brine else 9
 	for i in store_cells.size():
 		store_cells[i].visible=i<Crate.capacity(type)
 	store_box.visible = true
@@ -1314,6 +1316,8 @@ func _process(_dt: float) -> void:
 		if store == null:
 			open_bag(false)
 		else:
+			if store_type==Crate.STOVE:
+				store_title.text="Kajütenofen – Holz | Rohkost | Gebraten\n"+("Heizt – 12 s pro Portion" if Crate.stove_active(store) else "Wartet auf Holz, Rohkost oder freien Ausgabeslot")
 			for i in store_cells.size():
 				store_cells[i].put(store[i] if i < store.size() else null)
 	if not p.opened.is_connected(open_store):
@@ -1527,7 +1531,7 @@ func _hint(p: Player) -> String:
 			"box": return "E  %s öffnen, X  einpacken" % t.def.name
 			"furnace": return "E  am Ofen herstellen: Spaten, Eimer, Säbel, Harpune, Enterhaken, Bleikugeln"
 			"chest": return "E  Truhe öffnen" if t.data == null else "Schon geplündert"
-			"build": return ("E  Tür %s" % ("schließen" if t.data == true else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
+			"build": return ("E  Tür %s" % ("schließen" if t.door_open() else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
 			"hammock": return "E  schlafen, danach wachst du immer hier auf"
 			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"

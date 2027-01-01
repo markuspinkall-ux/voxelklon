@@ -38,7 +38,7 @@ var zones: Zones
 const CREW_MAX := 6
 const PATIENCE := 120.0   # so lange gilt eine Einladung
 ## Schläge mit der Spitzhacke, bis etwas Gebautes bricht. Anderes Werkzeug und die Faust brauchen dreimal so lange.
-const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "barrel": 4, "crate": 4}
+const TOUGH := {"wood": 8, "clay": 14, "stone": 24, "fire": 4, "hammock": 3, "desk": 6, "furnace": 16, "boat": 8, "box": 8, "brine_barrel":8, "cabin_stove":16, "barrel": 4, "crate": 4}
 const FLOTSAM := ["barrel", "crate"]   # angeschwemmt, lässt sich aufschlagen
 const HARD := ["clay", "stone", "furnace"]   # da hilft nur die Spitzhacke
 const HEAL := 120.0        # so lange nach dem letzten Schlag ist alles wieder heil
@@ -2891,6 +2891,16 @@ func cl_hurt(from: Vector3) -> void:
 
 func _fires(dt: float) -> void:
 	for t in things.values():
+		if t.type=="ship":
+			var boxes:Array=t.data.get("boxes",[])
+			var changed:=false
+			for b in boxes:
+				if Crate.kind(b)==Crate.STOVE:
+					changed=Crate.stove_tick(b,dt) or changed
+			if changed:
+				battle._change(t,{"boxes":boxes})
+				_all("cl_sound",["done",t.position])
+			continue
 		if t.def.kind != "fire" or not t.data is Array:
 			continue
 		for i in t.data.size():
@@ -3659,7 +3669,17 @@ func srv_box(nr: int, op: String, i: int) -> void:
 		return
 	var boxes: Array = s.data.boxes.duplicate(true)
 	var type:=Crate.kind(boxes[k])
+	if boxes[k][1].y>3.0 and not Crate.cabin(players[id].deck):return
 	boxes[k][3].resize(Crate.capacity(type))
+	if type==Crate.STOVE:
+		if not Crate.stove_move(inv,boxes[k][3],op,i):
+			_tell(id,"Holz in das erste Fach, rohe Lebensmittel in das zweite Fach.")
+			return
+		# Changing the raw food restarts its cooking cycle.
+		if boxes[k][3][1]!=s.data.boxes[k][3][1]:boxes[k][5]=0.0
+		battle._change(s,{"boxes":boxes})
+		_send_inv(id)
+		return
 	if not Crate.accepts(type,mine_):
 		_tell(id,"Lebensmittel gehören ins Salzlakefass." if Crate.food(mine_) else "Ins Salzlakefass passen nur Lebensmittel.")
 		return
@@ -3679,12 +3699,12 @@ func srv_box_down(pos: Vector3, yaw: float, sel: int) -> void:
 	if not Crate.can_place_on_deck(type,deck) or deck.distance_to(pos)>3.0:
 		return
 	if Crate.cabin(deck):
-		var socket:=Crate.cabin_spot(pos)
+		var socket:=Crate.cabin_spot(pos,type)
 		if pos.distance_to(socket)>.15 or deck.distance_to(socket)>3.0:return
 		pos=socket
 	else:
 		pos.y = ShipDeck.HOLD
-	yaw = snappedf(yaw, PI / 2)
+	yaw = 0.0 if type==Crate.STOVE else snappedf(yaw, PI / 2)
 	var why := Crate.room(s, pos, yaw,type)
 	if why != "":
 		_tell(id, why)
@@ -3698,7 +3718,8 @@ func srv_box_down(pos: Vector3, yaw: float, sel: int) -> void:
 	var slots:=[]
 	slots.resize(Crate.capacity(type))
 	var entry:=[nr,pos,yaw,slots]
-	if type==Crate.BRINE:entry.append(type)
+	if type in [Crate.BRINE,Crate.STOVE]:entry.append(type)
+	if type==Crate.STOVE:entry.append(0.0)
 	boxes.append(entry)
 	battle._change(s, {"boxes": boxes})
 	_all("cl_sound", ["build", s.to_global(pos)])
@@ -3713,6 +3734,7 @@ func srv_box_up(nr: int, smash: bool, sel: int) -> void:
 		return
 	var boxes: Array = s.data.boxes.duplicate(true)
 	var pos: Vector3 = boxes[k][1]
+	if pos.y>3.0 and not Crate.cabin(players[id].deck):return
 	var type:=Crate.kind(boxes[k])
 	if not smash:
 		if not Crate.empty(boxes[k][3]):
@@ -4026,7 +4048,12 @@ func srv_use(tid: int, sel: int) -> void:
 			if t.def.has("door") and foreign(t, s.crew):
 				_tell(id, "Abgeschlossen. Mit der Spitzhacke kommst du hinein.")
 			elif t.def.has("door"):
-				_set_data(tid, t.data != true)
+				if t.data is Dictionary:
+					var state:Dictionary=t.data.duplicate()
+					state["open"]=not t.door_open()
+					_set_data(tid,state)
+				else:
+					_set_data(tid,not t.door_open())
 				_all("cl_sound", ["build", t.position])
 		"spring":
 			if not _fill(id, sel):
@@ -4282,6 +4309,10 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		data = h.data
 	if not fit.is_empty():
 		data = {"fit": fit}
+	if type in Palisade.TYPES:
+		pos.y=Palisade.ground(self,pos,yaw).y
+		var faces:=Palisade.foundation(self,pos,yaw,type)
+		if not faces.is_empty():data={"earth_fill":faces}
 	if type == "boat":
 		pos.y = Catalog.BOAT_Y
 	if type in PLACED:
@@ -4296,7 +4327,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 		if (t.def.has("soft") and flat < 2.0) or (type == "ship" and t.def.kind in ["node", "deco"] and ShipDeck.gap(pos, yaw, t.position) < 1.0):
 			_all("cl_gone", [t.id, false])
 	_spawn(type, pos, yaw, parent, 1.0, data, 0 if neutral_at(pos) else stats[id].crew)
-	if neutral_at(pos):save()
+	if neutral_at(pos) or type in Palisade.TYPES:save()
 	if type == "h_floor":
 		_unearth()
 	if type == "ship":
@@ -4487,6 +4518,10 @@ func srv_admin_build(type:String,pos:Vector3,yaw:float,parent:int,gap:=Vector3.I
 		_tell(id,why)
 		return
 	var data=null if fit.is_empty() else {"fit":fit}
+	if type in Palisade.TYPES:
+		pos.y=Palisade.ground(self,pos,yaw).y
+		var faces:=Palisade.foundation(self,pos,yaw,type)
+		if not faces.is_empty():data={"earth_fill":faces}
 	_spawn(type,pos,yaw,parent,1.0,data,0 if neutral_at(pos) or navy_at(pos) else stats[id].crew)
 	save()
 

@@ -70,13 +70,17 @@ func _ready() -> void:
 		g.srv_box_up(nr,false,0)
 		check(s.data.boxes.is_empty() and inv().count("brine_barrel")==1,"Leeres Fass wieder einpackbar")
 	_cabin(s)
+	_stove(s)
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(1,fails))
 
 
 func _cabin(s: Thing) -> void:
 	have({"brine_barrel":3})
-	for q in Crate.CABIN_BRINE:
+	for i in Crate.CABIN_BRINE.size():
+		var q:Vector3=Crate.CABIN_BRINE[i]
+		var marker:=s.inside.get_node("BrineSlot%d"%i) as Node3D
+		check(marker.visible,"Freier Kajütenstellplatz sichtbar")
 		inv().add("coconut",4)
 		p.deck=Vector3(q.x*.45,q.y,q.z)
 		check(Crate.can_place_on_deck(Crate.BRINE,p.deck),"Salzlakefass in der Kapitänskajüte baubar")
@@ -84,6 +88,7 @@ func _cabin(s: Thing) -> void:
 		var boxes:Array=s.data.get("boxes",[])
 		var entry:=boxes.filter(func(b):return b[1]==q)
 		check(entry.size()==1,"Fass am eigenen Kajütenstellplatz")
+		check(not marker.visible,"Markierung bei belegtem Fass ausgeblendet")
 		if entry.is_empty():continue
 		var nr:int=entry[0][0]
 		check(Crate.facing(s,p.deck,(q-p.deck).normalized())==nr,"Fass vom Gang sichtbar und benutzbar")
@@ -95,3 +100,36 @@ func _cabin(s: Thing) -> void:
 	check(s.data.boxes.size()==2 and inv().count("brine_barrel")==1,"Genau zwei zusätzliche Fässer in der Kajüte")
 	p.deck=Vector3(0,6.6,-5.55)
 	check(not Crate.can_place_on_deck(Crate.BRINE,p.deck) and Crate.facing(s,p.deck,Vector3.LEFT)==0,"Oberdeck hat keinen Zugriff auf die Kajütenfässer")
+
+func _stove(s:Thing)->void:
+	var marker:=s.inside.get_node("StoveSlot") as Node3D
+	check(marker.visible,"Kajütenofen markiert")
+	have({"wood":10,"ore":20,"powder":5})
+	craft(Crate.STOVE)
+	check(inv().count(Crate.STOVE)==1 and inv().count("wood")==0 and inv().count("ore")==0 and inv().count("powder")==0,"Ofenrezept stimmt")
+	p.deck=Crate.CABIN_STOVE+Vector3(0,0,1.1)
+	g.srv_box_down(Crate.CABIN_STOVE,0,hold(Crate.STOVE))
+	var boxes:Array=s.data.get("boxes",[])
+	var ovens:=boxes.filter(func(b):return Crate.kind(b)==Crate.STOVE)
+	check(ovens.size()==1 and not marker.visible,"Ofen auf seinem Stellplatz gebaut")
+	if ovens.is_empty():return
+	var id:int=ovens[0][0]
+	have({"wood":2,"fish_raw":3,"stone":1})
+	g.srv_box(-id,"in",hold("fish_raw"))
+	g.srv_box(-id,"in",hold("stone"))
+	var oven:Array=s.data.boxes[Crate.find(s,id)]
+	check(oven[3][0]==null and oven[3][1]==["fish_raw",3] and oven[3][2]==null and inv().count("stone")==1,"Ofen nimmt nur Holz und Rohkost")
+	g._fires(Crate.COOK_SECONDS)
+	check(oven[3][1]==["fish_raw",3] and oven[3][2]==null,"Ohne Holz kein Braten")
+	g.srv_box(-id,"in",hold("wood"))
+	check(Battle.supplies(s,"wood")==0,"Brennholz ist kein Reparaturmaterial")
+	g._fires(Crate.COOK_SECONDS)
+	oven=s.data.boxes[Crate.find(s,id)]
+	check(oven[3]==[["wood",1],["fish_raw",2],["fish_cooked",1]],"Erste Portion verbraucht genau ein Holz")
+	g._fires(Crate.COOK_SECONDS)
+	oven=s.data.boxes[Crate.find(s,id)]
+	check(oven[3]==[null,["fish_raw",1],["fish_cooked",2]],"Holzvorrat reicht automatisch für weitere Portion")
+	g._fires(Crate.COOK_SECONDS)
+	check(oven[3][2]==["fish_cooked",2],"Nach Brennstoffende stoppt der Ofen")
+	g.srv_box(-id,"out",2)
+	check(inv().count("fish_cooked")==2,"Gebratenes Essen entnehmbar")

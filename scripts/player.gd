@@ -1287,11 +1287,11 @@ func find_spot(type: String) -> Dictionary:
 	if game.aboard(peer):   # unter Deck
 		var way_ := game.big.global_basis.inverse() * -cam.global_basis.z
 		var in_ship := deck + Vector3(way_.x, 0, way_.z).normalized() * 1.25
-		if Crate.cabin(deck) and type==Crate.BRINE:
-			in_ship=Crate.cabin_spot(in_ship)
+		if Crate.cabin(deck) and type in [Crate.BRINE,Crate.STOVE]:
+			in_ship=Crate.cabin_spot(in_ship,type)
 		else:
 			in_ship.y = ShipDeck.HOLD
-		var side := snappedf(atan2(-way_.x, -way_.z) + turn, PI / 2)
+		var side := 0.0 if type==Crate.STOVE else snappedf(atan2(-way_.x, -way_.z) + turn, PI / 2)
 		return {"pos": game.big.to_global(in_ship), "yaw": game.big.rotation.y + side, "parent": 0, "deck": in_ship, "side": side, "why": "Zu weit weg." if in_ship.distance_to(deck)>3.0 else Crate.room(game.big, in_ship, side,type)}
 	var from := cam.global_position
 	var dir := -cam.global_basis.z

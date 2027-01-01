@@ -8,7 +8,7 @@ var name_edit: LineEdit
 var tag: Label
 var big: Control
 var doll: Node3D           # die große Figur
-var angle := 180.0
+var angle := 0.0
 var rows: VBoxContainer
 
 func _ready() -> void:
@@ -28,7 +28,7 @@ func _ready() -> void:
 	big.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			angle += e.relative.x * 0.6
-			doll.rotation_degrees.y = angle)
+			doll.rotation_degrees.y = preview_yaw(look) + angle)
 	add_child(big)
 	doll = big.get_meta("figure")
 	tag = _text("", 28, 26, 66)
@@ -101,7 +101,7 @@ func choose(key: String, value) -> void:
 		look = Figure.clean(look)
 	var old := doll
 	doll = Figure.build(look)
-	doll.rotation_degrees.y = angle
+	doll.rotation_degrees.y = preview_yaw(look) + angle
 	old.get_parent().add_child(doll)
 	Figure.preview_idle(doll,look)
 	big.set_meta("figure",doll)
@@ -174,6 +174,10 @@ func _close() -> void:
 
 ## Eine Figur vor durchsichtigem Hintergrund: ganz auf einem Holzpodest oder nur der Kopf (face).
 ## Hut- und Profilbilder werden einmal gezeichnet; Modellauswahl-Kacheln sind animiert.
+static func preview_yaw(look_:Dictionary)->float:
+	# Anne's original rig faces +Z; the other four face -Z.
+	return 0.0 if look_.model=="pirate_woman" else 180.0
+
 static func stage(look_: Dictionary, size_: Vector2, face := false, animate_face := false) -> SubViewportContainer:
 	var box := SubViewportContainer.new()
 	box.stretch = true
@@ -195,8 +199,13 @@ static func stage(look_: Dictionary, size_: Vector2, face := false, animate_face
 	sun.rotation_degrees = Vector3(-35, 35, 0)
 	sun.shadow_enabled = not face
 	view.add_child(sun)
+	var fill:=DirectionalLight3D.new()
+	fill.light_color=Color(.83,.88,1.0)
+	fill.light_energy=.45
+	fill.rotation_degrees=Vector3(-18, -28, 0)
+	view.add_child(fill)
 	var f := Figure.build(look_)
-	f.rotation_degrees.y = 180.0
+	f.rotation_degrees.y = preview_yaw(look_)
 	view.add_child(f)
 	box.set_meta("figure", f)
 	box.set_meta("model", look_.model)
