@@ -1,0 +1,40 @@
+name: Schiff 0.21.10 Ingame-Fotos
+on:
+  pull_request:
+    paths:
+      - tests/ship_preview_02110.gd
+      - .github/workflows/ship-screenshots.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fotos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Software-Grafik und Godot installieren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          v=4.7.2-stable
+          curl -fsSLO --retry 3 "https://github.com/godotengine/godot/releases/download/$v/Godot_v${v}_linux.x86_64.zip"
+          unzip -q "Godot_v${v}_linux.x86_64.zip"
+          sudo install -m755 "Godot_v${v}_linux.x86_64" /usr/local/bin/godot
+      - name: Texturen holen
+        run: |
+          python3 tools/fetch_navy_textures.py
+          python3 tools/unpack_new_assets.py
+      - name: Projekt importieren
+        run: godot --headless --path . --import
+      - name: Schiff im Spiel aufnehmen
+        run: |
+          mkdir -p fotos
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x720x24' timeout 420 godot --path . --resolution 1280x720 --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/ship_preview_02110.gd --out="$PWD/fotos"
+          test "$(find fotos -name '*.png' | wc -l)" -eq 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Hijacked-Ship-0.21.10-Ingame
+          path: fotos/*.png
+          if-no-files-found: error
