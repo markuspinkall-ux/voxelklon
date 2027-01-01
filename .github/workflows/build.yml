@@ -124,7 +124,7 @@ jobs:
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/graben.gd | tee -a lauf.txt
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/riff.gd | tee -a lauf.txt
           timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/ofen.gd | tee -a lauf.txt
-          for t in wellen brecher kiste krake ablegen schiff_bleibt saebel harpune seemonster; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
+          for t in wellen brecher kiste krake ablegen schiff_bleibt saebel harpune seemonster megalodon; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           timeout 180 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --zone --bot=res://tests/seemonster_allein.gd | tee -a lauf.txt
           ! grep "SCRIPT ERROR" lauf.txt
 

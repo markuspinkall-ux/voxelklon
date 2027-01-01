@@ -43,7 +43,7 @@ func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or not is_instance_valid(was):
 		return
-	var head: Vector3 = was.global_position + Vector3.UP * (10.0 if was is Raider or was is Thing else 33.0)
+	var head: Vector3 = was.global_position + Vector3.UP * (10.0 if was is Raider or was is Thing else (11.0 if was is Megalodon else 33.0))
 	var at := cam.unproject_position(head)
 	if cam.is_position_behind(head):
 		at = Vector2(size.x - at.x, 0)

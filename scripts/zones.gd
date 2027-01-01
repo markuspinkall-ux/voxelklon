@@ -7,8 +7,9 @@ extends Node3D
 
 const KINDS := [
 	{"name": "Krakengrund", "beast": "giant", "foe": "Riesenkrake", "r": 190.0, "far": 760.0},   # far: so weit etwa von der Mitte der Welt
+	{"name": "Megalodonriff", "beast": "megalodon", "foe": "Megalodon", "r": 210.0, "far": 1500.0},
 ]
-const BEASTS := {"giant": "res://scripts/giant.gd"}
+const BEASTS := {"giant": "res://scripts/giant.gd", "megalodon": "res://scripts/megalodon.gd"}
 
 const SHORE := 190.0       # so weit bleibt die Linie von jeder Insel weg
 const BOW := 14.0          # so weit vor der Linie hält ein Schiff, gemessen von seiner Mitte
@@ -54,6 +55,8 @@ static func plan(world: int, isles: Array) -> Array:
 				best = p
 		if best != Vector2.INF:
 			out.append({"nr": nr, "name": k.name, "foe": k.foe, "beast": k.beast, "r": k.r, "mid": best})
+		else:
+			break  # preserve persistent arena IDs if a placement is impossible
 	return out
 
 func build(world: int) -> void:

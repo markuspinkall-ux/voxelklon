@@ -34,7 +34,7 @@ func _places() -> void:
 		var world := 1000 + n * 77
 		var isles := [[Vector2.ZERO, 70.0]] + Isles.plan(world).map(func(f): return [f.mid, f.radius])
 		var list := Zones.plan(world, isles)
-		var room: float = isles.map(func(e): return e[0].distance_to(list[0].mid) - e[1] - list[0].r).min() if list.size() == 1 else -1.0
+		var room: float = isles.map(func(e): return e[0].distance_to(list[0].mid) - e[1] - list[0].r).min() if list.size() == 2 else -1.0
 		if room < Zones.SHORE or list[0].mid.length() + list[0].r > Isles.EDGE:
 			check(false, "Welt %d hat keinen guten Platz" % world)
 	check(zs.list.size() == Zones.KINDS.size() and Zones.plan(g.world, Waves.isles)[0].mid == z.mid, "Jede Welt hat ihre Zone, immer am selben Ort")
