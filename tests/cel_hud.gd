@@ -1,5 +1,5 @@
 extends Node
-## A visual client regression: water/sky shaders remain unchanged, material
+## A visual client regression: water stays unchanged; the painted sky retains its cycle, material
 ## shading applies to both loaded and newly created assets, and the HUD fits.
 func _ready() -> void:
 	var main := get_node("/root/Main")
@@ -11,6 +11,11 @@ func _ready() -> void:
 	var p: Player = g.players[1]
 	assert(g.sea.mat_.shader.code == Sea.SEA.replace("NDC_DEPTH","raw * 2.0 - 1.0" if RenderingServer.get_current_rendering_method() == "gl_compatibility" else "raw"))
 	assert(g.env.sky.shader.code == DayNight.SKY)
+	assert("cloud_density" in g.env.sky.shader.code and not "sampler2D photo" in g.env.sky.shader.code)
+	g.env._apply(1.0)
+	assert(is_equal_approx(float(g.env.sky.get_shader_parameter("dark")), 1.0))
+	g.env._apply(0.0)
+	assert(is_zero_approx(float(g.env.sky.get_shader_parameter("dark"))))
 	assert("diffuse_toon" in Terrain.ground_mat.shader.code)
 	assert("diffuse_toon" in ShipLook.plain().shader.code)
 	assert("diffuse_toon" in CelLook.shader_code(Terrain.LEAVES))
@@ -70,5 +75,5 @@ func _ready() -> void:
 		assert(not h.top.get_global_rect().intersects(h.gold_panel.get_global_rect()))
 		assert(not h.top.get_global_rect().intersects(h.goal.get_global_rect()), str(h.top.get_global_rect())+" "+str(h.goal.get_global_rect()))
 		assert(not h.bar_box.get_global_rect().intersects(h.active_gear.get_global_rect()),str(h.bar_box.get_global_rect())+" "+str(h.active_gear.get_global_rect()))
-	print("Cel-HUD: Wasser/Himmel unverändert, Toon-Materialien, Status, Chat und Layout OK")
+	print("Cel-HUD: Wasser unverändert, gemalter Himmel mit Tag/Nacht, Toon-Materialien, Status, Chat und Layout OK")
 	get_tree().quit()
