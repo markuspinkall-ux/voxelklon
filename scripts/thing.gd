@@ -554,6 +554,36 @@ void fragment() {
 }
 """
 
+var variant_exterior: Node3D
+var variant_shell: ShaderMaterial
+
+func _show_variant(stage: int) -> void:
+	var requested := ShipVariant.kind(data)
+	if is_instance_valid(variant_exterior) and variant_exterior.get_meta("variant") != requested:
+		model.remove_child(variant_exterior)
+		variant_exterior.queue_free()
+		variant_exterior=null
+	if stage >= Catalog.SHIP.size() and not is_instance_valid(variant_exterior):
+		variant_exterior=ShipVariant.create(requested)
+		if variant_exterior:
+			model.add_child(variant_exterior)
+	var active := is_instance_valid(variant_exterior) and stage >= Catalog.SHIP.size()
+	if is_instance_valid(variant_exterior):
+		variant_exterior.visible=active
+	var hull_mesh := model.find_child("hull",true,false) as MeshInstance3D
+	if hull_mesh and active and variant_shell==null:
+		var old:=hull_mesh.get_active_material(0) as ShaderMaterial
+		if old:
+			variant_shell=old.duplicate()
+			variant_shell.set_shader_parameter("hide_outer_shell",true)
+			hull_mesh.set_surface_override_material(0,variant_shell)
+	if variant_shell:
+		variant_shell.set_shader_parameter("hide_outer_shell",active)
+	if active:
+		for part in ["keel","mast","sail"]:
+			var n:=model.find_child(part,true,false) as MeshInstance3D
+			if n:n.hide()
+
 func _show_ship() -> void:
 	if ghost_mat == null:
 		ghost_mat = StandardMaterial3D.new()
@@ -593,6 +623,7 @@ func _show_ship() -> void:
 		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
 		n.material_override = ghost_mat if i >= stage else null
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if i >= stage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_show_variant(stage)
 	if wheel:
 		var deck := wheel.get_parent() as MeshInstance3D
 		var part := wheel.get_node("WheelMesh") as MeshInstance3D
@@ -800,6 +831,7 @@ func _sail(dt: float) -> void:
 	line.position = Vector3(3.42, (4.4 + hook.position.y + 0.6) / 2.0, 7.4)
 	line.scale.y = 4.4 - hook.position.y - 0.6
 	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
+	ShipVariant.trim(variant_exterior, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
 	var swims := clampf((Catalog.SHIP_LAND - level) / 0.5, 0.0, 1.0)
 	var rough: float = 1.0 + (game.weather.storm * 2.0 + game.weather.rain * 0.5) * (1.0 - Waves.open(position.x, position.z))   # im Gewitter schlingert es
 	roll += dt * lerpf(1.0, 1.25, game.weather.storm)

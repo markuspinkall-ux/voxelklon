@@ -1630,7 +1630,8 @@ func _ship_info(p: Player) -> void:
 	if not ship_box.visible:
 		return
 	var st: int = s.data.stage if s else 0
-	var lines := ["Einmaster"]
+	var design:Dictionary=s.data if s else {"variant":game.crews.get(game.crew_of(game.me),{}).get("ship_variant_plan",ShipVariant.START)}
+	var lines := [ShipVariant.title(design)]
 	for i in Catalog.SHIP.size():
 		var e: Dictionary = Catalog.SHIP[i]
 		if i < st:
@@ -1639,7 +1640,7 @@ func _ship_info(p: Player) -> void:
 			var have := {"": 0}
 			if s and i == st:
 				have.merge(s.data.have)
-			lines.append("%s: %s" % [e.name, Catalog.cost_text(e.cost, have if i == st and s else {})])
+			lines.append("%s: %s" % [e.name, Catalog.cost_text(ShipVariant.cost(i,design), have if i == st and s else {})])
 	if s == null:
 		lines.append("\n" + ("Links klicken: Bauplatz abstecken" if p.spot.get("why", "") == "" and p.ghost_type == "ship" else ("Am Strand kannst du bauen" if game.has_plan() else "Erst einen Tisch aufstellen und\ndie Blaupause darauf ausbreiten")))
 	ship_text.text = "\n".join(lines)
@@ -1749,7 +1750,7 @@ func _hint(p: Player) -> String:
 		if game.foreign(t) and t.def.kind == "build":
 			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke geht es am schnellsten")
 		if game.foreign(t) and t.def.kind == "ship":
-			return "Einmaster von „%s“" % game.crews[t.crew].name
+			return "%s von „%s“" % [ShipVariant.title(t.data),game.crews[t.crew].name]
 		match t.def.kind:
 			"pickup": return _lift(t)
 			"deco" when t.def.has("lean"): return "E  Skelett durchsuchen" if t.data == null else ""
@@ -1773,7 +1774,10 @@ func _hint(p: Player) -> String:
 			"build": return ("E  Tür %s" % ("schließen" if t.door_open() else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
 			"hammock": return "E  schlafen, danach wachst du immer hier auf"
-			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
+			"desk":
+				if t.data==true and game.crews.get(game.crew_of(game.me),{}).get("megalodon_blueprint_unlocked",false) and p.item()=="blueprint":
+					return "E  VOC-Blaupause anwenden (%s beim Umbau)" % Catalog.cost_text(ShipVariant.UPGRADE_COST)
+				return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
 			"ship":
 				return "E  an Bord gehen" if t.data.stage >= Catalog.SHIP.size() else "E  Material verbauen: %s" % Catalog.SHIP[t.data.stage].name
 			"fire":

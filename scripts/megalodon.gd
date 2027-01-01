@@ -180,10 +180,12 @@ func wound(_p: Vector3, by: int) -> void:
 	if hp == 0:
 		_state(DEAD)
 		game.zones.won(zone.nr)
-		# Entitlement retained for the new ship once its model/deck layout is supplied.
+		# Permanent crew entitlement for the VOC ship.
 		game.crews[s.crew]["megalodon_blueprint_unlocked"] = true
 		game.battle.stow(s, LOOT)
-		game._say_crew(s.crew, "Der Megalodon ist besiegt! Gold und Vorräte wurden gutgeschrieben.", Color(1, .9, .5))
+		game._share_crews()
+		game.save()
+		game._say_crew(s.crew, "Der Megalodon ist besiegt! VOC-Blaupause freigeschaltet. Am eigenen Bauplantisch die Blaupause in die Hand nehmen und E drücken.", Color(1, .9, .5))
 		for o in s.data.aboard:
 			game._one(o, "cl_sound", ["win", game.players[o].net_pos])
 

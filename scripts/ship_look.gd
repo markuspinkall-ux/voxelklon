@@ -15,6 +15,7 @@ uniform sampler2D pole : source_color, filter_linear_mipmap_anisotropic, repeat_
 uniform sampler2D pole_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool spar = false;
 uniform bool deck_lanterns = false;
+uniform bool hide_outer_shell = false;
 uniform bool plain = false;   // nachgebaute Teile: schon in Metern, ohne Zierleisten und Ausschnitte
 varying vec3 at;
 varying vec3 up;
@@ -47,6 +48,7 @@ bool stern_lantern(vec3 p) {
 		|| (abs(abs(p.x)-2.509)<0.50 && p.y>8.80 && p.z<-10.27 && p.z>-10.99);
 }
 void fragment() {
+	if (hide_outer_shell && FRONT_FACING && at.y < (at.z > 7.0 ? 4.95 : 4.27)) discard;
 	if (deck_lanterns && stern_lantern(at)) {
 		vec3 o = texture(old, UV).rgb;
 		// Keep the original painted metal and glass; never sample wood or its normals.

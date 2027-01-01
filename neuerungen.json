@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.18",
+    "titel": "Pinnace und VOC-Ostindienfahrer (Entwurf)",
+    "neu": [
+      "Aus den gelieferten Schiffen angepasste Pinnace- und VOC-Außenmodelle mit dem bisherigen begehbaren Decklayout.",
+      "Der Megalodon schaltet die VOC-Blaupause dauerhaft für das Bündnis frei. Am eigenen Bauplantisch mit der Blaupause in der Hand E drücken: Umbau des leeren reparierten Küstenschiffs für 70 Holz, 20 Seile und 30 Palmblätter; nach einem Verlust ist der Neubau möglich."
+    ],
+    "verbessert": [
+      "Die Schiff-ID, Kanonen, Bordkiste, Ofen, Salzlakefässer und bisherige Spielmechaniken bleiben beim Umbau erhalten. Optische Deckanpassung und Grafikprüfung stehen noch aus."
+    ]
+  },
+  {
     "version": "0.21.17",
     "titel": "Piraten-HUD und Cel-Shading",
     "neu": [
