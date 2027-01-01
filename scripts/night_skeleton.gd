@@ -32,7 +32,7 @@ func _ready() -> void:
 	if not game.visual:
 		return
 	bar = Sprite3D.new()
-	bar.position.y = 2.13
+	bar.position.y = _bar_height()
 	bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	bar.pixel_size = .007
 	bar.visibility_range_end = 42.0
@@ -40,8 +40,8 @@ func _ready() -> void:
 	bar.texture = bar_texture
 	add_child(bar)
 	var label := Label3D.new()
-	label.text = "Skelett"
-	label.position.y = 2.31
+	label.text = Beast.NAME[kind]
+	label.position.y = _bar_height() + .18
 	label.font_size = 34
 	label.outline_size = 8
 	label.pixel_size = .005
@@ -50,15 +50,19 @@ func _ready() -> void:
 	add_child(label)
 	_refresh_bar()
 
+func _bar_height() -> float:
+	return 2.13
+
 func _refresh_bar() -> void:
 	if not bar or shown_hp == roundi(hp):
 		return
-	shown_hp = clampi(roundi(hp), 0, 100)
+	shown_hp = clampi(roundi(hp), 0, Beast.HITS[kind])
+	var fraction: float = float(shown_hp) / float(Beast.HITS[kind])
 	var image := Image.create(128, 16, false, Image.FORMAT_RGBA8)
 	image.fill(Color("#231711"))
 	image.fill_rect(Rect2i(2, 2, 124, 12), Color("#5d2522"))
 	if shown_hp > 0:
-		image.fill_rect(Rect2i(2, 2, maxi(1, roundi(124.0 * shown_hp / 100.0)), 12), Color("#d6aa46").lerp(Color("#54c65b"), shown_hp / 100.0))
+		image.fill_rect(Rect2i(2, 2, maxi(1, roundi(124.0 * fraction)), 12), Color("#d6aa46").lerp(Color("#54c65b"), fraction))
 	bar_texture.update(image)
 
 func _process(dt: float) -> void:

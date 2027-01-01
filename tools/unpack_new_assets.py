@@ -45,3 +45,13 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/skeleton_animated.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/salt_giant_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "63a35302bb1739a76bbc683626753fec6865568431c31671fdb8eff55c9a722c", "Salt giant archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/salt_giant.glb"]
+    target = root / "models/salt_giant.glb"
+    contents = archive.read("models/salt_giant.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)

@@ -39,10 +39,44 @@ func _ready() -> void:
 	check(support != null and support.is_visible_in_tree() and support.text == "Auf Patreon unterstützen" and support.pressed.get_connections().size() == 1, "Patreon-Button im Titelmenü, auch ohne Konto")
 	if support and options:
 		check(menu.root.get_global_rect().encloses(support.get_global_rect()) and not options.get_global_rect().intersects(support.get_global_rect()), "Patreon bleibt sichtbar, ohne die Menüeinträge zu überlappen")
+	check(menu.who.get_theme_stylebox("panel") is StyleBoxEmpty, "Spielername und Abmelden haben keinen Hintergrund")
+	var title_options := options.get_child(0) as VBoxContainer
+	check(title_options.get_combined_minimum_size().y <= options.size.y + 1, "Titelmenü passt ohne Scrollen bei 1280×720")
+	# Auch mit gespeichertem Charakter, allen normalen Schildern und einem langen Serverstatus.
+	var prev_look := Cfg.look
+	Cfg.look = Figure.clean({"model":"pirate"})
+	menu._show_who()
+	menu.member_signs.show()
+	menu.staff_sign.show()
+	menu.guest_signs.hide()
+	menu.status.text = "Mit dem Server verbunden. 24 von 24 spielen.\nTag 20, Schiff 5 von 5 Teilen"
+	await frames(3)
+	check(title_options.get_combined_minimum_size().y <= options.size.y + 1, "Angemeldeter Spieler mit Verwaltung passt ohne Scrollen")
+	# Dieselben zusätzlichen Zeilen wie bei einem gespeicherten Solospiel, ohne Spielstände zu verändern.
+	var saved_day := menu._line(title_options, "Tag 13", 15)
+	var saved_sign := menu._sign(title_options, "neue_insel", Callable())
+	await frames(3)
+	check(title_options.get_combined_minimum_size().y <= options.size.y + 1, "Auch mit gespeichertem Solospiel kein Scrollen")
+	title_options.remove_child(saved_day)
+	title_options.remove_child(saved_sign)
+	saved_day.queue_free()
+	saved_sign.queue_free()
+	Cfg.look = prev_look
+	menu._account_changed()
+	await frames(3)
 	check(Menu.PATREON_URL == "https://www.patreon.com/cw/HijackedShip/membership", "Patreon-Zieladresse entspricht dem Mitgliedschaftslink")
+	for page in ["einstellungen", "lizenzen"]:
+		await click(find(menu, page))
+		var panel := menu.pop.get_theme_stylebox("panel") as StyleBoxFlat
+		check(menu.pop.visible and panel.bg_color == Style.forum_panel().bg_color, "%s nutzt den braunen Forumhintergrund" % page)
+		check((menu.pop.theme.get_stylebox("normal", "Button") as StyleBoxFlat).bg_color == Style.WOOD, "%s nutzt die braunen Forumknöpfe" % page)
+		await click(find(menu, page))
 	await click(find(menu, "charakter"))
 	var p: CharPanel = menu.get_children().filter(func(c): return c is CharPanel)[0]
 	check(not menu.root.visible and p.size == menu.root.size, "Schild „Charakter“ öffnet die Seite in voller Größe")
+	var card := p.find_children("*", "PanelContainer", true, false)[0] as PanelContainer
+	check((card.get_theme_stylebox("panel") as StyleBoxFlat).bg_color == Style.forum_panel().bg_color, "Charakterauswahl im braunen Forenfarbschema")
+	check((find(p, "model_captain").get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Style.WOOD, "Charakterkacheln in Braun")
 	await _preview_models(p)
 	await click(find(p, "model_captain"))
 	check(p.look.model == "captain" and p.look.hat == "own" and find(p, "vest_1") == null, "Kapitän hat seinen eigenen Hut und keine Weste")

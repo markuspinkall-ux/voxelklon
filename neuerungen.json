@@ -1,13 +1,16 @@
 [
   {
     "version": "0.21.11",
-    "titel": "Skelette in der Nacht",
+    "titel": "Skelette und Salzriesen",
     "neu": [
       "Animierte Skelette erscheinen zwischen 21 und 5 Uhr auf normalen Inseln, verfolgen Spieler und greifen sofort in Reichweite an.",
-      "100 Lebenspunkte mit sichtbarem Lebensbalken; besiegte Skelette hinterlassen 2–5 Goldmünzen und Erz oder Schwarzpulver."
+      "100 Lebenspunkte mit sichtbarem Lebensbalken; besiegte Skelette hinterlassen 2–5 Goldmünzen und Erz oder Schwarzpulver.",
+      "Animierter Salzriese auf unbewohnten fremden Inseln, sobald dem Bündnis ein fertiges seetüchtiges Schiff gehört. 240 Lebenspunkte, 24 Schaden, Lebensbalken sowie Gold, Erz und Schwarzpulver als Beute."
     ],
     "verbessert": [
-      "Server synchronisiert Position und Lebenspunkte, Gold wird wie gewohnt im Bündnis aufgeteilt. Häuser, Schiffe, Marinebasen und der neutrale Hafen bleiben geschützt."
+      "Server synchronisiert Position und Lebenspunkte, Gold wird wie gewohnt im Bündnis aufgeteilt. Häuser, Schiffe, Marinebasen und der neutrale Hafen bleiben geschützt.",
+      "Einstellungen, Charakterauswahl und Lizenzen im einheitlichen braun-goldenen Forumfarbschema.",
+      "Kompakterer Titelbildschirm: Spielerinfo ohne Hintergrund, kleinere Holzschilder und Abstände, bei 1280 × 720 ohne Scrollen auch mit gespeichertem Solospiel."
     ]
   },
   {

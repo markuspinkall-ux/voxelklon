@@ -46,6 +46,7 @@ func _ready()->void:
 	check(Catalog.ITEMS.goat_raw.cooks=="goat_cooked","Ziegenfleisch kochbar")
 	check(not g.crabs.values().any(func(c):return c is Beast and c.kind=="doberman" and not c.isle.form.has("navy")),"Wachhunde nicht auf normalen Inseln")
 	_night_test()
+	await _salt_test()
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(fails,1))
 
@@ -125,3 +126,69 @@ func _night_test() -> void:
 	g._night_skeletons()
 	check(kinds.call().is_empty(), "Bei Sonnenaufgang verschwinden Skelette")
 	g.clock = before
+
+func _salt_test() -> void:
+	check(Catalog.has_model("salt_giant"), "Salzriese: GLB vorhanden")
+	var model := Catalog.scene("salt_giant")
+	add_child(model)
+	var animation: AnimationPlayer = model.find_child("AnimationPlayer", true, false)
+	check(animation != null and animation.has_animation("Motion") and animation.get_animation("Motion").length > 12.0, "Originalanimation Motion ist importiert")
+	model.queue_free()
+	g.clock = Catalog.DAY * .25
+	var kind := func(): return g.crabs.values().filter(func(c): return c is SaltGiant)
+	check(not SaltGiant.foreign_island(g, g.terrain), "Startinsel bleibt frei")
+	var foreign: Terrain = null
+	for t in g.isles:
+		if SaltGiant.foreign_island(g, t):
+			foreign = t
+			break
+	check(foreign != null, "Fremde Insel vorhanden")
+	if foreign == null:
+		return
+	put(Vector3(foreign.mid.x, 3.0, foreign.mid.y))
+	g._watch()
+	await until(func(): return foreign.state == Terrain.AWAKE and g.waiting.is_empty(), 25)
+	check(foreign.state == Terrain.AWAKE, "Fremde Insel geladen")
+	if foreign.state != Terrain.AWAKE:
+		return
+	var spot := foreign.at(foreign.mid.x, foreign.mid.y)
+	put(spot)
+	g._salt_giants()
+	check(kind.call().is_empty() and not SaltGiant.hunter(g, p), "Ohne fertiges Schiff kein Riese")
+	var sid := g._spawn("ship", g.terrain.coast_at(1.0, 25.0), 0.0, 0, 1.0, {"stage":0, "have":{}, "aboard":[], "helm":0}, 1)
+	g._salt_giants()
+	check(kind.call().is_empty(), "Unfertiger Schiffsrumpf reicht nicht")
+	g._set_data(sid, {"stage":Catalog.SHIP.size(), "have":{}, "aboard":[], "helm":0})
+	check(SaltGiant.hunter(g, p), "Fertiges Bündnisschiff schaltet Gegner auf fremder Insel frei")
+	for i in 12:
+		g._salt_giants()
+		if not kind.call().is_empty():
+			break
+	check(kind.call().size() == 1, "Genau ein Salzriese auf der Insel")
+	if kind.call().is_empty():
+		return
+	var giant: SaltGiant = kind.call()[0]
+	check(giant.hp == 240 and giant.bar != null and giant.shown_hp == 240, "240 HP mit Lebensbalken")
+	g._night_skeletons()
+	check(g.crabs.has(giant.id), "Salzriese bleibt auch tagsüber")
+	var close := foreign.at(giant.position.x + 1.8, giant.position.z)
+	put(close)
+	var hp: float = g.stats[1].hp
+	giant.think(.1)
+	check(giant.prey == 1 and is_equal_approx(g.stats[1].hp, hp - 24.0), "Salzriese greift an und verursacht 24 Schaden")
+	g.stats[1].hp = hp
+	g._hurt_crab(giant, 60.0, close)
+	giant._refresh_bar()
+	check(giant.shown_hp == 180, "Lebensbalken nach Treffer")
+	var packet := g._creatures(p.net_pos)
+	var synced := false
+	for o in range(0, packet.size() - 14, 15):
+		if packet.decode_u16(o) == giant.id:
+			synced = packet.decode_u8(o+14) == 180 and packet.decode_u8(o+13) == Beast.KINDS.find("salt_giant") + 10
+	check(synced, "Salzriese und HP im Netzwerkpaket")
+	var gold := all(func(o): return o.type=="p_gold").size()
+	g._hurt_crab(giant, 999.0, close)
+	var coins := all(func(o): return o.type=="p_gold").size() - gold
+	check(giant.dead and coins >= 10 and coins <= 16 and all(func(o):return o.type=="p_ore" and o.hp==3).size()>0 and all(func(o):return o.type=="p_powder" and o.hp==3).size()>0, "Bossbeute: Gold, Erz und Schwarzpulver")
+	g._salt_giants()
+	check(kind.call().is_empty(), "Kein sofortiger Respawn nach Sieg")

@@ -12,7 +12,7 @@ var angle := 0.0
 var rows: VBoxContainer
 
 func _ready() -> void:
-	theme = Style.menu_theme()
+	theme = Style.forum_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	look = Figure.clean(Cfg.look)
 	var bg := TextureRect.new()
@@ -34,7 +34,7 @@ func _ready() -> void:
 	tag = _text("", 28, 26, 66)
 	_text("Mit der Maus ziehen, um die Figur zu drehen", 14, -38, -12)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Style.box(Color(Style.SEA, 0.93), 10, 22))
+	p.add_theme_stylebox_override("panel", Style.forum_panel())
 	p.set_anchors_preset(Control.PRESET_FULL_RECT)
 	p.anchor_left = 0.485
 	p.offset_right = -24
@@ -119,7 +119,7 @@ func _row(title: String) -> HBoxContainer:
 
 func _edge(c: Color, on: bool, round_: int) -> StyleBoxFlat:
 	var s := Style.box(c, round_, 4)
-	s.border_color = Style.GLOW if on else Color(Style.ACCENT, 0.35)
+	s.border_color = Style.GLOW if on else Style.WOOD_EDGE
 	s.set_border_width_all(4 if on else 1)
 	return s
 
@@ -130,7 +130,7 @@ func _swatches(title: String, key: String, list: Array, first: String) -> void:
 		b.name = "%s_%d" % [key, i]
 		b.custom_minimum_size = Vector2(44, 44)
 		for s in ["normal", "hover", "pressed"]:
-			var c: Color = list[i] if i > 0 else Style.SEA
+			var c: Color = list[i] if i > 0 else Style.WOOD
 			b.add_theme_stylebox_override(s, _edge(c.lightened(0.12) if s == "hover" else c, i == look[key], 22))
 		if i == 0:
 			b.text = first
@@ -147,7 +147,7 @@ func _tiles(title: String, key: String, values: Array, names: Array) -> void:
 		b.name = "%s_%s" % [key, values[i]]
 		b.custom_minimum_size = Vector2(108, 122) if key=="model" else Vector2(132,122)
 		for s in ["normal", "hover", "pressed"]:
-			b.add_theme_stylebox_override(s, _edge(Color(0.16, 0.3, 0.38) if s == "hover" else Color(0.1, 0.2, 0.26), on, 8))
+			b.add_theme_stylebox_override(s, _edge(Style.WOOD_HOVER if s == "hover" else Style.WOOD, on, 8))
 		b.pressed.connect(choose.bind(key, values[i]))
 		h.add_child(b)
 		var v := VBoxContainer.new()

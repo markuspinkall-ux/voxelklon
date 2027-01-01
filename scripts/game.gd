@@ -645,7 +645,7 @@ func _night_skeletons() -> void:
 	var night := NightSkeleton.night_at(daytime())
 	var active: Array = []
 	for c in crabs.values():
-		if c is NightSkeleton:
+		if c is NightSkeleton and c.kind == "skeleton":
 			if not night or c.isle.state != Terrain.AWAKE or unseen(c.position):
 				crabs.erase(c.id)
 				c.queue_free()
@@ -691,8 +691,48 @@ func _night_skeletons() -> void:
 			skeleton_cooldown[p.peer] = clock + 40.0
 			break
 
+## Ein Salzgigant je unbewohnter Insel, erst nach Anreise mit einem fertigen Bündnisschiff.
+func _salt_giants() -> void:
+	var active := {}
+	for c in crabs.values():
+		if c is SaltGiant:
+			var nr := isles.find(c.isle)
+			if not SaltGiant.foreign_island(self, c.isle) or c.isle.state != Terrain.AWAKE:
+				crabs.erase(c.id)
+				c.queue_free()
+			else:
+				active[nr] = c
+	for p in players.values():
+		if not SaltGiant.hunter(self, p):
+			continue
+		var isle := isle_of(p.net_pos)
+		var nr := isles.find(isle)
+		if isle.state != Terrain.AWAKE or active.has(nr) or clock - slain.get("salt_giant:%d" % nr, -1e9) < Catalog.DAY:
+			continue
+		for attempt in 32:
+			var offset := Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(18.0, 29.0)
+			var pos := isle.at(p.net_pos.x + offset.x, p.net_pos.z + offset.z)
+			if pos.y <= .6 or housed(pos, 2.0) or isle_of(pos) != isle:
+				continue
+			if players.values().any(func(q): return q.net_pos.distance_to(pos) < 15.0):
+				continue
+			var shape := CapsuleShape3D.new()
+			shape.radius = .85
+			shape.height = 3.3
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = shape
+			query.transform.origin = pos + Vector3.UP * 1.7
+			query.collision_mask = Catalog.SOLID
+			if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				continue
+			while crabs.has(next_crab) or fishes.has(next_crab) or dead_crabs.has(next_crab):
+				next_crab = next_crab % 60000 + 1
+			active[nr] = _make_beast(next_crab, "salt_giant", pos)
+			next_crab = next_crab % 60000 + 1
+			break
+
 func _make_beast(id: int, kind: String, p: Vector3) -> Beast:
-	var b: Beast = NightSkeleton.new() if kind == "skeleton" else Beast.new()
+	var b: Beast = SaltGiant.new() if kind == "salt_giant" else (NightSkeleton.new() if kind == "skeleton" else Beast.new())
 	b.kind = kind
 	_place_crab(b, id, p)
 	return b
@@ -2460,6 +2500,7 @@ func _physics_process(dt: float) -> void:
 			_dismiss()
 			_watch()
 			_night_skeletons()
+			_salt_giants()
 			_discover()
 			_tidy_invites()
 	if roster.is_empty():
@@ -3035,7 +3076,7 @@ func _creatures(near: Vector3) -> PackedByteArray:
 		buf.encode_s32(o + 8, int(c.position.z * 100))
 		buf.encode_u8(o + 12, int(fposmod(c.rotation.y, TAU) / TAU * 255))
 		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else (Beast.KINDS.find(c.kind) + 10 if c is Beast else 0))
-		buf.encode_u8(o + 14, clampi(roundi(c.hp), 0, 100) if c is NightSkeleton else 0)
+		buf.encode_u8(o + 14, clampi(roundi(c.hp), 0, 255) if c is NightSkeleton else 0)
 		o += 15
 	return buf
 
@@ -3915,7 +3956,13 @@ func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
 	c.hurt(dmg, by)
 	_all("cl_crab_hit", [c.id, c.position, c.hp <= 0.0])
 	if c.hp <= 0.0 and c is Beast:
-		if c.kind == "skeleton":
+		if c.kind == "salt_giant":
+			slain["salt_giant:%d" % isles.find(c.isle)] = clock
+			for i in rng.randi_range(10, 16):
+				_spawn("p_gold", at(c.position.x + rng.randf_range(-1.0, 1.0), c.position.z + rng.randf_range(-1.0, 1.0)) + Vector3.UP * .1, c.rotation.y)
+			for item in ["ore", "powder"]:
+				_spawn("p_" + item, c.position + Vector3(.65, .1, .5 if item == "ore" else -.5), c.rotation.y, 0, 3.0)
+		elif c.kind == "skeleton":
 			for i in rng.randi_range(2, 5):
 				_spawn("p_gold", c.position + Vector3(rng.randf_range(-.5,.5), .1, rng.randf_range(-.5,.5)), c.rotation.y)
 			_spawn("p_powder" if rng.randf() < .5 else "p_ore", c.position + Vector3(.65,.1,0), c.rotation.y)
@@ -3967,7 +4014,7 @@ func srv_shot(sel: int, from: Vector3, to: Vector3, cid: int) -> void:
 			battle.hurt_guard(id,cid,90.0,80.0)
 		return
 	var c: Node3D = crabs.get(cid, fishes.get(cid))
-	if c and c.position.distance_to(to) < 3.0:
+	if c and (c.position.distance_to(to) < 3.0 or (c is SaltGiant and (c.position + Vector3.UP * 1.6).distance_to(to) < 2.4)):
 		if c is Fish:
 			_hurt_fish(id, c, 200.0)
 		else:
