@@ -2,18 +2,18 @@ class_name Beast
 extends Crab
 ## Schlangen und Krokodile. Wer ihnen zu nahe kommt oder sie angreift, wird gejagt. In Häuser kommen sie nicht.
 
-const KINDS := ["snake", "crocodile", "goat", "komodo", "doberman"]
-const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "goat":"Ziege", "komodo":"Komodowaran", "doberman":"Marine-Wachhund"}
+const KINDS := ["snake", "crocodile", "goat", "komodo", "doberman", "skeleton"]
+const NAME := {"snake": "Schlange", "crocodile": "Krokodil", "goat":"Ziege", "komodo":"Komodowaran", "doberman":"Marine-Wachhund", "skeleton":"Skelett"}
 const SNAKES := 4                # auf jeder Insel
 const CROC := 45                 # Prozent: so oft hat eine Insel an einem Spieltag ein Krokodil
 const FAR := 80.0                # ab hier sieht es niemand mehr, gezeichnet wird es bis 75 m
 const SHY := 30.0                # so weit weg von allen Spielern taucht es aus dem Meer auf oder darin unter
 const DEEP := -2.6               # hier ist es ganz unter Wasser
-const HITS := {"snake": 2, "crocodile": 7, "goat":3, "komodo":5, "doberman":4}      # Hiebe mit dem Speer
+const HITS := {"snake": 2, "crocodile": 7, "goat":3, "komodo":5, "doberman":4, "skeleton":100}      # Hiebe mit dem Speer
 const SEES := {"snake": 3.6, "crocodile": 8.0, "goat":5.5, "komodo":6.0, "doberman":9.0}
 const SPEED := {"snake": 2.7, "crocodile": 4.3, "goat":3.3, "komodo":2.7, "doberman":4.0}
 const REACH := {"snake": 1.3, "crocodile": 2.3, "goat":0.0, "komodo":1.5, "doberman":1.3}
-const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "goat":0.0, "komodo":21.0, "doberman":16.0}
+const DAMAGE := {"snake": 100.0 / 3.0, "crocodile": 38.0, "goat":0.0, "komodo":21.0, "doberman":16.0, "skeleton":14.0}
 const PAUSE := {"snake": 2.4, "crocodile": 2.2, "goat":2.0, "komodo":2.5, "doberman":2.0}
 const LEASH := {"snake": 16.0, "crocodile": 34.0, "goat":22.0, "komodo":25.0, "doberman":24.0}
 

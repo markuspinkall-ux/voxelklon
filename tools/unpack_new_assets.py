@@ -35,3 +35,13 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/cabin_stove.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/night_skeleton_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "183f81fbef1d0a3e1c58e8fe610719164bb2aeda47c5d8a3f5544c4c886e7458", "Night skeleton archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/skeleton_animated.glb"]
+    target = root / "models/skeleton_animated.glb"
+    contents = archive.read("models/skeleton_animated.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)

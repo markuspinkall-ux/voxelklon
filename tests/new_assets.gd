@@ -45,6 +45,7 @@ func _ready()->void:
 	check(all(func(o):return o.type=="p_leather").size()==2,"Waran hinterlässt zwei Stück Leder")
 	check(Catalog.ITEMS.goat_raw.cooks=="goat_cooked","Ziegenfleisch kochbar")
 	check(not g.crabs.values().any(func(c):return c is Beast and c.kind=="doberman" and not c.isle.form.has("navy")),"Wachhunde nicht auf normalen Inseln")
+	_night_test()
 	print("ERGEBNIS: ",fails," Fehler")
 	get_tree().quit(mini(fails,1))
 
@@ -73,3 +74,54 @@ func _natural_animals() -> void:
 	check(g.crabs.values().filter(func(b):return b is Beast and b.kind=="goat" and b.isle==g.terrain).size()==3,"Drei wilde Ziegen werden auf bestehender Insel erzeugt")
 	check(g.crabs.values().filter(func(b):return b is Beast and b.kind=="komodo" and b.isle==g.terrain).size()==2,"Zwei wilde Warane werden auf bestehender Insel erzeugt")
 	g.world=old_world
+
+func _night_test() -> void:
+	check(Catalog.has_model("skeleton_animated"), "Original-Skelett importiert")
+	var model := Catalog.scene("skeleton_animated")
+	add_child(model)
+	var animation: AnimationPlayer = model.find_child("AnimationPlayer", true, false)
+	check(animation != null and not animation.get_animation_list().is_empty(), "Skelett mit Originalanimation")
+	model.queue_free()
+	var before := g.clock
+	var kinds := func(): return g.crabs.values().filter(func(c): return c is NightSkeleton)
+	var at := g.terrain.at(g.terrain.mid.x, g.terrain.mid.y)
+	put(at)
+	g.clock = Catalog.DAY * .25
+	g._night_skeletons()
+	check(kinds.call().is_empty(), "Tagsüber keine Skelette")
+	g.clock = Catalog.DAY * .8
+	g._night_skeletons()
+	var night: Array = kinds.call()
+	check(not night.is_empty(), "Nachts erscheinen Skelette")
+	if not night.is_empty():
+		var skeleton: NightSkeleton = night[0]
+		check(skeleton.hp == 100 and skeleton.position.distance_to(p.net_pos) > 10, "Skelett 100 HP, Sicherheitsabstand beim Erscheinen")
+		skeleton.think(.1)
+		check(skeleton.prey == 1, "Greift ohne Provokation an")
+		check(skeleton.bar != null and skeleton.shown_hp == 100, "Lebensbalken über dem Skelett")
+		var near := skeleton.isle.at(skeleton.position.x + 1.1, skeleton.position.z)
+		put(near)
+		var hp: float = g.stats[1].hp
+		skeleton.think(.1)
+		check(is_equal_approx(g.stats[1].hp, hp - 14.0), "Nahkampftreffer kostet 14 Leben")
+		g.stats[1].hp = hp
+		g._hurt_crab(skeleton, 40, p.net_pos)
+		check(skeleton.hp == 60, "Treffer zieht 40 HP ab")
+		skeleton._refresh_bar()
+		check(skeleton.shown_hp == 60, "Lebensbalken zeigt verbleibende HP")
+		var packet := g._creatures(p.net_pos)
+		var encoded := false
+		for o in range(0, packet.size() - 14, 15):
+			if packet.decode_u16(o) == skeleton.id:
+				encoded = packet.decode_u8(o + 14) == 60
+		check(encoded, "Lebenspunkte im Netzwerkzustand")
+		var gold := all(func(o): return o.type == "p_gold").size()
+		g._hurt_crab(skeleton, 100, p.net_pos)
+		var drops := all(func(o): return o.type == "p_gold").size() - gold
+		check(skeleton.dead and drops >= 2 and drops <= 5, "Tödlicher Treffer lässt Gold fallen")
+		g.skeleton_cooldown.clear()
+		g._night_skeletons()
+	g.clock = Catalog.DAY * .25
+	g._night_skeletons()
+	check(kinds.call().is_empty(), "Bei Sonnenaufgang verschwinden Skelette")
+	g.clock = before

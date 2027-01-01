@@ -57,6 +57,7 @@ var big: Thing:     # das Schiff, auf dem man steht, sonst das des eigenen Bünd
 		return s if s else ship()
 var waiting := {}   # Nummer → Beschreibung: Dinge einer erwachten Insel, die gleich angelegt werden
 var crabs := {}
+var skeleton_cooldown := {}
 var parrots: Parrots
 var fishes := {}
 var players := {}   # Peer-Nummer → Player
@@ -463,6 +464,7 @@ func _clear() -> void:
 	for id in crabs.keys():
 		crabs[id].queue_free()
 	crabs.clear()
+	skeleton_cooldown.clear()
 	raids.clear()
 	for id in fishes.keys():
 		fishes[id].queue_free()
@@ -594,7 +596,7 @@ func _prowl(isle: Terrain) -> void:
 	if Catalog.has_model("crocodile") and has_croc(nr) and floorf(slain.get(nr, -1e9) / Catalog.DAY) < floorf(clock / Catalog.DAY):
 		n.crocodile = 1
 	for c in crabs.values():
-		if c is Beast and c.isle == isle:
+		if c is Beast and c.isle == isle and n.has(c.kind):
 			n[c.kind] -= 1
 	for k in n:
 		for i in n[k]:
@@ -638,8 +640,59 @@ func _dismiss() -> void:
 		if c is Beast and c.kind == "crocodile":
 			c.leaving = not has_croc(isles.find(c.isle))
 
+## Nur nachts, nur in der Nähe aktiver Spieler, nicht im neutralen Hafen.
+func _night_skeletons() -> void:
+	var night := NightSkeleton.night_at(daytime())
+	var active: Array = []
+	for c in crabs.values():
+		if c is NightSkeleton:
+			if not night or c.isle.state != Terrain.AWAKE or unseen(c.position):
+				crabs.erase(c.id)
+				c.queue_free()
+			else:
+				active.append(c)
+	if not night:
+		skeleton_cooldown.clear()
+		return
+	for peer in skeleton_cooldown.keys():
+		if not players.has(peer):
+			skeleton_cooldown.erase(peer)
+	for p in players.values():
+		if active.size() >= 16:
+			break
+		if not NightSkeleton.eligible(self, p) or clock < skeleton_cooldown.get(p.peer, -1.0):
+			continue
+		if active.filter(func(c): return c.position.distance_to(p.net_pos) < 45.0).size() >= 2:
+			continue
+		var isle := isle_of(p.net_pos)
+		if isle.state != Terrain.AWAKE:
+			continue
+		for attempt in 24:
+			var offset := Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(12.0, 19.0)
+			var pos := isle.at(p.net_pos.x + offset.x, p.net_pos.z + offset.z)
+			if pos.y <= .2 or neutral_at(pos) or housed(pos, 1.0) or navy_at(pos):
+				continue
+			if players.values().any(func(q): return q.net_pos.distance_to(pos) < 10.0):
+				continue
+			if active.any(func(c): return c.position.distance_to(pos) < 7.0):
+				continue
+			var shape := SphereShape3D.new()
+			shape.radius = .55
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = shape
+			query.transform.origin = pos + Vector3.UP * .9
+			query.collision_mask = Catalog.SOLID
+			if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				continue
+			while crabs.has(next_crab) or fishes.has(next_crab) or dead_crabs.has(next_crab):
+				next_crab = next_crab % 60000 + 1
+			active.append(_make_beast(next_crab, "skeleton", pos))
+			next_crab = next_crab % 60000 + 1
+			skeleton_cooldown[p.peer] = clock + 40.0
+			break
+
 func _make_beast(id: int, kind: String, p: Vector3) -> Beast:
-	var b := Beast.new()
+	var b: Beast = NightSkeleton.new() if kind == "skeleton" else Beast.new()
 	b.kind = kind
 	_place_crab(b, id, p)
 	return b
@@ -2406,6 +2459,7 @@ func _physics_process(dt: float) -> void:
 			_grow()
 			_dismiss()
 			_watch()
+			_night_skeletons()
 			_discover()
 			_tidy_invites()
 	if roster.is_empty():
@@ -2972,7 +3026,7 @@ func _creatures(near: Vector3) -> PackedByteArray:
 			if absf(c.position.x - near.x) < 170.0 and absf(c.position.z - near.z) < 170.0:
 				list.append(c)
 	var buf := PackedByteArray()
-	buf.resize(list.size() * 14)
+	buf.resize(list.size() * 15)
 	var o := 0
 	for c in list:
 		buf.encode_u16(o, c.id)
@@ -2981,7 +3035,8 @@ func _creatures(near: Vector3) -> PackedByteArray:
 		buf.encode_s32(o + 8, int(c.position.z * 100))
 		buf.encode_u8(o + 12, int(fposmod(c.rotation.y, TAU) / TAU * 255))
 		buf.encode_u8(o + 13, Fish.KINDS.find(c.kind) + 1 if c is Fish else (Beast.KINDS.find(c.kind) + 10 if c is Beast else 0))
-		o += 14
+		buf.encode_u8(o + 14, clampi(roundi(c.hp), 0, 100) if c is NightSkeleton else 0)
+		o += 15
 	return buf
 
 @rpc("authority", "unreliable_ordered")
@@ -3006,7 +3061,7 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 	if is_server or terrain == null:
 		return
 	var seen := {}
-	for o in range(0, buf.size() - 13, 14):
+	for o in range(0, buf.size() - 14, 15):
 		var id := buf.decode_u16(o)
 		if dead_crabs.has(id):
 			continue
@@ -3023,6 +3078,8 @@ func cl_state(pl: Array, buf: PackedByteArray) -> void:
 				_make_crab(id, pos)
 		all[id].net_pos = pos
 		all[id].net_yaw = buf.decode_u8(o + 12) / 255.0 * TAU
+		if all[id] is NightSkeleton:
+			all[id].hp = float(buf.decode_u8(o + 14))
 	for all in [crabs, fishes]:
 		for id in all.keys():
 			if not seen.has(id):
@@ -3853,10 +3910,16 @@ func _hurt_fish(id: int, f: Fish, dmg: float, harpoon := false) -> void:
 		_say_crew(stats[id].crew, "%s hat den Hai verjagt." % roster[id].name, Color(0.7, 1, 0.8))
 
 func _hurt_crab(c: Crab, dmg: float, by: Vector3) -> void:
+	if c.hp <= 0.0 or not crabs.has(c.id):
+		return
 	c.hurt(dmg, by)
 	_all("cl_crab_hit", [c.id, c.position, c.hp <= 0.0])
 	if c.hp <= 0.0 and c is Beast:
-		if c.kind == "crocodile":
+		if c.kind == "skeleton":
+			for i in rng.randi_range(2, 5):
+				_spawn("p_gold", c.position + Vector3(rng.randf_range(-.5,.5), .1, rng.randf_range(-.5,.5)), c.rotation.y)
+			_spawn("p_powder" if rng.randf() < .5 else "p_ore", c.position + Vector3(.65,.1,0), c.rotation.y)
+		elif c.kind == "crocodile":
 			slain[isles.find(c.isle)] = clock
 		elif c.kind in ["goat","komodo","doberman"]:
 			var key:String="dog" if c.kind=="doberman" else c.kind

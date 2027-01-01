@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.11",
+    "titel": "Skelette in der Nacht",
+    "neu": [
+      "Animierte Skelette erscheinen zwischen 21 und 5 Uhr auf normalen Inseln, verfolgen Spieler und greifen sofort in Reichweite an.",
+      "100 Lebenspunkte mit sichtbarem Lebensbalken; besiegte Skelette hinterlassen 2–5 Goldmünzen und Erz oder Schwarzpulver."
+    ],
+    "verbessert": [
+      "Server synchronisiert Position und Lebenspunkte, Gold wird wie gewohnt im Bündnis aufgeteilt. Häuser, Schiffe, Marinebasen und der neutrale Hafen bleiben geschützt."
+    ]
+  },
+  {
     "version": "0.21.10",
     "titel": "Kajütenofen und Verbesserungen an Bord",
     "neu": [
