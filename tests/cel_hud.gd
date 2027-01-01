@@ -40,10 +40,14 @@ func _ready() -> void:
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	CelLook.material(glass)
 	assert(glass.diffuse_mode != BaseMaterial3D.DIFFUSE_TOON)
-	p.hp = 75
-	p.hunger = 60
-	p.thirst = 40
-	p.air = 50
+	# Vitals are authoritative on the server, including solo games.
+	# Feed the real state replication path instead of writing client-only fields
+	# that are overwritten by the next snapshot.
+	g.stats[1].hp = 75.0
+	g.stats[1].hunger = 60.0
+	g.stats[1].thirst = 40.0
+	g.stats[1].air = 50.0
+	g._send_state()
 	for i in 3: await get_tree().process_frame
 	assert(absf(h.bars.hp.value - 75.0) < 2.0)
 	assert(absf(h.bars.hunger.value - 60.0) < 2.0)
