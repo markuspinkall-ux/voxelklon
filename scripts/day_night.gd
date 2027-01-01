@@ -27,28 +27,63 @@ float vnoise(vec2 p) {
 	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-// Four octaves give the cloud edge a hand-painted silhouette without a photo.
-// A horizontal cloud plane provides large puffs overhead and small puffs toward the horizon.
-float cloud_density(vec2 q) {
-	float broad = vnoise(q * 0.62);
-	vec2 warp = vec2(vnoise(q * 1.15 + 13.0), vnoise(q * 1.25 - 7.0)) - 0.5;
-	q += warp * 0.8;
-	return broad * 0.40 + vnoise(q * 1.45) * 0.33
-		+ vnoise(q * 3.2 + 4.7) * 0.17 + vnoise(q * 7.1 - 2.3) * 0.10;
+// Discrete cumulus banks in angular coordinates, no perspective-stretched noise.
+float rnd(float x) { return fract(sin(x * 91.73 + 17.11) * 43758.5453); }
+float ellipse(vec2 p, vec2 c, vec2 r) {
+	return length((p-c)/r)-1.0;
+}
+float soft_union(float a, float b, float k) {
+	float t = clamp(0.5 + 0.5 * (b-a)/k, 0.0, 1.0);
+	return mix(b,a,t)-k*t*(1.0-t);
+}
+float cloud_density(vec2 p, float seed) {
+	// Flattened lower edge, rounded overlapping domes of different heights.
+	float d = ellipse(p,vec2(0.0,0.12),vec2(0.92,0.19));
+	d = soft_union(d,ellipse(p,vec2(-0.57,0.32),vec2(0.37,0.29)),0.13);
+	d = soft_union(d,ellipse(p,vec2(-0.25,0.49),vec2(0.35,0.43)),0.14);
+	d = soft_union(d,ellipse(p,vec2(0.13,0.55 + rnd(seed+3.0)*0.20),vec2(0.40,0.46)),0.15);
+	d = soft_union(d,ellipse(p,vec2(0.48,0.32),vec2(0.34,0.29)),0.13);
+	d = soft_union(d,ellipse(p,vec2(0.80,0.16),vec2(0.25,0.13)),0.10);
+	return max(d + (vnoise(p*10.0+seed)-0.5)*0.035, -p.y-0.015);
+}
+vec2 cloud_bank(float az, float el, float count, float base, float height, float width, float seed) {
+	float cell = az*count/6.2831853;
+	float nearest = floor(cell);
+	vec2 result = vec2(0.0);
+	for (int offset=-1; offset<=1; offset++) {
+		float slot = nearest+float(offset);
+		float key = mod(slot,count)+seed;
+		if (rnd(key+31.0)<0.32) { continue; }
+		float shift = 0.5+(rnd(key+2.0)-0.5)*0.24;
+		float x = (cell-slot-shift)*6.2831853/count;
+		float size = mix(0.77,1.20,rnd(key+5.0));
+		float y = el-base-(rnd(key+11.0)-0.5)*height*0.55;
+		vec2 p = vec2(x/(width*size),y/(height*size));
+		p.x *= rnd(key+3.0)>0.5 ? 1.0 : -1.0;
+		float d = cloud_density(p,key);
+		float mask = (1.0-smoothstep(-0.035,0.025,d))*smoothstep(0.0,0.025,el);
+		float shade = smoothstep(0.16,0.38,p.y+vnoise(p*3.1+key)*0.18);
+		float light = mix(0.40,1.0,shade);
+		if (mask > result.x) { result = vec2(mask,light); }
+	}
+	return result;
 }
 void sky() {
 	float h = max(EYEDIR.y, 0.0);
-	vec3 c = mix(horizon, top, pow(h, 0.42));
-	vec2 q = EYEDIR.xz / (h + 0.20) * 2.35 + vec2(TIME * 0.009, TIME * 0.004);
-	float n = cloud_density(q);
-	float cloud = smoothstep(0.565, 0.595, n) * smoothstep(0.015, 0.10, h);
-	float slope = cloud_density(q + vec2(-0.15, 0.18)) - n;
-	// Soft but distinct cream highlights, white cloud bodies and blue-grey undersides.
-	vec3 shade = vec3(0.35, 0.55, 0.75);
-	vec3 middle = vec3(0.68, 0.80, 0.91);
-	vec3 cream = vec3(1.0, 0.98, 0.92);
-	vec3 cloud_color = mix(shade, middle, smoothstep(-0.045, 0.012, slope));
-	cloud_color = mix(cloud_color, cream, smoothstep(0.012, 0.075, slope));
+	vec3 c = mix(horizon, top, pow(h, 0.50));
+	float az = atan(EYEDIR.z,EYEDIR.x) + TIME*0.0014;
+	float el = asin(clamp(EYEDIR.y,-1.0,1.0));
+	vec2 banks = cloud_bank(az,el,18.0,0.045,0.065,0.12,12.0);
+	vec2 mid = cloud_bank(az,el,11.0,0.16,0.14,0.22,151.0);
+	vec2 high = cloud_bank(az,el,7.0,0.39,0.25,0.34,321.0);
+	vec2 zenith = cloud_bank(az,el,4.0,0.85,0.24,0.40,451.0);
+	if(mid.x>banks.x) { banks=mid; }
+	if(high.x>banks.x) { banks=high; }
+	if(zenith.x>banks.x) { banks=zenith; }
+	float cloud = banks.x;
+	vec3 shade = vec3(0.58,0.70,0.84);
+	vec3 cream = vec3(1.0,0.97,0.91);
+	vec3 cloud_color = mix(shade,cream,banks.y);
 	cloud_color = mix(cloud_color, vec3(1.0, 0.64, 0.39), dusk * 0.45);
 	cloud_color = mix(cloud_color, vec3(0.065, 0.095, 0.17), dark * 0.94);
 	c = mix(c, cloud_color, cloud);
@@ -130,8 +165,8 @@ func _apply(n: float) -> void:
 	var top := Color(0.08, 0.34, 0.76).lerp(Color(0.33, 0.5, 0.72), dusk).lerp(Color(0.012, 0.02, 0.06), dark)
 	var horizon := Color(0.5, 0.74, 0.92).lerp(Color(0.62, 0.52, 0.68), dusk).lerp(Color(0.05, 0.08, 0.15), dark)
 	var clear_day := (1.0 - dusk) * (1.0 - dark) * (1.0 - gloom)
-	var painted_top := top.lerp(Color(0.12, 0.49, 0.85), clear_day)
-	var painted_horizon := horizon.lerp(Color(0.39, 0.76, 0.94), clear_day)
+	var painted_top := top.lerp(Color(0.055, 0.31, 0.72), clear_day)
+	var painted_horizon := horizon.lerp(Color(0.27, 0.64, 0.90), clear_day)
 	for e_ in [["top", painted_top], ["horizon", painted_horizon], ["dusk", dusk], ["dark", dark]]:
 		sky.set_shader_parameter(e_[0], e_[1])
 	sky.set_shader_parameter("gloom", gloom)
