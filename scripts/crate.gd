@@ -294,7 +294,7 @@ static func stove_move(inv:Inv,slots:Array,op:String,i:int)->bool:
 	var target:=0 if item=="wood" else 1 if Catalog.ITEMS.get(item,{}).has("cooks") else -1
 	if op=="swap":
 		if item=="":return move(inv,slots,"swap",i)
-		if i!=target:return false
+		if target<0 or i!=target:return false
 		# Use a single-slot view to bypass the ordinary crate food restriction.
 		var one:Array=[slots[i]]
 		if not move(inv,one,"swap",0,BRINE if i==1 else "box"):return false
