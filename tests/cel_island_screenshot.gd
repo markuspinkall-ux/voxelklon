@@ -26,9 +26,10 @@ func _ready() -> void:
 	inv.gold = 128
 	g._send_inv(1)
 	p.select_shortcut(0)
-	p.hp = 86
-	p.hunger = 65
-	p.thirst = 74
+	g.stats[1].hp = 86.0
+	g.stats[1].hunger = 65.0
+	g.stats[1].thirst = 74.0
+	g._send_state()
 	for i in 4:
 		await get_tree().process_frame
 	# Show existing multiplayer/chat and unlocked map controls in this offline screenshot.
@@ -39,7 +40,7 @@ func _ready() -> void:
 	hud._fit_hud()
 	var out: String = Net.args.get("out", "/tmp/island-preview")
 	DirAccess.make_dir_recursive_absolute(out)
-	for entry in [[0.8, 28.0, 7.0, "Insel_HUD_Kueste"], [2.4, -2.0, 2.4, "Insel_HUD_Strand"], [0.8, 50.0, 40.0, "Insel_HUD_Uebersicht"]]:
+	for entry in [[2.4, -2.0, 2.4, "HUD_Angekoppelt"]]:
 		var a: float = entry[0]
 		var at: Vector3 = home.coast_at(a, entry[1])
 		at.y = maxf(at.y, Terrain.WATER) + entry[2]
@@ -47,7 +48,7 @@ func _ready() -> void:
 		p.position = home.coast_at(a, -2.0) + Vector3.UP
 		p.net_pos = p.position
 		cam.look_at_from_position(at, goal)
-		for i in 20:
+		for i in 12:
 			await RenderingServer.frame_post_draw
 		var im := get_viewport().get_texture().get_image()
 		assert(not im.is_empty() and im.save_png(out + "/" + entry[3] + ".png") == OK)

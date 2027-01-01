@@ -32,11 +32,9 @@ jobs:
           mkdir -p fotos
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1600x900x24' timeout 240 godot --path . --resolution 1600x900 --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --wetter=0 --bot=res://tests/cel_island_screenshot.gd --out="$PWD/fotos" 2>&1 | tee render.log
           if grep -E "SCRIPT ERROR|SHADER ERROR" render.log; then exit 1; fi
-          test -s fotos/Insel_HUD_Kueste.png
-          test -s fotos/Insel_HUD_Strand.png
-          test -s fotos/Insel_HUD_Uebersicht.png
+          test -s fotos/HUD_Angekoppelt.png
       - uses: actions/upload-artifact@v4
         with:
-          name: Cel-Shading-Insel-HUD
+          name: HUD-Angekoppelt
           path: fotos/*.png
           if-no-files-found: error
