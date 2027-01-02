@@ -56,6 +56,25 @@ jobs:
       - name: Projekt importieren
         run: godot --headless --path . --import
 
+      - name: Tastatur und Maus prüfen
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri
+          timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bedienung.gd
+          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/eimer.gd
+          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd
+          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/versetzen.gd
+
+      - name: Titelmenü, Ladeanzeige und Charakterrahmen prüfen
+        run: |
+          set -o pipefail
+          timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy -- --solo --frisch --seed=7 --adresse=127.0.0.1:24689 --forum=aus --bot=res://tests/title_loading.gd 2>&1 | tee title-loading.log
+          if grep -E "SCRIPT ERROR|SHADER ERROR" title-loading.log; then exit 1; fi
+          timeout 180 godot --headless --path . -- --server --frisch --seed=7 --port=24689 --forum=aus > title-host.log 2>&1 &
+          host=$!
+          trap 'kill "$host" 2>/dev/null || true' EXIT
+          timeout 150 godot --headless --path . -- --join=127.0.0.1:24689 --name=Ladetest --forum=aus --test-loading --bot=res://tests/title_loading.gd 2>&1 | tee title-client.log
+          if grep -E "SCRIPT ERROR|SHADER ERROR" title-client.log title-host.log; then exit 1; fi
+
       - name: Titelmenü-Grafiken und Buttons prüfen
         run: timeout 60 godot --headless --path . -- --adresse=127.0.0.1:24689 --forum=aus --bot=res://tests/title_buttons.gd
 
@@ -135,25 +154,6 @@ jobs:
           for t in wellen brecher kiste krake ablegen schiff_bleibt saebel harpune seemonster megalodon; do timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --bot=res://tests/$t.gd | tee -a lauf.txt; done
           timeout 180 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --schiff --zone --bot=res://tests/seemonster_allein.gd | tee -a lauf.txt
           ! grep "SCRIPT ERROR" lauf.txt
-
-      - name: Tastatur und Maus prüfen
-        run: |
-          sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri
-          timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/bedienung.gd
-          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/eimer.gd
-          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/schatz.gd
-          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/versetzen.gd
-
-      - name: Titelmenü, Ladeanzeige und Charakterrahmen prüfen
-        run: |
-          set -o pipefail
-          timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy -- --solo --frisch --seed=7 --adresse=127.0.0.1:24689 --forum=aus --bot=res://tests/title_loading.gd 2>&1 | tee title-loading.log
-          if grep -E "SCRIPT ERROR|SHADER ERROR" title-loading.log; then exit 1; fi
-          timeout 180 godot --headless --path . -- --server --frisch --seed=7 --port=24689 --forum=aus > title-host.log 2>&1 &
-          host=$!
-          trap 'kill "$host" 2>/dev/null || true' EXIT
-          timeout 150 godot --headless --path . -- --join=127.0.0.1:24689 --name=Ladetest --forum=aus --test-loading --bot=res://tests/title_loading.gd 2>&1 | tee title-client.log
-          if grep -E "SCRIPT ERROR|SHADER ERROR" title-client.log title-host.log; then exit 1; fi
 
       - name: Gischt-Tropfen auf dem Bildschirm prüfen
         run: |

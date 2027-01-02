@@ -6,10 +6,8 @@ var shots := ""
 
 func _ready() -> void:
 	RenderingServer.render_loop_enabled = false
-	await frames(30)
-	g = get_node("/root/Main").game
-	hud = get_node("/root/Main").hud
-	p = g.players[1]
+	if not await wait_for_game():
+		return
 	shots = Net.args.get("out", "")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	for i in 400:
