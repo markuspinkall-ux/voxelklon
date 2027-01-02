@@ -34,9 +34,9 @@ func _ready() -> void:
 	Cfg.look = {}
 	await frames(5)
 	var menu: Menu = get_node("/root/Main").menu
-	var support := find(menu, "PatreonSupport") as Button
+	var support := find(menu, "PatreonSupport") as TextureButton
 	var options := find(menu, "TitleOptions") as ScrollContainer
-	check(support != null and support.is_visible_in_tree() and support.text == "Auf Patreon unterstützen" and support.pressed.get_connections().size() == 1, "Patreon-Button im Titelmenü, auch ohne Konto")
+	check(support != null and support.is_visible_in_tree() and support.texture_normal != null and support.texture_normal.resource_path == "res://ui/menu_buttons/patreon.webp" and not support.tooltip_text.is_empty() and not support.disabled and support.pressed.get_connections().size() == 1, "Patreon-Button im Titelmenü, auch ohne Konto")
 	if support and options:
 		check(menu.root.get_global_rect().encloses(support.get_global_rect()) and not options.get_global_rect().intersects(support.get_global_rect()), "Patreon bleibt sichtbar, ohne die Menüeinträge zu überlappen")
 	check(menu.who.get_theme_stylebox("panel") is StyleBoxEmpty, "Spielername und Abmelden haben keinen Hintergrund")
