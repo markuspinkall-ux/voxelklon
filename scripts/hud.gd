@@ -956,6 +956,8 @@ func open_bag(on: bool) -> void:
 	_mouse()
 
 func _mouse() -> void:
+	if game.entry_pending:
+		return
 	var free := (tavern_panel!=null and tavern_panel.visible) or (poker_panel!=null and poker_panel.visible) or (admin_panel!=null and admin_panel.visible) or bag.visible or pause.visible or crews.visible or flag.visible or help.visible or board != null or (chat_panel != null and chat_panel.visible) or hud_cursor
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 

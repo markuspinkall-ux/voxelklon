@@ -5,6 +5,7 @@ var main: Node
 var notice := ""
 var status: Label
 var root: Control
+var loading_view: TitleLoading
 var who: PanelContainer      # eigene Figur und ihr Name
 var pass_edit: LineEdit
 var pass_box: VBoxContainer
@@ -34,6 +35,7 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
 	var bg := TextureRect.new()
+	bg.name = "TitleBackground"
 	bg.texture = load("res://ui/titel.jpg")
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -280,7 +282,19 @@ func _show_who() -> void:
 	h.add_theme_constant_override("separation", 8)
 	who.add_child(h)
 	if not Cfg.look.is_empty():
-		h.add_child(CharPanel.stage(Figure.clean(Cfg.look), Vector2(48, 48), true))
+		var portrait := TextureRect.new()
+		portrait.name = "PlayerPortrait"
+		portrait.texture = preload("res://ui/portrait_frame.webp")
+		portrait.custom_minimum_size = Vector2(88, 88)
+		portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(portrait)
+		var face := CharPanel.stage(Figure.clean(Cfg.look), Vector2(54, 54), true, true)
+		portrait.add_child(face)
+		face.position = Vector2(17, 15)
+		face.size = Vector2(54, 54)
 	var t := VBoxContainer.new()
 	t.alignment = BoxContainer.ALIGNMENT_CENTER
 	t.add_child(Style.label(Cfg.player_name, 19, Style.GLOW))
@@ -508,3 +522,20 @@ func _save() -> void:
 
 func _own() -> void:
 	Net.password = ""
+
+## Keep the title background visible, but do not let the start buttons receive input during entry.
+func show_loading() -> TitleLoading:
+	if loading_view:
+		return loading_view
+	layer = 10
+	for c in root.get_children():
+		if c.name != "TitleBackground":
+			c.hide()
+	set_process(false)
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus:
+		focus.release_focus()
+	loading_view = TitleLoading.new()
+	loading_view.name = "WorldLoading"
+	root.add_child(loading_view)
+	return loading_view

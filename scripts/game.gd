@@ -69,6 +69,9 @@ var players := {}   # Peer-Nummer → Player
 var roster := {}    # Peer-Nummer → {name, skin}
 var clock := 120.0      # Sekunden seit der Strandung, ein Tag dauert Catalog.DAY
 var ready_to_play := false
+# Initial presentation gate: keep the client at the title until its first complete join.
+var entry_pending := false
+var entry_synced := false
 const CHAT_MAX := 240
 const CHAT_HISTORY := 60
 var chat_history: Array = []
@@ -162,7 +165,7 @@ func _ready() -> void:
 			print("Server bereit: UDP-Port %d, Version %s, Tag %d" % [Net.port, Net.version, day()])
 		else:
 			_add_player(1, Cfg.player_name, Cfg.pid, 0, Cfg.look)
-			ready_to_play = true
+			ready_to_play = not entry_pending
 	else:
 		_hello()
 
@@ -1689,7 +1692,7 @@ func cl_world(map: Dictionary, number: int, up: Array, seen: Array, list: Array,
 	for d in list:
 		_add(d)
 	clock = t
-	ready_to_play = true
+	ready_to_play = not entry_pending
 
 func _kit() -> Dictionary:
 	var inv := Inv.new()
@@ -1736,9 +1739,14 @@ func _add_player(id: int, pname: String, pid: String, crew := 0, look := {}) -> 
 	_muster(id)
 	_one(id, "cl_chat_history", [chat_history])
 	_one(id,"cl_poker_seats",[poker.seats.duplicate(true)])
+	_one(id, "cl_entry_ready", [])
 	_say("%s ist %s." % [pname, "wieder da" if not old.is_empty() else "gestrandet"], Color(0.6, 1, 0.7))
 	if Net.dedicated:
 		print("Beigetreten: %d (%d Spieler)" % [id, roster.size()])
+
+@rpc("authority", "reliable")
+func cl_entry_ready() -> void:
+	entry_synced = true
 
 func _peer_left(id: int) -> void:
 	if not roster.has(id):

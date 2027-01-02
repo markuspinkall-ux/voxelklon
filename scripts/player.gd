@@ -601,6 +601,8 @@ func _key(k: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
 
 func _physics_process(dt: float) -> void:
+	if local and game.entry_pending:
+		return
 	var boat := game.boat_of(peer)
 	shape.disabled = not alive() or boat != null or game.aboard(peer) or (admin_flying or AdminAnimals.sea(admin_animal)) or game.poker_seats.has(peer)
 	if not local:
