@@ -14,6 +14,7 @@ signal inv_changed
 signal slept
 signal ended(reason: String)
 signal chat_changed
+signal sea_splash(strength: float)  # local visual breaker impact, never sent or persisted
 signal poker_changed
 var poker:Poker
 var poker_seats:={}
@@ -1865,7 +1866,7 @@ func crew_list() -> Dictionary:
 	var out := {}
 	for c in crews:
 		var m := _members(c)
-		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {}), "titled": crews[c].get("titled", false), "posts": crews[c].get("posts", {}).duplicate(true)}
+		out[c] = {"name": crews[c].name, "isle": crews[c].isle, "camp": crews[c].camp, "count": m.size(), "on": m.values().count(true), "also": crews[c].get("also", {}).duplicate(true), "flag": crews[c].get("flag", {}), "titled": crews[c].get("titled", false), "posts": crews[c].get("posts", {}).duplicate(true), "megalodon_blueprint_unlocked": crews[c].get("megalodon_blueprint_unlocked",false), "ship_variant_plan": crews[c].get("ship_variant_plan",ShipVariant.START)}
 	return out
 
 func _share_crews() -> void:
@@ -4361,7 +4362,7 @@ func srv_use(tid: int, sel: int) -> void:
 		"fire":
 			_use_fire(id, t, sel, item)
 		"desk":
-			_use_desk(id, t)
+			_use_desk(id, t, item)
 		"ship":
 			_use_ship(id, t)
 
@@ -4399,7 +4400,7 @@ func cl_sleep() -> void:
 	message.emit("Gut geschlafen! Hier wachst du ab jetzt wieder auf, wenn du stirbst.", Color(0.7, 1, 0.8))
 
 ## Auf dem Tisch liegt die Blaupause, ohne sie geht der Schiffsbau nicht
-func _use_desk(id: int, t: Thing) -> void:
+func _use_desk(id: int, t: Thing, held := "") -> void:
 	if t.data != true:
 		if stats[id].inv.count("blueprint") == 0:
 			_tell(id, "Du hast keine Blaupause dabei.")
@@ -4408,9 +4409,61 @@ func _use_desk(id: int, t: Thing) -> void:
 		_all("cl_sound", ["rustle", t.position])
 		_say_crew(stats[id].crew, "%s hat die Blaupause ausgebreitet. Jetzt könnt ihr am Strand das Schiff bauen." % roster[id].name, Color(0.7, 1, 0.8))
 		return
-	var n := ship_stage(stats[id].crew)
+	var c:int=stats[id].crew
+	var ship_:Thing=crew_ship(c)
+	if held=="blueprint" and crews[c].get("megalodon_blueprint_unlocked",false):
+		var why:=apply_voc_plan(id,t)
+		if why!="":_tell(id,why)
+		return
+	var n := ship_stage(c)
 	if n < Catalog.SHIP.size():
-		_tell(id, "Als Nächstes: %s (%s)" % [Catalog.SHIP[n].name, Catalog.cost_text(Catalog.SHIP[n].cost)], Color(0.7, 0.9, 1))
+		var design:Dictionary=ship_.data if ship_ else {"variant":crews[c].get("ship_variant_plan",ShipVariant.START)}
+		_tell(id, "Als Nächstes: %s (%s)" % [Catalog.SHIP[n].name, Catalog.cost_text(ShipVariant.cost(n,design))], Color(0.7, 0.9, 1))
+	elif crews[c].get("megalodon_blueprint_unlocked",false) and ShipVariant.kind(ship_.data)!=ShipVariant.REWARD:
+		_tell(id,"VOC-Blaupause freigeschaltet: Blaupause in die Hand nehmen und E am eigenen Tisch. Umbau: "+Catalog.cost_text(ShipVariant.UPGRADE_COST))
+
+## Authorized crew-level reward. A deliberate interaction with the held
+## blueprint upgrades only an empty, repaired ship close to its own table.
+## The existing ship ID, cargo, cannons, cabin furnishings and save data survive.
+func apply_voc_plan(id:int,t:Thing)->String:
+	if not is_server or not stats.has(id) or not players.has(id):
+		return "Nur im Spiel verfügbar."
+	var c:int=stats[id].crew
+	if not crews.has(c) or not crews[c].get("megalodon_blueprint_unlocked",false):
+		return "Besiegt zuerst den Megalodon."
+	if t==null or t.type!="desk" or t.data!=true or t.crew!=c or not _reach(id,t) or aboard(id) or boat_of(id)!=null:
+		return "Nur am eigenen Bauplantisch an Land."
+	var s:=crew_ship(c)
+	if s==null:
+		crews[c]["ship_variant_plan"]=ShipVariant.REWARD
+		_share_crews()
+		save()
+		_tell(id,"VOC-Blaupause ausgewählt. Steckt den neuen Bauplatz mit der Blaupause am Strand ab.")
+		return ""
+	if ShipVariant.kind(s.data)==ShipVariant.REWARD:
+		return "Ihr habt bereits einen VOC-Ostindienfahrer."
+	if s.data.stage<Catalog.SHIP.size():
+		return "Stellt zuerst die Pinnace fertig."
+	if not s.data.get("aboard",[]).is_empty() or absf(s.net_speed)>.1 or s.data.has("sinking") or float(s.data.get("boarding_hp",0.0))>0.0:
+		return "Das Schiff muss stillliegen, vollständig verlassen und außer Gefahr sein."
+	if s.net_pos.distance_to(t.position)>120.0 or Waves.open(s.net_pos.x,s.net_pos.z)>0.0:
+		return "Bringt das Schiff in ruhiges Küstenwasser nahe dem Bauplantisch."
+	if Battle.hull(s)<Battle.HULL or not s.data.get("leaks",[]).is_empty() or float(s.data.get("water",0.0))>.01:
+		return "Repariert und entwässert das Schiff zuerst."
+	var inv:Inv=stats[id].inv
+	if not inv.has_all(ShipVariant.UPGRADE_COST):
+		return "Für den Umbau benötigt ihr "+Catalog.cost_text(ShipVariant.UPGRADE_COST)+"."
+	for key in ShipVariant.UPGRADE_COST:
+		inv.take(key,ShipVariant.UPGRADE_COST[key])
+	var d:Dictionary=s.data.duplicate(true)
+	d["variant"]=ShipVariant.REWARD
+	crews[c]["ship_variant_plan"]=ShipVariant.REWARD
+	_set_data(s.id,d)
+	_send_inv(id)
+	_share_crews()
+	save()
+	_say_crew(c,"Euer VOC-Ostindienfahrer ist fertig. Vorräte, Kanonen und Kajüte bleiben erhalten.",Color(1,.9,.5))
+	return ""
 
 func has_plan(crew := 0) -> bool:
 	for t in things.values():
@@ -4586,7 +4639,7 @@ func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, ga
 	if why != "":
 		_tell(id, why)
 		return
-	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0} if type == "ship" else ([] if type in ["fire", "boat", "box", "brine_barrel"] else null)
+	var data = {"stage": 0, "have": {}, "aboard": [], "helm": 0, "variant": crews[stats[id].crew].get("ship_variant_plan",ShipVariant.START)} if type == "ship" else ([] if type in ["fire", "boat", "box", "brine_barrel"] else null)
 	if Crate.container(type):
 		data.resize(Crate.capacity(type))
 	if type == "hammock":
@@ -4726,7 +4779,7 @@ func _use_ship(id: int, t: Thing) -> void:
 	var inv: Inv = stats[id].inv
 	var gave := {}
 	while d.stage < Catalog.SHIP.size():
-		var cost: Dictionary = Catalog.SHIP[d.stage].cost
+		var cost: Dictionary = ShipVariant.cost(d.stage,d)
 		var full := true
 		for k in cost:
 			var n := mini(cost[k] - d.have.get(k, 0), inv.count(k))
@@ -4744,7 +4797,7 @@ func _use_ship(id: int, t: Thing) -> void:
 		if d.stage == Catalog.SHIP.size():
 			_say_crew(stats[id].crew, "Das Schiff ist fertig! Geht an Bord und segelt los, das Radar zeigt euch die anderen Inseln.", Color(1, 0.9, 0.5))
 	if gave.is_empty():
-		_tell(id, "Es fehlt noch: %s" % Catalog.cost_text(Catalog.SHIP[d.stage].cost, {"": 0} if d.have.is_empty() else d.have))
+		_tell(id, "Es fehlt noch: %s" % Catalog.cost_text(ShipVariant.cost(d.stage,d), {"": 0} if d.have.is_empty() else d.have))
 		return
 	_send_inv(id)
 	_all("cl_sound", ["build", t.position])

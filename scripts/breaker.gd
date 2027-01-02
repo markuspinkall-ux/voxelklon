@@ -206,3 +206,9 @@ func update(b: Dictionary, _dt: float) -> void:
 	Sfx.at("breaker", ship.to_global(at), g, -7.0 if below else 1.0)
 	if own and g.ship_of(g.me) == ship:
 		own.shake = maxf(own.shake, 0.22 if below else 0.4)
+		# Only the exposed local camera on the moving, affected ship gets wet.
+		if g.visual and own.alive() and own.cam != null and own.cam.current \
+			and absf(ship.net_speed) >= 0.65 and own.deck.y >= ShipDeck.MAIN - 0.35 \
+			and own.deck.y < 9.0 and not Crate.cabin(own.deck) and not ship.data.has("sinking"):
+			g.sea_splash.emit(clampf(float(b.tall) * lerpf(0.8, 1.25, Waves.storm), 0.5, 3.5))
+

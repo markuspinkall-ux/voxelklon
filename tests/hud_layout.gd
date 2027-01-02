@@ -27,6 +27,12 @@ func _ready() -> void:
 		for i in 8:
 			await get_tree().process_frame
 		ok = _check(hud, buttons) and ok
+		# Changing air visibility must move the chat directly with the button.
+		for diving in [false, true]:
+			hud.bars.air.get_parent().visible = diving
+			for i in 4: await get_tree().process_frame
+			hud._fit_chat()
+			ok = _check_chat(hud) and ok
 	# At very small logical sizes the menu stays inside the viewport and scrolls.
 	hud.root.size = Vector2(640, 360)
 	for i in 8:
@@ -39,6 +45,18 @@ func _ready() -> void:
 		await get_tree().process_frame
 	var last := buttons[-1] as Button
 	ok = ok and scroll.get_global_rect().encloses(last.get_global_rect())
+	# Verify the actual chat opening keeps the normal gameplay HUD visible.
+	hud._show_pause(false)
+	hud.root.size = Vector2(1280,720)
+	var was_online := Net.online
+	Net.online = true
+	hud._open_chat(true)
+	hud._process(0.0)
+	for i in 4: await get_tree().process_frame
+	ok = ok and hud.chat_panel.visible and hud.bar_box.visible and hud.gear_panel.visible
+	ok = _check_chat(hud) and ok
+	hud._open_chat(false)
+	Net.online = was_online
 	print("HUD-Layout: ", "OK" if ok else "FEHLER")
 	get_tree().quit(0 if ok else 1)
 
@@ -57,4 +75,21 @@ func _check(hud: Hud, buttons: Array) -> bool:
 		ok = ok and not hud.chat_hint.get_global_rect().intersects(row.get_global_rect())
 		ok = ok and not hud.chat_panel.get_global_rect().intersects(row.get_global_rect())
 	ok = ok and not hud.chat_panel.get_global_rect().intersects(hud.chat_hint.get_global_rect())
+	return ok
+
+func _check_chat(hud: Hud) -> bool:
+	var chat := hud.chat_panel.get_global_rect()
+	var button := hud.chat_hint.get_global_rect()
+	var ok := Rect2(Vector2.ZERO, hud.root.size).encloses(chat)
+	ok = ok and absf(chat.position.x - button.position.x) < 0.1
+	ok = ok and absf(button.position.y - chat.end.y - 4.0) < 0.1
+	# The VBox itself has unused space above its aligned children.
+	var controls := [hud.gold_panel,hud.top,hud.goal,hud.bar_box,hud.gear_panel,hud.radar,hud.admin_status]
+	controls.append_array(hud.status_panel.get_children())
+	for c in controls:
+		if c.visible:
+			if chat.intersects(c.get_global_rect()):
+				print("Chat overlap: ", c.name, " ", c.get_global_rect(), " chat ", chat)
+				ok = false
+	print("Chat ", chat, " Button ", button, " OK=", ok)
 	return ok

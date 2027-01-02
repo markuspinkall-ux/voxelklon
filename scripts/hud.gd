@@ -19,6 +19,7 @@ void fragment() {
 	COLOR = vec4(sum / 40.0, 1.0);
 }"
 var blur: ColorRect
+var lens_spray: LensSpray
 
 var game: Game
 var main: Node
@@ -217,6 +218,12 @@ func _ready() -> void:
 	blur.material.shader = sh
 	root.add_child(blur)
 	root.move_child(blur, 0)
+	lens_spray = LensSpray.new()
+	lens_spray.name = "GischtAufKamera"
+	lens_spray.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(lens_spray)
+	root.move_child(lens_spray, 1) # above the world, below every HUD panel
+	game.sea_splash.connect(lens_spray.splash)
 	top = _text(14, Style.INK, Control.PRESET_TOP_LEFT, Vector2(22, 102))
 	goal = _text(12, Style.GLOW, Control.PRESET_TOP_LEFT, Vector2(22, 132))
 	team = _text(12, Style.MUTED, Control.PRESET_TOP_RIGHT, Vector2(-22, 14))
@@ -340,13 +347,16 @@ func _values() -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_hud_art(row, Rect2(25,int(e[1]),231,66), Rect2(0,0,200,56), STATUS_ART)
 		var bar := ProgressBar.new()
-		bar.position = Vector2(55, 24)
-		bar.size = Vector2(130, 12)
+		# The artwork's inner track is about 122 x 13 logical pixels.
+		# Disable percentage text and replace the large default style *before*
+		# sizing the bar, otherwise its initial font minimum keeps it too tall.
 		bar.show_percentage = false
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
-		bar.add_theme_stylebox_override("fill", Style.box(e[2], 3, 0))
+		bar.add_theme_stylebox_override("fill", Style.box(e[2], 2, 0))
 		row.add_child(bar)
+		bar.position = Vector2(59, 24)
+		bar.size = Vector2(117, 10)
 		v.add_child(row)
 		bars[e[0]] = bar
 	# Air is only visible when diving; it gets its own compact line.
@@ -487,22 +497,49 @@ func _fit_hud() -> void:
 	var factor := minf(1.0, available / 570.0)
 	var gear_factor := minf(1.0, available / 424.0)
 	var gear_height := 121.0 * gear_factor
-	gear_panel.scale = Vector2.ONE * gear_factor
-	gear_panel.offset_left = -212.0 * gear_factor
-	gear_panel.offset_right = gear_panel.offset_left + 424.0
-	gear_panel.offset_bottom = -5.0 + 121.0 - gear_height
-	gear_panel.offset_top = -5.0 - gear_height
-	var bottom := -15.0 - gear_height if gear_panel.visible else -10.0
+	# The quickbar stays at the bottom. Gear docks to its top rim, with only
+	# the transparent/artwork margins overlapping (never the item cells).
+	var quick_bottom := -8.0
+	var quick_top := quick_bottom - 86.0 * factor
+	var seam := 8.0 * minf(factor, gear_factor)
 	bar_box.scale = Vector2.ONE * factor
 	bar_box.offset_left = -285.0 * factor
 	bar_box.offset_right = bar_box.offset_left + 570.0
-	bar_box.offset_top = bottom - 86.0 * factor
+	bar_box.offset_top = quick_top
 	bar_box.offset_bottom = bar_box.offset_top + 86.0
-	active_gear.offset_bottom = bar_box.offset_top - 4.0
-	if chat_panel:
-		chat_panel.offset_top = -minf(498.0, maxf(287.0,root.size.y-165.0))
-		chat_panel.offset_bottom = -277.0
-		chat_panel.offset_right = minf(390.0,root.size.x-14.0)
+	var gear_bottom := quick_top + seam
+	gear_panel.scale = Vector2.ONE * gear_factor
+	gear_panel.offset_left = -212.0 * gear_factor
+	gear_panel.offset_right = gear_panel.offset_left + 424.0
+	gear_panel.offset_top = gear_bottom - gear_height
+	gear_panel.offset_bottom = gear_panel.offset_top + 121.0
+	active_gear.offset_bottom = (gear_panel.offset_top if gear_panel.visible else quick_top) - 4.0
+	# At exceptionally small logical viewports keep the status column usable.
+	var status_scale := minf(1.0, root.size.y / 576.0)
+	status_panel.scale = Vector2.ONE * status_scale
+	status_panel.offset_top = -10.0 - 258.0 * status_scale
+	status_panel.offset_bottom = status_panel.offset_top + 258.0
+	_fit_chat()
+
+func _fit_chat() -> void:
+	if not is_instance_valid(chat_panel) or not is_instance_valid(chat_hint):
+		return
+	# The VBox moves its button when the underwater air row appears.
+	# Follow the actual button rectangle, rather than a fixed HUD offset.
+	var origin := root.get_global_rect().position
+	var button := chat_hint.get_global_rect()
+	var left := button.position.x - origin.x
+	var bottom := button.position.y - origin.y - 4.0
+	var ceiling := 8.0
+	for control in [gold_panel, top, goal, admin_status]:
+		if is_instance_valid(control) and control.visible:
+			ceiling = maxf(ceiling, control.get_global_rect().end.y - origin.y + 6.0)
+	var room := maxf(1.0, bottom - ceiling)
+	var width := minf(350.0, root.size.x - left - 12.0)
+	chat_panel.size = Vector2(width, maxf(145.0, minf(258.0, room)))
+	var fit := minf(1.0, minf(room / chat_panel.size.y, width / chat_panel.size.x))
+	chat_panel.scale = Vector2.ONE * fit
+	chat_panel.position = Vector2(left, bottom - chat_panel.size.y * fit)
 
 func _refresh_gear() -> void:
 	for i in Inv.GEAR_COUNT:
@@ -1175,12 +1212,8 @@ func _show_pause(v: bool) -> void:
 func _make_chat() -> void:
 	chat_panel = PanelContainer.new()
 	chat_panel.name = "Weltchat"
-	chat_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_panel.offset_left = 22
-	chat_panel.offset_right = 470
-	chat_panel.offset_top = -452
-	chat_panel.offset_bottom = -172
-	chat_panel.add_theme_stylebox_override("panel", Style.box(Color(0.055, 0.085, 0.10, 0.94), 8, 12))
+	chat_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	chat_panel.add_theme_stylebox_override("panel", Style.box(Color(0.10, 0.066, 0.04, 0.94), 8, 8))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	var header := HBoxContainer.new()
@@ -1209,6 +1242,7 @@ func _make_chat() -> void:
 	chat_panel.add_child(column)
 	root.add_child(chat_panel)
 	chat_panel.visible = false
+	chat_hint.item_rect_changed.connect(func(): _fit_chat.call_deferred())
 	_refresh_chat()
 
 func _open_chat(on: bool) -> void:
@@ -1216,6 +1250,8 @@ func _open_chat(on: bool) -> void:
 		return
 	chat_panel.visible = on
 	if on:
+		_fit_chat()
+		_fit_chat.call_deferred()
 		chat_unread = 0
 		chat_badge.hide()
 		chat_field.grab_focus()
@@ -1448,6 +1484,7 @@ func _process(_dt: float) -> void:
 		hud_cursor = false
 		_mouse()
 	if p == null or game.terrain == null:
+		lens_spray.clear()
 		top.visible = true
 		top.text = "Verbinde mit dem Server …"
 		for c in [status_panel, prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
@@ -1472,6 +1509,11 @@ func _process(_dt: float) -> void:
 		show_crews(false)
 	crew_was = game.crew_of(game.me)
 	var modal := pause.visible or bag.visible or map.visible or sheet.visible or help.visible or crews.visible or flag.visible or board != null or poker_panel.visible or tavern_panel.visible or admin_panel.visible
+	lens_spray.visible = not modal and p.alive()
+	if not p.alive() or (p.cam and game.under(p.cam.global_position)):
+		lens_spray.clear()
+	if chat_panel.visible and (modal or not p.alive() or not Net.online):
+		_open_chat(false)
 	radar.visible = (has_chart() or not game.crab_pot_markers.is_empty()) and p.alive() and not modal
 	top.visible = not modal
 	team.visible = not modal
@@ -1504,7 +1546,7 @@ func _process(_dt: float) -> void:
 		bars[k].modulate = Color(1, 1, 1, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)) if bars[k].value < 20 else Color.WHITE
 	for i in hot.size():
 		hot[i].mark(i == p.sel and not p.building)
-	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and not chat_panel.visible and p.alive() and not modal
+	active_gear.visible=Inv.gear_slot(p.sel) and p.item()!="" and not p.building and not bag.visible and not steering and not game.admin_mode and not poker_panel.visible and p.alive() and not modal
 	active_gear.text=("%d · %s"%[p.sel-Inv.EQUIP+1,Catalog.ITEMS[p.item()].name]) if active_gear.visible else ""
 	var names := []
 	for id in game.roster:
@@ -1519,7 +1561,7 @@ func _process(_dt: float) -> void:
 	team.text = "\n".join(names)
 	goal.visible = not modal
 	goal.text = "Nächstes Ziel: " + next_goal()
-	bar_box.visible = not steering and not modal and not game.admin_mode and not chat_panel.visible and p.alive()
+	bar_box.visible = not steering and not modal and not game.admin_mode and p.alive()
 	gear_panel.visible = bar_box.visible and not p.building and not bag.visible and p.alive()
 	_fit_hud()
 	gold_panel.visible = p.alive() and not modal
@@ -1630,7 +1672,8 @@ func _ship_info(p: Player) -> void:
 	if not ship_box.visible:
 		return
 	var st: int = s.data.stage if s else 0
-	var lines := ["Einmaster"]
+	var design:Dictionary=s.data if s else {"variant":game.crews.get(game.crew_of(game.me),{}).get("ship_variant_plan",ShipVariant.START)}
+	var lines := [ShipVariant.title(design)]
 	for i in Catalog.SHIP.size():
 		var e: Dictionary = Catalog.SHIP[i]
 		if i < st:
@@ -1639,7 +1682,7 @@ func _ship_info(p: Player) -> void:
 			var have := {"": 0}
 			if s and i == st:
 				have.merge(s.data.have)
-			lines.append("%s: %s" % [e.name, Catalog.cost_text(e.cost, have if i == st and s else {})])
+			lines.append("%s: %s" % [e.name, Catalog.cost_text(ShipVariant.cost(i,design), have if i == st and s else {})])
 	if s == null:
 		lines.append("\n" + ("Links klicken: Bauplatz abstecken" if p.spot.get("why", "") == "" and p.ghost_type == "ship" else ("Am Strand kannst du bauen" if game.has_plan() else "Erst einen Tisch aufstellen und\ndie Blaupause darauf ausbreiten")))
 	ship_text.text = "\n".join(lines)
@@ -1749,7 +1792,7 @@ func _hint(p: Player) -> String:
 		if game.foreign(t) and t.def.kind == "build":
 			return ("Abgeschlossen. " if t.def.has("door") else "") + ("Links klicken: einschlagen" if it == "pick" else "Fremdes Haus: mit der Spitzhacke geht es am schnellsten")
 		if game.foreign(t) and t.def.kind == "ship":
-			return "Einmaster von „%s“" % game.crews[t.crew].name
+			return "%s von „%s“" % [ShipVariant.title(t.data),game.crews[t.crew].name]
 		match t.def.kind:
 			"pickup": return _lift(t)
 			"deco" when t.def.has("lean"): return "E  Skelett durchsuchen" if t.data == null else ""
@@ -1773,7 +1816,10 @@ func _hint(p: Player) -> String:
 			"build": return ("E  Tür %s" % ("schließen" if t.door_open() else "öffnen")) if t.def.has("door") else ("X  abreißen" if p.building else "")
 			"boat": return ("E  einsteigen, X  einpacken" if t.data.is_empty() else "E  mitfahren") if t.data.size() < Catalog.SEATS.size() else "Das Boot ist voll"
 			"hammock": return "E  schlafen, danach wachst du immer hier auf"
-			"desk": return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
+			"desk":
+				if t.data==true and game.crews.get(game.crew_of(game.me),{}).get("megalodon_blueprint_unlocked",false) and p.item()=="blueprint":
+					return "E  VOC-Blaupause anwenden (%s beim Umbau)" % Catalog.cost_text(ShipVariant.UPGRADE_COST)
+				return "E  Blaupause ausbreiten" if t.data != true else "E  Bauplan ansehen"
 			"ship":
 				return "E  an Bord gehen" if t.data.stage >= Catalog.SHIP.size() else "E  Material verbauen: %s" % Catalog.SHIP[t.data.stage].name
 			"fire":

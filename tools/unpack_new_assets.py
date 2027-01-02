@@ -125,3 +125,23 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/megalodon.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/ship_pinnace_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "92673a73741744dd1f4120f68f0c458bbacf2d9b971a5fbf6a1c1690a5d516ed", "Ship pinnace asset archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/ship_pinnace.glb"]
+    target = root / "models/ship_pinnace.glb"
+    contents = archive.read("models/ship_pinnace.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
+
+parts = sorted((root / "assets/ship_voc_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "3f3b08a7dcd2a9c3cb53a765d0a98a157ddea13d00522d7fc47a8389e3f5a4b4", "Ship voc asset archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ["models/ship_voc.glb"]
+    target = root / "models/ship_voc.glb"
+    contents = archive.read("models/ship_voc.glb")
+    if not target.exists() or target.read_bytes() != contents:
+        target.write_bytes(contents)
