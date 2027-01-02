@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.19",
+    "titel": "Piraten-Ladeanzeige und Charakterrahmen",
+    "neu": [
+      "Der Ladevorgang beim Beitreten und im Solospiel bleibt im Titelmenü. Die neue Messing-Leiste füllt sich anhand der tatsächlich abgeschlossenen Startschritte bis 100 Prozent.",
+      "Die eigene Figur erscheint im gelieferten animierten 3D-Porträt mit Seekartenrahmen."
+    ],
+    "verbessert": [
+      "Welt und Inventar werden vor dem Wechsel ins Spiel initialisiert. Bei einem Ladefehler geht es mit einer Meldung zurück ins Menü."
+    ]
+  },
+  {
     "version": "0.21.18",
     "titel": "Pinnace und VOC-Ostindienfahrer (Entwurf)",
     "neu": [
