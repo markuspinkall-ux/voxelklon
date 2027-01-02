@@ -176,7 +176,10 @@ func _ready() -> void:
 		if t.def.kind in ["node", "pickup", "deco"] and t.position.distance_to(spot_) < 6.0:
 			g._all("cl_gone", [t.id, false])
 	await mouse(MOUSE_BUTTON_WHEEL_DOWN)
-	check(Catalog.BUILD_BAR[p.piece] == "h_wall", "Mausrad wechselt das Teil")
+	check(Catalog.BUILD_BAR[p.piece] == "h_floor" and is_equal_approx(p.turn,deg_to_rad(15)), "Mausrad dreht das Bauteil")
+	p.turn=0.0
+	await key(KEY_2)
+	check(Catalog.BUILD_BAR[p.piece] == "h_wall", "Taste 2 wählt die Wand")
 	if floors.size() == 1:
 		await go(floors[0].position, Vector3(0, 0, 4.2))
 		await aim(floors[0].position + Vector3(0, 0.1, 1.2))

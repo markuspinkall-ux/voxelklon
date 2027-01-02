@@ -32,6 +32,8 @@ var bars := {}
 var hot: Array = []
 var bar_box: Control
 var build_box: PanelContainer
+var test_box: PanelContainer
+var test_info: Label
 var build_cells: Array = []
 var build_info: Label
 var log_box: VBoxContainer
@@ -584,6 +586,17 @@ func _build_bar() -> void:
 	v.add_child(build_info)
 	build_box.add_child(v)
 	root.add_child(build_box)
+	test_box=PanelContainer.new()
+	test_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	test_box.grow_horizontal=Control.GROW_DIRECTION_BOTH
+	test_box.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	test_box.offset_bottom=-105
+	test_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	test_info=Style.label("",15)
+	test_info.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	test_box.add_child(test_info)
+	root.add_child(test_box)
+	test_box.hide()
 
 func _ship_panel() -> void:
 	ship_box = PanelContainer.new()
@@ -980,7 +993,7 @@ C   Ausrüstung (zwei Waffen, zwei Werkzeuge)
 1–2   Ausgerüstete Waffen, 3–4   Ausgerüstete Werkzeuge (auch Nummernblock); leere und nicht belegte Zahlentasten ohne Funktion
 Mausrad   Schnellleiste (außer im Baumodus)
 Q   Gegenstand fallen lassen,   M   Seekarte, sobald du einmal geschlafen hast oder der Einmaster fertig ist
-B   Hausbau. 1 bis 9 oder Mausrad wählt das Teil, R dreht. Schau eine Lücke in Wand, Boden oder Dach an: Das Teil passt sich in der Größe an. Hohe und halbhohe Steinwände (8 und 9) verstärken Holzwände. P wählt den Bootssteg. Taste 0 reißt ab und gibt alle Rohstoffe zurück
+B   Hausbau. 1 bis 9 wählt das Teil, Mausrad dreht in 15°-Schritten, R um 90°. V: kostenloser Testbau (Solo/Admin), K: Baustil, Bild auf/ab: Höhe, X: Testteil entfernen. Schau eine Lücke in Wand, Boden oder Dach an: Das Teil passt sich in der Größe an. Hohe und halbhohe Steinwände (8 und 9) verstärken Holzwände. P wählt den Bootssteg. Taste 0 reißt ab und gibt alle Rohstoffe zurück
 F1   Hilfe,   Esc   Pause
 
 1. Gras und Bambus schlagen, Steine und Treibholz aufheben.
@@ -1489,7 +1502,7 @@ func _process(_dt: float) -> void:
 		lens_spray.clear()
 		top.visible = true
 		top.text = "Verbinde mit dem Server …"
-		for c in [status_panel, prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, ship_box, radar, map, sail_text, hull_bar]:
+		for c in [status_panel, prompt, goal, bar_box, gold_panel, gear_panel, active_gear, build_box, test_box, ship_box, radar, map, sail_text, hull_bar]:
 			c.visible = false
 		return
 	if tavern_panel and tavern_panel.visible and (not p.alive() or not game.tavern_near(p.position)):
@@ -1572,6 +1585,15 @@ func _process(_dt: float) -> void:
 	for i in gear_marks.size():
 		gear_marks[i].visible = p.sel == Inv.EQUIP + i and game.bag.item_at(Inv.EQUIP + i) != ""
 	build_box.visible = p.building and p.alive() and not game.admin_mode and not chat_panel.visible and not modal
+	test_box.visible=build_box.visible and p.test_build
+	build_box.visible=build_box.visible and not p.test_build
+	if test_box.visible:
+		var labels:=PackedStringArray()
+		for i in TestBuild.PARTS[p.test_kit].size():
+			labels.append(("%s%d %s%s" % ["[" if i==p.test_piece else "",i+1,TestBuild.LABELS[p.test_kit][i],"]" if i==p.test_piece else ""]))
+		test_info.text="TESTBAU · %s · KOSTENLOS\n%s\nK: Baustil · Mausrad: dreht · Bild ↑/↓: Höhe (%+.2f m)\nLinks: bauen · X: Testteil entfernen · V: normal · B: Ende" % [TestBuild.TITLES[p.test_kit],"   ".join(labels),p.test_height]
+		var why:String=p.spot.get("why","")
+		if why!="":test_info.text+="\n"+why
 	if build_box.visible:
 		for i in build_cells.size():
 			build_cells[i].mark(i == p.piece)
@@ -1579,7 +1601,8 @@ func _process(_dt: float) -> void:
 		var d: Dictionary = Catalog.THINGS[type] if type != "" else {}
 		var fits: bool = p.spot.has("seed")
 		var why: String = p.spot.get("why", "")
-		build_info.text = _tear_text(p) if type == "" else "%s%s, %s (du hast %d)%s" % [d.name, " als Passstück" if fits else "", Catalog.cost_text(p.spot.get("cost", d.cost)), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else ("\nLinks: Lücke schließen, B: fertig" if fits else "\nLinks: bauen, %sX: abreißen, B: fertig" % ("" if type in Catalog.STONES else "R: drehen, "))]
+		build_info.text = _tear_text(p) if type == "" else "%s%s, %s (du hast %d)%s" % [d.name, " als Passstück" if fits else "", Catalog.cost_text(p.spot.get("cost", d.cost)), game.bag.count(d.cost.keys()[0]), "\n" + why if why != "" else ("\nLinks: Lücke schließen, B: fertig" if fits else "\nLinks: bauen, %sX: abreißen, B: fertig" % ("" if type in Catalog.STONES else "Mausrad: drehen, "))]
+		if game.is_admin():build_info.text+="\nV: Kostenloser Testbau"
 		build_info.add_theme_color_override("font_color", Style.INK if why == "" else Color(1, 0.7, 0.5))
 	_ship_info(p)
 	if modal or radar.visible: ship_box.hide()
@@ -1699,6 +1722,7 @@ func _balls(ship:Thing) -> int:
 	return Battle.supplies(ship,"ball")
 
 func _prompt(p: Player) -> String:
+	if p.test_build:return ""
 	if p.admin_animal != "":
 		if p.admin_flying:
 			return "WASD: fliegen · Leertaste: hoch · Strg: runter\nF8: Papageienpost · F9: landen · F3: Mensch"

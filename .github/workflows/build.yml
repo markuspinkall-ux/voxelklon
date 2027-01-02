@@ -100,6 +100,9 @@ jobs:
       - name: Getränkekauf und Effekte an der Pirates Bar prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/tavern_shop.gd
 
+      - name: Experimenteller Hausbau
+        run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/test_houses.gd
+
       - name: Kreativ-Inventar, Palisaden und Tore prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/creative_build.gd
 

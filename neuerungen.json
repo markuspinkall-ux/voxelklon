@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.21.20",
+    "titel": "Experimenteller Hausbau",
+    "neu": [
+      "Separater kostenloser Testbau mit 15 aus den drei gelieferten Hausmodellen geschnittenen Teilen. B öffnet den Bau, V wechselt zum Testkatalog (Solo/Administrator), K wechselt den Baustil, 1–5 wählt das Teil. Bild auf/ab verschiebt die Höhe, X entfernt Testteile ohne Rohstoffe."
+    ],
+    "verbessert": [
+      "Mausrad dreht im normalen und experimentellen Baumodus in 15-Grad-Schritten; außerhalb des Baus wählt es weiterhin die Schnellleiste."
+    ]
+  },
+  {
     "version": "0.21.19",
     "titel": "Piraten-Ladeanzeige und Charakterrahmen",
     "neu": [

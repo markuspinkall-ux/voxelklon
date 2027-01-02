@@ -51,6 +51,10 @@ var cannon_pitch := 0.0
 var look: Node = null
 var near: Thing = null   # Fundstück neben dem Fadenkreuz, siehe _grab
 var building := false
+var test_build := false
+var test_kit := 0
+var test_piece := 0
+var test_height := 0.0
 var scope := 0.0          # wie weit das Fernglas am Auge ist, 0 bis 1
 var scope_wish := false
 var piece := 0
@@ -355,7 +359,10 @@ func set_building(v: bool) -> void:
 		return
 	lift_flag(false)
 	building = v
+	test_build = false
+	test_height = 0.0
 	turn = 0.0
+	_drop_ghost()
 
 func _drop_ghost() -> void:
 	if ghost:
@@ -399,6 +406,28 @@ func _unhandled_input(e: InputEvent) -> void:
 					_eat()
 	elif e is InputEventKey and e.pressed and not e.echo:
 		var k: int = e.physical_keycode
+		if building and k == KEY_V and game.is_admin():
+			test_build = not test_build
+			test_height = 0.0
+			turn = 0.0
+			_drop_ghost()
+			return
+		if building and test_build:
+			if k == KEY_K:
+				test_kit = posmod(test_kit+1,TestBuild.KITS.size())
+				test_piece = 0
+				return
+			if k in [KEY_PAGEUP,KEY_PAGEDOWN]:
+				test_height = clampf(test_height + (.25 if k==KEY_PAGEUP else -.25),-3.0,6.0)
+				return
+			if k==KEY_X:
+				if look is Thing and TestBuild.has(look.type):
+					game.srv_test_remove.rpc_id(1,look.id)
+				return
+			if k>=KEY_1 and k<=KEY_9:
+				if k-KEY_1<TestBuild.PARTS[test_kit].size():test_piece=k-KEY_1
+				return
+			if k in [KEY_Z,KEY_H,KEY_P,KEY_0]:return
 		if building and k in [KEY_Z,KEY_H]:
 			piece=Catalog.BUILD_BAR.find("h_palisade" if k==KEY_Z else "h_palisade_gate")
 			return
@@ -575,7 +604,7 @@ func use() -> void:
 
 func _wheel(d: int) -> void:
 	if building:
-		piece = posmod(piece + d, Catalog.BUILD_BAR.size() + 1)
+		turn = wrapf(turn + deg_to_rad(d * 15.0), -PI, PI)
 	else:
 		select((0 if d>0 else Inv.BAR-1) if Inv.gear_slot(sel) else sel+d)
 
@@ -1048,7 +1077,7 @@ func _ray(length: float, mask: int, areas := false) -> Dictionary:
 
 ## Das Abrisswerkzeug ist der letzte Platz im Baumenü
 func tearing() -> bool:
-	return building and piece == Catalog.BUILD_BAR.size()
+	return building and not test_build and piece == Catalog.BUILD_BAR.size()
 
 var doomed := []          # Nummern der Teile, die beim Abreissen fallen
 signal smelting
@@ -1279,6 +1308,8 @@ func muzzle() -> Vector3:
 func plan() -> String:
 	if not alive() or not game.ready_to_play or game.admin_mode:
 		return ""
+	if building and test_build:
+		return TestBuild.part(test_kit,test_piece) if game.is_admin() and not game.aboard(peer) and game.boat_of(peer)==null else ""
 	if game.aboard(peer):
 		return item() if Crate.can_place_on_deck(item(),deck) and climb < 0.0 and game.helmsman() != peer else ""
 	if building:
@@ -1307,6 +1338,9 @@ func find_spot(type: String) -> Dictionary:
 	var dir := -cam.global_basis.z
 	var h := _ray(6.5, Catalog.SOLID)
 	var p: Vector3 = h.position if not h.is_empty() else from + dir * 4.5
+	if TestBuild.has(type):
+		if h.is_empty():p = game.at(p.x,p.z)
+		return {"pos":p+Vector3.UP*test_height,"yaw":wrapf(rotation.y+turn,-PI,PI),"parent":0}
 	if type=="crab_pot":
 		# Aim at the bottom, or project a surface point onto the seabed.
 		if h.is_empty():
@@ -1369,6 +1403,12 @@ func _update_ghost() -> void:
 		ghost_type = type
 		ghost_fit = line
 	spot = at
+	if TestBuild.has(type):
+		spot["why"]=game.test_build_why(type,spot.pos,spot.yaw,position,peer)
+		ghost.position=spot.pos
+		ghost.rotation.y=spot.yaw
+		ghost_mat.albedo_color=Color(0.45,1,.6,.4) if spot.why=="" else Color(1,.35,.25,.35)
+		return
 	var build: bool = Catalog.THINGS[type].kind == "build"
 	if not spot.has("deck") and (type != "hammock" or spot.why == "") and spot.get("why", "") == "":
 		spot["why"] = game.check_place(type, spot.pos, spot.yaw, spot.parent, position, 0, line, peer)
@@ -1393,6 +1433,9 @@ func _place() -> void:
 		game.message.emit(spot.why, Color(1, 0.8, 0.55))
 		return
 	swing = 1.0
+	if TestBuild.has(ghost_type):
+		game.srv_test_build.rpc_id(1,ghost_type,spot.pos,spot.yaw)
+		return
 	if lifting:
 		game.srv_post.rpc_id(1, spot.pos, spot.yaw, spot.on)
 		lift_flag(false)

@@ -145,3 +145,14 @@ with zipfile.ZipFile(io.BytesIO(data)) as archive:
     contents = archive.read("models/ship_voc.glb")
     if not target.exists() or target.read_bytes() != contents:
         target.write_bytes(contents)
+
+parts = sorted((root / "assets/test_houses_v1").glob("part-*"))
+data = b"".join(p.read_bytes() for p in parts)
+assert hashlib.sha256(data).hexdigest() == "1aa56caed9668536c8f2d49ceb3785918581f36d71ffd74a193eab937feb9a4c", "Test house archive damaged or incomplete"
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    assert archive.namelist() == ['models/test_house_house.glb', 'models/test_house_round.glb', 'models/test_house_shelter.glb']
+    for path in archive.namelist():
+        target = root / path
+        contents = archive.read(path)
+        if not target.exists() or target.read_bytes() != contents:
+            target.write_bytes(contents)
