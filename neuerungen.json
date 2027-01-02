@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.21.20",
+    "titel": "Testbau, Schiffe, Menü und Bossarenen",
+    "neu": [
+      "Separater kostenloser Testbau mit 15 aus den drei gelieferten Hausmodellen geschnittenen Teilen. B öffnet den Bau, V wechselt zum Testkatalog (Solo/Administrator), K wechselt den Baustil, 1–5 wählt das Teil. Bild auf/ab verschiebt die Höhe, X entfernt Testteile ohne Rohstoffe.",
+      "Neue Piraten-Schaltflächen für das Titelmenü, Konto und Patreon." 
+    ],
+    "verbessert": [
+      "Mausrad dreht im normalen und experimentellen Baumodus in 15-Grad-Schritten; außerhalb des Baus wählt es weiterhin die Schnellleiste.",
+      "Pinnace und VOC besitzen jeweils eine eigene sichtbare Schiffsgeometrie; gesetzte und eingeholte Segel bleiben synchron, auch im Stillstand.",
+      "Megalodon und Kraken sind auf dem Kompass auch außerhalb der Radarreichweite markiert, die roten Arenagrenzen sind weiter sichtbar.",
+      "Ladeanzeige läuft unabhängig von der Bildrate bis 100 Prozent." 
+    ]
+  },
+  {
     "version": "0.21.19",
     "titel": "Piraten-Ladeanzeige und Charakterrahmen",
     "neu": [

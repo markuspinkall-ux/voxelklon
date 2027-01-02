@@ -12,6 +12,7 @@ const KINDS := [
 const BEASTS := {"giant": "res://scripts/giant.gd", "megalodon": "res://scripts/megalodon.gd"}
 
 const SHORE := 190.0       # so weit bleibt die Linie von jeder Insel weg
+const RING_RANGE := 2600.0  # visible from farther away, including the second arena
 const BOW := 14.0          # so weit vor der Linie hält ein Schiff, gemessen von seiner Mitte
 const ASK := 34.0          # ab hier wird gefragt
 const OUT := 22.0          # so weit hinter der Linie ist man wirklich draußen
@@ -393,7 +394,7 @@ func _ring(z: Dictionary) -> MeshInstance3D:
 	mi.mesh = m
 	mi.position = Vector3(z.mid.x, Terrain.WATER, z.mid.y)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-z.r, -12, -z.r), Vector3(z.r * 2, 80, z.r * 2))
+	mi.custom_aabb = AABB(Vector3(-z.r, -12, -z.r), Vector3(z.r * 2, 110, z.r * 2))
 	add_child(mi)
 	return mi
 
@@ -405,7 +406,7 @@ func _process(_dt: float) -> void:
 		return
 	for nr in rings:
 		var mi: MeshInstance3D = rings[nr]
-		mi.visible = edge(list[nr], eye.global_position) < 1500.0
+		mi.visible = edge(list[nr], eye.global_position) < RING_RANGE
 		if mi.visible:
 			var m: ShaderMaterial = mi.mesh.surface_get_material(0)
 			m.set_shader_parameter("trains", Waves.trains)

@@ -20,6 +20,11 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	var z: Dictionary = g.zones.list[1]
+	var far := Vector2(150, -220)
+	var marker := Chart.arena_marker(far, 80.0)
+	check(is_equal_approx(marker.length(), 67.0) and marker.normalized().is_equal_approx(far.normalized()), "Megalodon-Kompassmarker auch ausserhalb des Radars")
+	check(Chart.arena_marker(Vector2(12, 9), 80.0) == Vector2(12, 9), "Nahe Arenamarkierung bleibt an ihrer Position")
+	check(Zones.RING_RANGE > 1500.0, "Rote Arenagrenze aus grösserer Entfernung sichtbar")
 	var s: Thing = g.big
 	g._board(1,s)
 	var d: Dictionary = s.data.duplicate(true)

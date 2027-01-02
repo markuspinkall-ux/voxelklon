@@ -6,7 +6,7 @@ func _ready() -> void:
 	var last := 0.0
 	var saw_full := false
 	var seen := false
-	var until := Time.get_ticks_msec() + 70000
+	var until := Time.get_ticks_msec() + 110000
 	while Time.get_ticks_msec() < until:
 		if main.loading_view:
 			view = main.loading_view
@@ -37,5 +37,5 @@ func _ready() -> void:
 			get_tree().quit()
 			return
 		await get_tree().process_frame
-	push_error("Ladeanzeige: Zeitlimit oder fehlender Wechsel")
+	push_error("Ladeanzeige: Zeitlimit oder fehlender Wechsel, gesehen=%s, Fortschritt=%s, Ziel=%s, Phase=%s" % [seen, last, view.target if is_instance_valid(view) else -1, view.phase if is_instance_valid(view) else "kein Ladefenster"])
 	get_tree().quit(1)

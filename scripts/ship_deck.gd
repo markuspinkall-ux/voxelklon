@@ -246,7 +246,7 @@ static func _tool() -> SurfaceTool:
 	return st
 
 ## Alles, was dem Modell innen fehlt, dazu Glas in den Fenstern
-static func furnish(model: Node3D, wood: Material) -> Node3D:
+static func furnish(model: Node3D, wood: Material, legacy_windows:=true) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Inside"
 	model.add_child(root)
@@ -424,11 +424,12 @@ static func furnish(model: Node3D, wood: Material) -> Node3D:
 	bilge.visible = false
 	root.add_child(bilge)
 	# Glas: vier Bogenfenster am Heck, drei auf jeder Seite
-	for x in ShipLook.STERN:
-		_pane(root, Vector3(x, 6.78, -10.24), Vector2(1.1, 1.22), PI, -0.17)
-	for z in ShipLook.FLANK:
-		for s in [-1.0, 1.0]:
-			_pane(root, Vector3(s * 3.12, z[1], z[0]), Vector2(0.72, 1.3), s * PI / 2, 0.0)
+	if legacy_windows:
+		for x in ShipLook.STERN:
+			_pane(root, Vector3(x, 6.78, -10.24), Vector2(1.1, 1.22), PI, -0.17)
+		for z in ShipLook.FLANK:
+			for s in [-1.0, 1.0]:
+				_pane(root, Vector3(s * 3.12, z[1], z[0]), Vector2(0.72, 1.3), s * PI / 2, 0.0)
 	# Laternen unter Deck
 	for at in [Vector3(1.3, 3.5, -0.9), Vector3(0.9, 3.5, 5.3), Vector3(0, 5.75, -6.6)]:
 		var l := OmniLight3D.new()

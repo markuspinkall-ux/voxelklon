@@ -1220,7 +1220,7 @@ func _add(d: Array) -> void:
 	elif t.def.kind == "ship":
 		ships[t.id] = t
 	if visual and terrain and t.type=="abandoned_house":isle_of(t.position).clear(t.position,4.6)
-	if visual and terrain and not t.def.kind in ["node", "boat"]:   # Abgelegtes soll nicht im Gebüsch verschwinden
+	if visual and terrain and not t.def.kind in ["node", "boat","test_build"]:   # Abgelegtes soll nicht im Gebüsch verschwinden
 		isle_of(t.position).clear(t.position, {"build": 2.4, "ship": 11.0, "pickup": 0.9 if Catalog.LONG.has(t.def.get("item", "")) else 0.4}.get(t.def.kind, 1.2))
 
 func _free_thing(id: int) -> void:
@@ -4602,6 +4602,48 @@ func check_place(type: String, pos: Vector3, yaw: float, parent: int, who: Vecto
 				return "%s steht im Weg." % t.def.name
 		return ""
 	return Building.check(self, type, pos, yaw, parent, who, fit)
+
+## Free placement is intentionally admin/solo-only, independent of crafting.
+func test_build_why(type:String,pos:Vector3,yaw:float,who:Vector3,actor:int)->String:
+	if not is_admin(actor):return "Testbau ist nur im Solospiel oder als Administrator verfügbar."
+	if not TestBuild.has(type) or not pos.is_finite() or not is_finite(yaw):return "Ungültiges Bauteil."
+	if aboard(actor) or boat_of(actor)!=null:return "Testbau nur an Land."
+	if pos.distance_to(who)>10.0:return "Zu weit weg."
+	if neutral_at(pos) or navy_at(pos) or neutral_at(who) or navy_at(who):return "Testbau außerhalb geschützter Inseln."
+	if height(pos.x,pos.z)<Terrain.WATER-.5:return "Testbau nur an Land."
+	if isle_of(pos).inside_mine(pos) or isle_of(pos).at_mouth(pos.x,pos.z,1.0):return "Stolleneingang freihalten."
+	var count:=0
+	for t:Thing in things.values():
+		if t.def.kind!="test_build":continue
+		count+=1
+		if t.type==type and t.position.distance_to(pos)<.08 and absf(angle_difference(t.rotation.y,yaw))<.035:return "Dieses Bauteil steht bereits hier."
+	for d in waiting.values():
+		if TestBuild.has(d[1]):count+=1
+	for island in isles:
+		for d in island.stored:
+			if TestBuild.has(d[1]):count+=1
+	if count>=TestBuild.LIMIT:return "Testbau-Limit erreicht. Entferne Teile mit X."
+	return ""
+
+@rpc("any_peer","call_local","reliable")
+func srv_test_build(type:String,pos:Vector3,yaw:float)->void:
+	var id:=_acting()
+	if id==0 or not players.has(id):return
+	var why:=test_build_why(type,pos,yaw,players[id].net_pos,id)
+	if why!="":
+		_tell(id,why)
+		return
+	_spawn(type,pos,wrapf(yaw,-PI,PI),0,1.0,{},stats[id].crew)
+	save()
+
+@rpc("any_peer","call_local","reliable")
+func srv_test_remove(tid:int)->void:
+	var id:=_acting()
+	var t:Thing=things.get(tid)
+	if id==0 or not is_admin(id) or not players.has(id) or not is_instance_valid(t) or not TestBuild.has(t.type):return
+	if t.position.distance_to(players[id].net_pos)>10.0:return
+	_all("cl_gone",[tid,false])
+	save()
 
 @rpc("any_peer", "call_local", "reliable")
 func srv_place(type: String, pos: Vector3, yaw: float, parent: int, sel: int, gap := Vector3.INF) -> void:   # gap: ein Punkt in der Lücke

@@ -272,6 +272,7 @@ const LONG := {"spear": 2.02, "saber": 0.9, "crystal_sword":1.09, "harpoon": 1.1
 
 ## Fundstücke heissen "p_" und der Gegenstand, ihre Anzahl steht in hp.
 static func thing(type: String) -> Dictionary:
+	if TestBuild.has(type):return TestBuild.definition(type)
 	if type in NavyOutpost.PARTS:return NavyOutpost.definition(type)
 	if type in PiratesHarbor.FURNITURE:return PiratesHarbor.definition(type)
 	if type.begins_with("p_"):
