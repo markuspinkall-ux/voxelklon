@@ -128,6 +128,17 @@ func _zone_near(at: Vector2, r: float, c: Vector2, most: float, kind: String) ->
 	if at.length() < most - 8.0:
 		_arena_icon(c + at, 9.0, kind)
 
+## Always mark the bearing to arenas whose centre is beyond the compass.
+static func arena_marker(delta: Vector2, radius: float) -> Vector2:
+	return delta.limit_length(maxf(0.0, radius - 13.0))
+
+func _arena_bearing(c: Vector2, d: Vector2, radius: float, kind: String) -> void:
+	var at := c + arena_marker(d, radius)
+	draw_circle(at, 11.0, Color(.15,.06,.04,.96))
+	draw_arc(at, 11.0, 0, TAU, 32, FOE, 1.8, true)
+	_arena_icon(at, 8.0, kind)
+	_arrow(at + d.normalized() * 12.0, d.angle(), 4.0, FOE)
+
 func _pot_icon(at:Vector2,ready:bool,count:int=1)->void:
 	var col:=POT_READY if ready else POT
 	draw_circle(at,7.5,Color(.03,.13,.16,.95))
@@ -224,6 +235,11 @@ func _radar(p: Player) -> void:
 		pots.append([c+d.limit_length(r-14.0),game.clock>=float(e[2])+Catalog.DAY])
 		nearest=minf(nearest,at.distance_to(me))
 	_pots(pots)
+	# Draw distant bosses last so islands and other markers cannot hide them.
+	for z in game.zones.list:
+		var d: Vector2 = (z.mid - me).rotated(spin) * k
+		if d.length() >= r - 12.0:
+			_arena_bearing(c, d, r, z.beast)
 	if is_finite(nearest):_write(Vector2(c.x,size.x+49),"Krabbenfalle: %d m"%roundi(nearest),13,POT)
 	draw_circle(c,10.0,Color(0.13,0.15,0.10,0.93))
 	_arrow(c, ahead.angle(), 9.0, Color.WHITE)

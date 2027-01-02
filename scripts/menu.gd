@@ -60,7 +60,7 @@ func _ready() -> void:
 	sc.offset_left = 36
 	sc.offset_right = SIDE
 	sc.offset_top = 16
-	sc.offset_bottom = -66
+	sc.offset_bottom = -86
 	root.add_child(sc)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -105,11 +105,11 @@ func _ready() -> void:
 				ask.visible = true)
 	guest_signs = _pair(v)
 	member_signs = _pair(v)
-	_sign(member_signs, "forum", func(): _cover(ForumPanel.new()), Vector2(166, 42))
-	staff_sign = _sign(member_signs, "verwaltung", func(): _cover(StaffPanel.new()), Vector2(166, 42))
+	_sign(member_signs, "forum", func(): _cover(ForumPanel.new()), Vector2(166, 50))
+	staff_sign = _sign(member_signs, "verwaltung", func(): _cover(StaffPanel.new()), Vector2(166, 50))
 	var pair := _pair(v)
-	_sign(pair, "charakter", _character, Vector2(166, 42))
-	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(166, 42))
+	_sign(pair, "charakter", _character, Vector2(166, 50))
+	_sign(pair, "beenden", func(): get_tree().quit(), Vector2(166, 50))
 	_popup(root)
 	var links := _pair(v)
 	var set_box := _settings()
@@ -123,23 +123,22 @@ func _ready() -> void:
 		e[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		e[1].visible = false
 		pop_box.add_child(e[1])
-		_sign(e[2], e[0], func(): _open(null if e[1].visible else e[1]), Vector2(166, 42))
+		_sign(e[2], e[0], func(): _open(null if e[1].visible else e[1]), Vector2(166, 50))
 	foot = _line(v, "", 13, Style.MUTED)
 	# Feste Schaltfläche unter dem scrollbaren Menü, auch ohne Konto sichtbar.
-	var support := Style.button("Auf Patreon unterstützen", Callable())
+	var support := _sign(root, "patreon", Callable(), Vector2(260, 70))
 	support.name = "PatreonSupport"
 	support.tooltip_text = "Unterstütze die Entwicklung von Hijacked Ship mit einer Patreon-Mitgliedschaft. Öffnet die Seite im Browser."
 	support.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	support.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	support.offset_left = 36
 	support.offset_right = SIDE
-	support.offset_top = -56
+	support.offset_top = -82
 	support.offset_bottom = -12
 	support.pressed.connect(func():
 		if OS.shell_open(PATREON_URL) != OK:
 			DisplayServer.clipboard_set(PATREON_URL)
-			support.text = "Patreon-Link kopiert")
-	root.add_child(support)
+			support.tooltip_text = "Patreon-Link kopiert")
 	_account_changed()
 	Account.changed.connect(_account_changed)
 	Net.no_account.connect(_ask_account)
@@ -308,7 +307,7 @@ func _show_who() -> void:
 	h.add_child(t)
 	if Account.on():
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_sign(h, "abmelden", Account.logout, Vector2(86, 28))
+		_sign(h, "abmelden", Account.logout, Vector2(108, 38))
 
 func _character() -> void:
 	_cover(CharPanel.new())
@@ -332,15 +331,19 @@ func _line(v: Control, text: String, size: int, color := Style.INK) -> Label:
 	return l
 
 ## Holzschild als Knopf
-func _sign(v: Control, picture: String, f: Callable, size := Vector2(SIDE - 36, 76)) -> TextureButton:
+func _sign(v: Control, picture: String, f: Callable, size := Vector2(SIDE - 36, 68)) -> TextureButton:
 	var b := TextureButton.new()
 	b.name = picture
-	b.texture_normal = load("res://ui/schild_%s.png" % picture)
+	b.texture_normal = load("res://ui/menu_buttons/%s.webp" % picture)
+	b.tooltip_text = picture.replace("_", " ").capitalize()
+	if picture == "patreon":
+		b.tooltip_text = "Auf Patreon unterstützen"
 	b.ignore_texture_size = true
 	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 	b.custom_minimum_size = size
 	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # kleine Schilder bleiben lesbar
 	b.pivot_offset = b.custom_minimum_size / 2.0
+	b.resized.connect(func(): b.pivot_offset = b.size * 0.5)
 	var show := func():
 		var on := b.is_hovered() or b.has_focus()
 		b.self_modulate = Color(1.22, 1.18, 1.1) if on else Color.WHITE

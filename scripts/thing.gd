@@ -31,8 +31,7 @@ var heard_at := 0             # Server: wann sie kam
 var spray := []
 var reef := 0.0               # aufgeholte Segel, unten und oben
 var furl := 0.0
-var cloth: ShaderMaterial
-var wheel: Node3D             # animated original steering wheel
+var wheel: Node3D             # variant steering wheel rotor
 var inside: Node3D            # Einrichtung des Einmasters
 var hook: Node3D              # sein Anker und das Seil daran
 var line: MeshInstance3D
@@ -335,7 +334,7 @@ static func _leaf() -> Node3D:
 	return hinge
 
 func _visual(fit: PackedVector2Array) -> void:
-	model = make_model(type) if fit.is_empty() else Fit.model(type, fit)
+	model = Node3D.new() if def.kind=="ship" else (make_model(type) if fit.is_empty() else Fit.model(type, fit))
 	if sill:
 		var bar := Fit.model("h_clay_fill" if def.has("clay") else "h_wall", Fit.rect(Rect2(-1.5, 2.48, 3, 0.12)))
 		bar.position.y = -2.59
@@ -399,9 +398,9 @@ func _visual(fit: PackedVector2Array) -> void:
 	elif def.kind == "furnace":
 		_embers()
 	elif def.kind == "ship":
-		wheel = steering_wheel(model)
-		cloth = ShipLook.apply(model)
-		inside = ShipDeck.furnish(model, ShipLook.plain())
+		# Player vessels use a standalone variant; the old mesh is solely for
+		# NPC ships and legacy previews, never layered into the player vessel.
+		inside = ShipDeck.furnish(model, ShipVariant.wood(ShipVariant.START), false)
 		hook = Catalog.scene(Catalog.THINGS.anchor.model)
 		hook.position = Vector3(3.42, 3.1, 7.4)
 		hook.rotation.y = PI / 2
@@ -563,34 +562,24 @@ void fragment() {
 """
 
 var variant_exterior: Node3D
-var variant_shell: ShaderMaterial
-
 func _show_variant(stage: int) -> void:
 	var requested := ShipVariant.kind(data)
 	if is_instance_valid(variant_exterior) and variant_exterior.get_meta("variant") != requested:
 		model.remove_child(variant_exterior)
 		variant_exterior.queue_free()
 		variant_exterior=null
-	if stage >= Catalog.SHIP.size() and not is_instance_valid(variant_exterior):
+		wheel=null
+	if not is_instance_valid(variant_exterior):
 		variant_exterior=ShipVariant.create(requested)
+		# A saved or freshly upgraded ship starts in its actual sail state.
+		reef=0.0 if data.get("sails",true) else 1.0
+		furl=reef
 		if variant_exterior:
 			model.add_child(variant_exterior)
-	var active := is_instance_valid(variant_exterior) and stage >= Catalog.SHIP.size()
-	if is_instance_valid(variant_exterior):
-		variant_exterior.visible=active
-	var hull_mesh := model.find_child("hull",true,false) as MeshInstance3D
-	if hull_mesh and active and variant_shell==null:
-		var old:=hull_mesh.get_active_material(0) as ShaderMaterial
-		if old:
-			variant_shell=old.duplicate()
-			variant_shell.set_shader_parameter("hide_outer_shell",true)
-			hull_mesh.set_surface_override_material(0,variant_shell)
-	if variant_shell:
-		variant_shell.set_shader_parameter("hide_outer_shell",active)
-	if active:
-		for part in ["keel","mast","sail"]:
-			var n:=model.find_child(part,true,false) as MeshInstance3D
-			if n:n.hide()
+			wheel=variant_exterior.find_child("SteeringWheel",true,false)
+	if variant_exterior:
+		ShipVariant.show_stage(variant_exterior,stage,ghost_mat)
+		ShipVariant.trim(variant_exterior,reef,furl)
 
 func _show_ship() -> void:
 	if ghost_mat == null:
@@ -626,17 +615,7 @@ func _show_ship() -> void:
 		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hook.visible = stage >= Catalog.SHIP.size()
 	line.visible = hook.visible
-	for i in Catalog.SHIP.size():
-		var n: MeshInstance3D = model.find_child(Catalog.SHIP[i].part, true, false)
-		n.visible = i <= maxi(stage, 1)   # ganz am Anfang zeigt der Umriss schon den Rumpf
-		n.material_override = ghost_mat if i >= stage else null
-		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if i >= stage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_show_variant(stage)
-	if wheel:
-		var deck := wheel.get_parent() as MeshInstance3D
-		var part := wheel.get_node("WheelMesh") as MeshInstance3D
-		part.material_override = deck.material_override
-		part.cast_shadow = deck.cast_shadow
 
 ## Holzkisten unter Deck, siehe Crate
 func _boxes() -> void:
@@ -825,20 +804,15 @@ func _sail(dt: float) -> void:
 		surge.ship = self
 		add_child(surge)
 	surge.update(hit, dt)
-	var manned: bool = not data.get("aboard", []).is_empty()
-	reef = move_toward(reef, 1.0 if manned or not data.get("sails", true) else 0.0, dt * 0.6)
-	var rolled := 1.0 - clampf(absf(net_speed) / 5.0, 0.0, 1.0) if manned else 0.0
-	if not data.get("sails", true):
-		rolled = 1.0
-	var own: Player = game.players.get(game.me)
-	if own and own.deck.y > 12.0 and game.ship_of(game.me) == self:   # freie Sicht aus dem Ausguck
-		rolled = maxf(rolled, 0.8)
-	furl = move_toward(furl, rolled, dt * 0.5)
+	# F toggles the authoritative sail state. Crew, wind speed and camera
+	# location must not silently roll sails back up after setting them.
+	var rolled:=0.0 if data.get("sails",true) else 1.0
+	reef=move_toward(reef,rolled,dt*.65)
+	furl=move_toward(furl,rolled,dt*.65)
 	sunk = move_toward(sunk, 1.0 if data.get("anchor", false) else 0.0, dt * 0.5)
 	hook.position.y = 3.1 - sunk * 8.0
 	line.position = Vector3(3.42, (4.4 + hook.position.y + 0.6) / 2.0, 7.4)
 	line.scale.y = 4.4 - hook.position.y - 0.6
-	ShipLook.trim(cloth, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
 	ShipVariant.trim(variant_exterior, smoothstep(0.0, 1.0, reef), smoothstep(0.0, 1.0, furl))
 	var swims := clampf((Catalog.SHIP_LAND - level) / 0.5, 0.0, 1.0)
 	var rough: float = 1.0 + (game.weather.storm * 2.0 + game.weather.rain * 0.5) * (1.0 - Waves.open(position.x, position.z))   # im Gewitter schlingert es

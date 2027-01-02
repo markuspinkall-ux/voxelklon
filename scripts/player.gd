@@ -1395,7 +1395,7 @@ func _update_ghost() -> void:
 	var line: PackedVector2Array = at.get("fit", PackedVector2Array())
 	if type != ghost_type or line != ghost_fit:
 		_drop_ghost()
-		ghost = Thing.make_model(type) if line.is_empty() else Fit.model(type, line)
+		ghost = ShipVariant.create(game.crews.get(game.crew_of(peer),{}).get("ship_variant_plan",ShipVariant.START)) if type=="ship" else (Thing.make_model(type) if line.is_empty() else Fit.model(type, line))
 		for m in ghost.find_children("*", "MeshInstance3D", true, false):
 			m.material_override = ghost_mat
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

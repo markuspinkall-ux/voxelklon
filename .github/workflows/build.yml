@@ -56,6 +56,9 @@ jobs:
       - name: Projekt importieren
         run: godot --headless --path . --import
 
+      - name: Titelmenü-Grafiken und Buttons prüfen
+        run: timeout 60 godot --headless --path . -- --adresse=127.0.0.1:24689 --forum=aus --bot=res://tests/title_buttons.gd
+
       - name: Neue Tiere, Beute und Charakter prüfen
         run: timeout 120 godot --headless --path . --fixed-fps 60 -- --solo --frisch --seed=7 --bot=res://tests/new_assets.gd
 
@@ -144,12 +147,12 @@ jobs:
       - name: Titelmenü, Ladeanzeige und Charakterrahmen prüfen
         run: |
           set -o pipefail
-          timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 -- --solo --frisch --seed=7 --adresse=127.0.0.1:24689 --forum=aus --bot=res://tests/title_loading.gd 2>&1 | tee title-loading.log
+          timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-method gl_compatibility --audio-driver Dummy -- --solo --frisch --seed=7 --adresse=127.0.0.1:24689 --forum=aus --bot=res://tests/title_loading.gd 2>&1 | tee title-loading.log
           if grep -E "SCRIPT ERROR|SHADER ERROR" title-loading.log; then exit 1; fi
-          timeout 120 godot --headless --path . -- --server --frisch --seed=7 --port=24689 --forum=aus > title-host.log 2>&1 &
+          timeout 180 godot --headless --path . -- --server --frisch --seed=7 --port=24689 --forum=aus > title-host.log 2>&1 &
           host=$!
           trap 'kill "$host" 2>/dev/null || true' EXIT
-          timeout 100 godot --headless --path . -- --join=127.0.0.1:24689 --name=Ladetest --forum=aus --test-loading --bot=res://tests/title_loading.gd 2>&1 | tee title-client.log
+          timeout 150 godot --headless --path . -- --join=127.0.0.1:24689 --name=Ladetest --forum=aus --test-loading --bot=res://tests/title_loading.gd 2>&1 | tee title-client.log
           if grep -E "SCRIPT ERROR|SHADER ERROR" title-client.log title-host.log; then exit 1; fi
 
       - name: Gischt-Tropfen auf dem Bildschirm prüfen

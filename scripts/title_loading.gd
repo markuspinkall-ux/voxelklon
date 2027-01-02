@@ -12,8 +12,10 @@ var target := 0.0
 var shown := 0.0
 var phase := "Spiel wird vorbereitet …"
 var complete_time := 0.0
+var last_update := 0
 
 func _ready() -> void:
+	last_update = Time.get_ticks_msec()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -22,11 +24,14 @@ func advance(value: float, description: String) -> void:
 	phase = description
 	queue_redraw()
 
-func _process(dt: float) -> void:
-	# Never wrap or run beyond the last completed load stage; cap large frame jumps.
-	shown = move_toward(shown, target, minf(dt, 0.05) * 1.7)
+func _process(_dt: float) -> void:
+	var now := Time.get_ticks_msec()
+	var elapsed := clampf((now - last_update) * 0.001, 0.0, 0.25)
+	last_update = now
+	# Loading animation follows real time even on low-framerate hardware.
 	if shown >= 1.0:
-		complete_time += minf(dt, 0.05)
+		complete_time += elapsed
+	shown = move_toward(shown, target, elapsed * 1.7)
 	queue_redraw()
 
 func finished() -> bool:
